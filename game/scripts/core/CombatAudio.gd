@@ -103,6 +103,7 @@ func _ready() -> void:
 	CombatDirector.skill_casted.connect(_on_skill_casted)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
+	CombatDirector.elite_executed.connect(_on_elite_executed)
 
 
 func _ensure_master_limiter() -> void:
@@ -200,6 +201,12 @@ func _on_blade_clashed(_player: Node, _enemy: Node, _world_pos: Vector2) -> void
 
 func _on_projectile_deflected(_player: Node, _proj: Node, _world_pos: Vector2) -> void:
 	play_clip(&"steel_clash", -1.2, 1.32)
+
+
+func _on_elite_executed(_enemy: Node, _world_pos: Vector2, _facing: int) -> void:
+	play_clip(&"iaido_cleave", 0.5, 0.84)
+	play_clip(&"poise_break", -1.0, 0.92)
+	play_clip(&"sword_sheath", -2.2, 1.06)
 
 
 func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) -> void:

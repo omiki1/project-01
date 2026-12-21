@@ -17,6 +17,7 @@ var _tear_alpha: float = 0.0
 var _tear_color: Color = Color(1.0, 0.94, 0.65)
 var _tear_angle: float = -0.14
 var _cinema_alpha: float = 0.0
+var _exec_vignette_alpha: float = 0.0
 
 
 func _ready() -> void:
@@ -29,6 +30,7 @@ func _ready() -> void:
 	CombatDirector.skill_casted.connect(_on_skill_casted)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
+	CombatDirector.elite_executed.connect(_on_elite_executed)
 
 
 func clear_all() -> void:
@@ -37,6 +39,7 @@ func clear_all() -> void:
 	_vignette_alpha = 0.0
 	_tear_alpha = 0.0
 	_cinema_alpha = 0.0
+	_exec_vignette_alpha = 0.0
 	queue_redraw()
 
 
@@ -103,15 +106,30 @@ func _on_projectile_deflected(_player: Node, _proj: Node, _world_pos: Vector2) -
 	queue_redraw()
 
 
+func _on_elite_executed(_enemy: Node, _world_pos: Vector2, facing: int) -> void:
+	_flash_alpha = maxf(_flash_alpha, 0.28)
+	_flash_color = Color(1.0, 0.28, 0.26)
+	_speed_lines_alpha = 0.90
+	_speed_lines_color = Color(1.0, 0.82, 0.38)
+	_tear_alpha = 1.0
+	_tear_color = Color(1.0, 0.28, 0.28)
+	_tear_angle = -0.18 * float(facing)
+	_cinema_alpha = 1.0
+	_exec_vignette_alpha = 0.88
+	_line_seed += 1.61
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
-	if _flash_alpha <= 0.001 and _speed_lines_alpha <= 0.001 and _vignette_alpha <= 0.001 and _tear_alpha <= 0.001 and _cinema_alpha <= 0.001:
+	if _flash_alpha <= 0.001 and _speed_lines_alpha <= 0.001 and _vignette_alpha <= 0.001 and _tear_alpha <= 0.001 and _cinema_alpha <= 0.001 and _exec_vignette_alpha <= 0.001:
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 	_flash_alpha = maxf(0.0, _flash_alpha - real_delta * 3.8)
-	_speed_lines_alpha = maxf(0.0, _speed_lines_alpha - real_delta * 3.4)
+	_speed_lines_alpha = maxf(0.0, _speed_lines_alpha - real_delta * 2.8)
 	_vignette_alpha = maxf(0.0, _vignette_alpha - real_delta * 2.1)
-	_tear_alpha = maxf(0.0, _tear_alpha - real_delta * 3.0)
-	_cinema_alpha = maxf(0.0, _cinema_alpha - real_delta * 3.6)
+	_tear_alpha = maxf(0.0, _tear_alpha - real_delta * 2.4)
+	_cinema_alpha = maxf(0.0, _cinema_alpha - real_delta * 2.6)
+	_exec_vignette_alpha = maxf(0.0, _exec_vignette_alpha - real_delta * 2.1)
 	queue_redraw()
 
 
@@ -172,3 +190,12 @@ func _draw() -> void:
 		draw_rect(Rect2(0.0, vp.y - edge_w, vp.x, edge_w), col, true)
 		draw_rect(Rect2(0.0, edge_w, edge_w, vp.y - edge_w * 2.0), col, true)
 		draw_rect(Rect2(vp.x - edge_w, edge_w, edge_w, vp.y - edge_w * 2.0), col, true)
+
+	# Poise-Break Execution bullet-time crimson-gold perimeter frame
+	if _exec_vignette_alpha > 0.01:
+		var e_w := 28.0
+		var e_col := Color(0.86, 0.14, 0.20, _exec_vignette_alpha * 0.58)
+		draw_rect(Rect2(0.0, 0.0, vp.x, e_w), e_col, true)
+		draw_rect(Rect2(0.0, vp.y - e_w, vp.x, e_w), e_col, true)
+		draw_rect(Rect2(0.0, e_w, e_w, vp.y - e_w * 2.0), e_col, true)
+		draw_rect(Rect2(vp.x - e_w, e_w, e_w, vp.y - e_w * 2.0), e_col, true)

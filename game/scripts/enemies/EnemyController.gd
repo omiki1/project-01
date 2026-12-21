@@ -35,6 +35,7 @@ const KNOCKDOWN_FRAMES := 24
 const WAKEUP_INVULN_FRAMES := 16
 const POISE_BREAK_VULN_FRAMES := 240
 const POISE_RECOVER_DELAY_FRAMES := 180
+const ELITE_BREAK_EXEC_HITS := 4
 
 const ENEMY_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 9.0, "loop": true},
@@ -85,6 +86,8 @@ var _aim_dir: Vector2 = Vector2.LEFT
 var _aim_locked: bool = false
 var _ranged_shot_queued: bool = false
 var _bow_backhop_cooldown: int = 0
+var break_exec_hits: int = 0
+var _break_pip_pop_frames: int = 0
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -159,6 +162,8 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 	_aim_locked = false
 	_ranged_shot_queued = false
 	_bow_backhop_cooldown = 0
+	break_exec_hits = 0
+	_break_pip_pop_frames = 0
 	_hover_base_y = minf(p_spawn.y, CombatArena.FLOOR_Y - 190.0)
 	collision_mask = (1 << 0) | (1 << 8)
 	CombatDirector.release_attack_token(get_instance_id())
@@ -300,6 +305,10 @@ func step_combat_tick(delta: float) -> void:
 		_evade_cooldown_frames -= 1
 	if _bow_backhop_cooldown > 0:
 		_bow_backhop_cooldown -= 1
+	if _break_pip_pop_frames > 0:
+		_break_pip_pop_frames -= 1
+	if break_exec_hits > 0 and (runtime.poise_broken_frames <= 0 or CombatDirector.combo_count == 0):
+		break_exec_hits = 0
 	if _spam_decay_frames > 0:
 		_spam_decay_frames -= 1
 		if _spam_decay_frames == 0:
@@ -880,12 +889,17 @@ func apply_burn_tick(dmg: int, poise_dmg: int) -> void:
 		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
 
 
+func is_elite() -> bool:
+	return archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
+
+
 func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO) -> Dictionary:
 	if state == State.KNOCKDOWN:
 		if not effect.hits_otg or _otg_used:
 			return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
 		_otg_used = true
 
+	var already_poise_broken := is_elite() and runtime.poise == 0 and runtime.poise_broken_frames > 0
 	_idle_since_hit_frames = 0
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
 
@@ -932,9 +946,9 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		CombatDirector.anti_air_triggered.emit(self, global_position + Vector2(0.0, -56.0))
 
 	var poise_mult := 2.2 if is_counter_break else (2.0 if is_back_break else 1.0)
-	# Heavy iron armor resists mindless frontal light-spam poise chipping (rewards heavy/breaker/counter/back-break!)
+	# Heavy iron armor resists mindless frontal light-spam poise chipping (rewards heavy/breaker/counter/back-break/skills!)
 	if poise_mult == 1.0 and runtime.max_poise >= 60 and move_id in [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"]:
-		poise_mult = 0.60
+		poise_mult = 0.45
 	var effective_poise_dmg := int(round(float(effect.poise_damage + bonus_poise) * poise_mult))
 
 	# Armored Guard Mitigation (0.45x while super-armor holds) vs Poise-Broken Amplification (1.35x)
@@ -968,6 +982,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		runtime.poise = maxi(0, runtime.poise - effective_poise_dmg)
 		if runtime.poise == 0:
 			poise_broken_now = true
+			break_exec_hits = 0
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
 			attacker_hitstop = maxi(attacker_hitstop, 9)
 			animator.trigger_hit_flash(5, Color(1.0, 0.86, 0.26, 1.0))
@@ -977,6 +992,34 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 				"launched": false, "poise_broken": false, "armor_held": true,
 				"counter_break": false, "back_break": is_back_break, "actual_damage": actual_damage,
 				"attacker_hitstop": mini(3, effect.hitstop_frames),
+			}
+
+	# Poise-Break 4-Hit Elite Execution KO (破韧四连斩杀):
+	# After poise breaks on an elite (ArmoredGuard / ShadowRonin), 4 follow-up combo hits directly KO
+	# the enemy and trigger brief bullet-time slow-mo!
+	if already_poise_broken and runtime.hp > 0:
+		break_exec_hits = mini(ELITE_BREAK_EXEC_HITS, break_exec_hits + 1)
+		_break_pip_pop_frames = 10
+		if break_exec_hits == ELITE_BREAK_EXEC_HITS - 1 and animator != null:
+			animator.trigger_aura(Color(1.0, 0.22, 0.28, 1.0), 0.55)
+		elif break_exec_hits >= ELITE_BREAK_EXEC_HITS:
+			actual_damage = maxi(actual_damage, runtime.hp)
+			runtime.hp = 0
+			attacker_hitstop = maxi(attacker_hitstop, 10)
+			var exec_pos := global_position + Vector2(0.0, -54.0)
+			runtime.hitstop_frames = attacker_hitstop
+			velocity = Vector2(float(attacker_facing) * 440.0, -240.0)
+			_dead_cleanup_frames = 0
+			_enter_state(State.DEAD)
+			animator.trigger_hit_flash(6, Color(1.0, 0.24, 0.28, 1.0))
+			animator.play(&"Death", true)
+			CombatDirector.trigger_elite_execution_slowmo(self, exec_pos, attacker_facing)
+			CombatDirector.enemy_defeated.emit(self, exec_pos)
+			return {
+				"launched": false, "poise_broken": false, "armor_held": false,
+				"counter_break": is_counter_break, "back_break": is_back_break,
+				"elite_executed": true, "actual_damage": actual_damage,
+				"attacker_hitstop": attacker_hitstop,
 			}
 
 	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
@@ -1107,9 +1150,37 @@ func _draw() -> void:
 		elif runtime.poise_broken_frames > 0:
 			var pulse := 0.55 + 0.45 * sin(float(CombatDirector.physics_frame) * 0.35)
 			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w, 5.0), Color(0.28, 0.94, 1.0, pulse), true)
-			# Small cyan launch chevron above head signaling LAUNCHABLE window!
-			var cy := top_y - 10.0 - pulse * 4.0
-			draw_polyline(PackedVector2Array([Vector2(-8.0, cy + 5.0), Vector2(0.0, cy), Vector2(8.0, cy + 5.0)]), Color(0.35, 0.96, 1.0, 0.95), 2.2, true)
+			if is_elite():
+				# 4-Hit Poise-Break Execution Seals (破韧四连斩杀印记 ◆◆◆◇)
+				var pip_y := top_y - 14.0
+				var pop_scale := 1.0 + 0.42 * (float(_break_pip_pop_frames) / 10.0)
+				for pi in range(ELITE_BREAK_EXEC_HITS):
+					var px := (float(pi) - 1.5) * 15.0
+					var filled := pi < break_exec_hits
+					var final_warn := (not filled) and break_exec_hits == ELITE_BREAK_EXEC_HITS - 1
+					var r := 5.2
+					if filled and pi == break_exec_hits - 1 and _break_pip_pop_frames > 0:
+						r *= pop_scale
+					elif final_warn:
+						r *= lerpf(0.95, 1.32, pulse)
+					var c_pt := Vector2(px, pip_y)
+					var dia := PackedVector2Array([
+						c_pt + Vector2(0.0, -r), c_pt + Vector2(r, 0.0),
+						c_pt + Vector2(0.0, r), c_pt + Vector2(-r, 0.0),
+					])
+					if filled:
+						draw_colored_polygon(dia, Color(1.0, 0.26, 0.28, 0.98))
+						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.92, 0.52, 0.98), 1.6, true)
+					elif final_warn:
+						draw_colored_polygon(dia, Color(0.28, 0.05, 0.08, 0.92))
+						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.36, 0.30, pulse), 2.0, true)
+					else:
+						draw_colored_polygon(dia, Color(0.08, 0.09, 0.14, 0.88))
+						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(0.92, 0.76, 0.42, 0.78), 1.2, true)
+			else:
+				# Small cyan launch chevron above non-elite head signaling LAUNCHABLE window!
+				var cy := top_y - 10.0 - pulse * 4.0
+				draw_polyline(PackedVector2Array([Vector2(-8.0, cy + 5.0), Vector2(0.0, cy), Vector2(8.0, cy + 5.0)]), Color(0.35, 0.96, 1.0, 0.95), 2.2, true)
 
 	# Back-Exposure Weakpoint golden diamond (Path 3 Dash-Through Back Break)
 	if runtime.exposed_back_frames > 0 and state != State.DEAD:

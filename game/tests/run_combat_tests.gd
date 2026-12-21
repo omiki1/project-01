@@ -630,10 +630,15 @@ func _run_all() -> void:
 	_player.global_position = Vector2(100.0, CombatArena.FLOOR_Y)
 	g_spam.global_position = Vector2(165.0, CombatArena.FLOOR_Y)
 	var g_hp0 := g_spam.runtime.hp
+	var spam_frames := 210
 	for f_i in range(210):
+		if not is_instance_valid(g_spam) or g_spam.state == EnemyController.State.DEAD:
+			spam_frames = maxi(1, f_i)
+			break
 		PersonaBots.step_light_spam_bot(_player, g_spam, f_i)
 		await _step_frames(1)
-	var light_guard_dmg := g_hp0 - g_spam.runtime.hp
+	var light_guard_dmg := g_hp0 if not is_instance_valid(g_spam) else (g_hp0 - g_spam.runtime.hp)
+	var light_dps := float(light_guard_dmg) / (float(spam_frames) / 60.0)
 
 	_arena.reset_arena(3)
 	await _step_frames(2)
@@ -641,11 +646,21 @@ func _run_all() -> void:
 	_player.global_position = Vector2(100.0, CombatArena.FLOOR_Y)
 	g_counter.global_position = Vector2(165.0, CombatArena.FLOOR_Y)
 	var g_hp1 := g_counter.runtime.hp
+	var counter_frames := 210
 	for f_i in range(210):
+		if not is_instance_valid(g_counter) or g_counter.state == EnemyController.State.DEAD:
+			counter_frames = maxi(1, f_i)
+			break
 		PersonaBots.step_counter_bot(_player, g_counter, f_i)
 		await _step_frames(1)
-	var counter_guard_dmg := g_hp1 - g_counter.runtime.hp
-	_assert(counter_guard_dmg >= int(round(float(maxi(1, light_guard_dmg)) * 1.35)), "M4 CounterBot significantly outperforms LightSpamBot on ArmoredGuard (%d vs %d dmg)" % [counter_guard_dmg, light_guard_dmg])
+	var counter_guard_dmg := g_hp1 if not is_instance_valid(g_counter) else (g_hp1 - g_counter.runtime.hp)
+	var counter_dps := float(counter_guard_dmg) / (float(counter_frames) / 60.0)
+	_assert(
+		counter_dps >= maxf(1.0, light_dps) * 1.35,
+		"M4 CounterBot significantly outperforms LightSpamBot on ArmoredGuard (%.1f vs %.1f DPS; %d dmg/%df vs %d dmg/%df)" % [
+			counter_dps, light_dps, counter_guard_dmg, counter_frames, light_guard_dmg, spam_frames
+		]
+	)
 
 	# T37 (Audio): Verify all 27 CombatAudio banks & 38 real CC0 WAV clips load cleanly with zero missing assets!
 	var audio_audit := _arena.combat_audio.get_bank_audit()
@@ -909,6 +924,36 @@ func _run_all() -> void:
 	_assert(
 		CombatDirector.get_flow_cooldown_scale() == 1.0 and flow_cd_after <= 1.76,
 		"Flow-State SS Rank accelerates I/O skill cooldown recovery by 1.30x (3.00s -> %.2fs in 1s)" % flow_cd_after
+	)
+
+	# T48 (Elite 4-Hit Poise-Break Execution KO & Bullet-Time):
+	# After poise breaks on ArmoredGuard (260 HP), 3 light hits leave it alive (3/4 seals),
+	# and the 4th combo hit directly KOs it from >200 HP with brief bullet-time + 3 delayed cross-cuts!
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_exec := _arena.enemy_container.get_child(0) as EnemyController
+	g_exec.runtime.poise = 0
+	g_exec.runtime.poise_broken_frames = 220
+	g_exec.break_exec_hits = 0
+	CombatDirector.combo_count = 1
+	CombatDirector.combo_decay_frames = 150
+	CombatDirector.last_execution_bullet_time_sec = 0.0
+	_arena.slash_vfx.clear_all()
+	var exec_seen: Array[bool] = [false]
+	var exec_cb := func(_e: Node, _p: Vector2, _f: int) -> void: exec_seen[0] = true
+	CombatDirector.elite_executed.connect(exec_cb)
+	for hit_i in range(3):
+		g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var alive_after_3 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 200 and g_exec.break_exec_hits == 3 and not exec_seen[0]
+	var out4 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	CombatDirector.elite_executed.disconnect(exec_cb)
+	var exec_cuts := _arena.slash_vfx.get_pending_delayed_count()
+	_assert(
+		alive_after_3 and bool(out4.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
+		and g_exec.runtime.hp == 0 and exec_seen[0] and CombatDirector.last_execution_bullet_time_sec >= 0.30 and exec_cuts >= 3,
+		"Elite 4-Hit Poise-Break Execution KO triggers on 4th hit from >200 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
+			CombatDirector.last_execution_bullet_time_sec, exec_cuts
+		]
 	)
 
 	print("=== SUMMARY: %d failures ===" % _failures.size())

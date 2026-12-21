@@ -53,6 +53,7 @@ func _ready() -> void:
 	CombatDirector.skill_casted.connect(_on_skill_casted)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
+	CombatDirector.elite_executed.connect(_on_elite_executed)
 
 
 func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringName) -> void:
@@ -153,6 +154,10 @@ func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:
 
 func _on_projectile_deflected(_player: Node, _proj: Node, world_pos: Vector2) -> void:
 	_spawn_unique_callout("斩矢弹返!", world_pos + Vector2(0.0, -68.0), Vector2(0.0, -64.0), Color(0.36, 0.98, 1.0), 19, 0.82)
+
+
+func _on_elite_executed(_enemy: Node, world_pos: Vector2, _facing: int) -> void:
+	_spawn_unique_callout("破韧斩杀 · 一刀绝命!", world_pos + Vector2(0.0, -116.0), Vector2(0.0, -52.0), Color(1.0, 0.90, 0.40), 26, 1.05)
 
 
 func _spawn_unique_callout(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float) -> void:

@@ -19,6 +19,7 @@ var _noise := FastNoiseLite.new()
 var _phase := 0.0
 var _focus_time := -1.0
 var _strike_time := -1.0
+var _exec_time := -1.0
 var _impact := Vector2.ZERO
 var _look_dir := 1
 var _turn_frames := 0
@@ -42,6 +43,15 @@ func _ready() -> void:
 	CombatDirector.camera_impulse_requested.connect(_on_camera_impulse)
 	CombatDirector.hit_resolved.connect(_on_hit)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.elite_executed.connect(_on_elite_executed)
+
+
+func _on_elite_executed(_enemy: Node, world_pos: Vector2, _facing: int) -> void:
+	if _focus_time >= 0:
+		return
+	_exec_time = 0.0
+	_strike_time = -1.0
+	_impact = world_pos
 
 
 func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:
@@ -100,6 +110,7 @@ func snap_to_target() -> void:
 	offset = Vector2.ZERO
 	_focus_time = -1.0
 	_strike_time = -1.0
+	_exec_time = -1.0
 	_look_dir = 1
 	_turn_frames = 0
 	_smoothed_lookahead = lookahead_x
@@ -154,6 +165,14 @@ func _physics_process(delta: float) -> void:
 		var framing := minf(1.7, 900.0 / maxf(1.0, chest.distance_to(_impact)))
 		focus_zoom = lerpf(1.0, lerpf(maxf(1.0, framing), 2.32, settle), approach)
 		desired = desired.lerp(midpoint.lerp(chest, settle), approach)
+	elif _exec_time >= 0.0:
+		# Dramatic bullet-time close-up for Poise-Break 4-Hit Elite Execution KO!
+		_exec_time += real_delta
+		var ew := smoothstep(0.0, 0.07, _exec_time) * (1.0 - smoothstep(0.24, 0.48, _exec_time))
+		focus_zoom += 0.28 * ew
+		desired = desired.lerp(_impact, 0.26 * ew)
+		if _exec_time >= 0.48:
+			_exec_time = -1.0
 	elif _strike_time >= 0.0:
 		# Brief accent for a combo finisher while other opponents still need to be visible.
 		_strike_time += real_delta

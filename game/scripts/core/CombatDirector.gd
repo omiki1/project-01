@@ -34,6 +34,7 @@ signal player_damaged(player: Node, damage: int)
 signal skill_casted(actor: Node, slot: StringName, skill_id: StringName, is_chain_synergy: bool)
 signal blade_clashed(player: Node, enemy: Node, world_pos: Vector2)
 signal projectile_deflected(player: Node, projectile: Node, world_pos: Vector2)
+signal elite_executed(enemy: Node, world_pos: Vector2, facing: int)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const MAX_MELEE_TOKENS := 2
@@ -59,6 +60,8 @@ var single_step_requested: bool = false
 var auto_chase_enabled: bool = true
 
 var _perfect_dodge_slowmo_active: bool = false
+var _execution_slowmo_active: bool = false
+var last_execution_bullet_time_sec: float = 0.0
 var _slowmo_token: int = 0
 var _active_attack_tokens: Dictionary = {}
 var _last_token_grant_frame: int = -999
@@ -317,20 +320,54 @@ func trigger_joy_rumble(weak: float, strong: float, duration: float) -> void:
 
 
 func trigger_kill_slowmo(_world_pos: Vector2, duration_sec: float = 0.16, scale_factor: float = 0.28) -> void:
+	if _execution_slowmo_active:
+		return
 	camera_impulse_requested.emit(0.52, 0.07, 0.0, Vector2.ZERO)
 	impact_flash_requested.emit(0.56, Color(1.0, 0.42, 0.34), true)
 	play_cinematic_slowmo(duration_sec, scale_factor)
 
 
+## Poise-Break 4-Hit Elite Execution Bullet-Time (破韧四连斩杀 · 子弹时间):
+## Drops time to 0.16x for 0.36s real-time with dramatic camera zoom, cinema bars, and cross-cuts!
+func trigger_elite_execution_slowmo(
+	enemy: Node,
+	world_pos: Vector2,
+	facing: int,
+	duration_sec: float = 0.36,
+	scale_factor: float = 0.16
+) -> void:
+	last_execution_bullet_time_sec = duration_sec
+	elite_executed.emit(enemy, world_pos, facing)
+	camera_impulse_requested.emit(0.84, 0.14, 0.0, Vector2(float(facing) * 20.0, -8.0))
+	impact_flash_requested.emit(0.76, Color(1.0, 0.26, 0.28), true)
+	trigger_joy_rumble(0.85, 1.0, 0.22)
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	_slowmo_token += 1
+	var my_token := _slowmo_token
+	_execution_slowmo_active = true
+	Engine.time_scale = scale_factor
+	var timer := get_tree().create_timer(duration_sec, false, false, true)
+	timer.timeout.connect(func() -> void:
+		if my_token != _slowmo_token:
+			return
+		_execution_slowmo_active = false
+		if _perfect_dodge_slowmo_active:
+			return
+		var base_ts: float = TIME_SCALES[time_scale_index]
+		Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
+	)
+
+
 func play_cinematic_slowmo(duration_sec: float, scale_factor: float) -> void:
-	if DisplayServer.get_name() == "headless" or _perfect_dodge_slowmo_active or not is_inside_tree():
+	if DisplayServer.get_name() == "headless" or _perfect_dodge_slowmo_active or _execution_slowmo_active or not is_inside_tree():
 		return
 	_slowmo_token += 1
 	var my_token := _slowmo_token
 	Engine.time_scale = scale_factor
 	var timer := get_tree().create_timer(duration_sec, false, false, true)
 	timer.timeout.connect(func() -> void:
-		if my_token != _slowmo_token or _perfect_dodge_slowmo_active:
+		if my_token != _slowmo_token or _perfect_dodge_slowmo_active or _execution_slowmo_active:
 			return
 		var base_ts: float = TIME_SCALES[time_scale_index]
 		Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
@@ -340,6 +377,7 @@ func play_cinematic_slowmo(duration_sec: float, scale_factor: float) -> void:
 func end_slowmo() -> void:
 	_slowmo_token += 1
 	_perfect_dodge_slowmo_active = false
+	_execution_slowmo_active = false
 	var base_ts := TIME_SCALES[time_scale_index]
 	Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
 
