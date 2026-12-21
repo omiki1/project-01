@@ -18,6 +18,17 @@ var _foot_offset_y: float = -56.0
 var _flash_frames_remaining: int = 0
 var _base_modulate: Color = Color.WHITE
 
+# Smooth spring-damped procedural pose overlay (silky 60Hz squash/stretch/lean/spin)
+var _cur_squash: Vector2 = Vector2.ONE
+var _target_squash: Vector2 = Vector2.ONE
+var _cur_rot: float = 0.0
+var _target_rot: float = 0.0
+var _direct_spin_active: bool = false
+var _facing: int = 1
+var _bob_time: float = 0.0
+var _poise_outline: bool = false
+var _charge_glow: float = 0.0
+
 
 func _ready() -> void:
 	sprite = Sprite2D.new()
@@ -41,6 +52,11 @@ func setup_sprite_set(
 	_base_scale = Vector2(p_scale, p_scale)
 	_foot_offset_y = -p_foot_y_from_center * p_scale
 	_base_modulate = p_tint
+	_cur_squash = Vector2.ONE
+	_target_squash = Vector2.ONE
+	_cur_rot = 0.0
+	_target_rot = 0.0
+	_direct_spin_active = false
 	_animations.clear()
 
 	for anim_name: StringName in anim_defs.keys():
@@ -58,6 +74,7 @@ func setup_sprite_set(
 		sprite.position = Vector2(0.0, _foot_offset_y)
 		sprite.scale = _base_scale
 		sprite.modulate = _base_modulate
+		sprite.rotation = 0.0
 	play(&"Idle", true)
 
 
@@ -89,21 +106,42 @@ func set_normalized_frame(progress: float) -> void:
 
 
 func set_facing(facing: int) -> void:
-	if sprite == null:
-		return
-	var sign_x: float = 1.0 if (facing * _default_facing) >= 0 else -1.0
-	sprite.scale.x = absf(_base_scale.x) * sign_x
+	_facing = 1 if facing >= 0 else -1
+	_apply_scale()
 
 
-func set_squash_stretch(sx: float, sy: float, facing: int) -> void:
-	if sprite == null:
-		return
-	var sign_x: float = 1.0 if (facing * _default_facing) >= 0 else -1.0
-	sprite.scale = Vector2(absf(_base_scale.x) * sx * sign_x, _base_scale.y * sy)
+func set_squash_stretch(sx: float, sy: float, facing: int, instant: bool = false) -> void:
+	_facing = 1 if facing >= 0 else -1
+	_target_squash = Vector2(sx, sy)
+	if instant:
+		_cur_squash = _target_squash
+	_apply_scale()
+
+
+func impulse_squash(sx: float, sy: float) -> void:
+	_cur_squash = Vector2(sx, sy)
+	_target_squash = Vector2.ONE
+	_apply_scale()
+
+
+func set_lean_angle(rad: float) -> void:
+	_direct_spin_active = false
+	_target_rot = rad
+
+
+func set_spin_angle(rad: float) -> void:
+	_direct_spin_active = true
+	_cur_rot = rad
+	_target_rot = rad
+	if sprite != null:
+		sprite.rotation = rad
 
 
 func reset_transform_scale(facing: int) -> void:
-	set_squash_stretch(1.0, 1.0, facing)
+	_facing = 1 if facing >= 0 else -1
+	_target_squash = Vector2.ONE
+	_direct_spin_active = false
+	_target_rot = 0.0
 
 
 func trigger_hit_flash(frames: int, color: Color = Color.WHITE) -> void:
@@ -114,14 +152,52 @@ func trigger_hit_flash(frames: int, color: Color = Color.WHITE) -> void:
 
 
 func set_poise_outline(active: bool) -> void:
-	if shader_mat != null:
-		shader_mat.set_shader_parameter("outline_strength", 1.0 if active else 0.0)
+	_poise_outline = active
+	_sync_outline_shader()
+
+
+func set_charge_glow(ratio: float) -> void:
+	_charge_glow = clampf(ratio, 0.0, 1.0)
+	_sync_outline_shader()
+
+
+func _sync_outline_shader() -> void:
+	if shader_mat == null:
+		return
+	if _charge_glow > 0.05:
+		shader_mat.set_shader_parameter("outline_color", Color(1.0, 0.84, 0.30, 1.0))
+		shader_mat.set_shader_parameter("outline_strength", _charge_glow)
+	elif _poise_outline:
+		shader_mat.set_shader_parameter("outline_color", Color(0.86, 0.62, 0.22, 1.0))
+		shader_mat.set_shader_parameter("outline_strength", 1.0)
+	else:
+		shader_mat.set_shader_parameter("outline_strength", 0.0)
+
+
+func _apply_scale() -> void:
+	if sprite == null:
+		return
+	var sign_x: float = 1.0 if (_facing * _default_facing) >= 0 else -1.0
+	sprite.scale = Vector2(absf(_base_scale.x) * _cur_squash.x * sign_x, _base_scale.y * _cur_squash.y)
 
 
 func tick_visual(delta: float, frozen: bool, shake_offset: Vector2 = Vector2.ZERO) -> void:
 	if sprite == null:
 		return
-	sprite.position = Vector2(shake_offset.x, _foot_offset_y + shake_offset.y)
+
+	# Spring-smooth squash/stretch & body lean (keeps motion silky even between pixel frames!)
+	var spring_t := minf(1.0, delta * 22.0)
+	_cur_squash = _cur_squash.lerp(_target_squash, spring_t)
+	if not _direct_spin_active:
+		_cur_rot = lerpf(_cur_rot, _target_rot, minf(1.0, delta * 18.0))
+		sprite.rotation = _cur_rot
+	_apply_scale()
+
+	# Keep feet anchored cleanly to floor during vertical squash/stretch!
+	var foot_compensation := (_cur_squash.y - 1.0) * _foot_offset_y
+	_bob_time += delta
+	var idle_bob := sin(_bob_time * 5.2) * 1.4 if (_current_anim == &"Idle" and not frozen) else 0.0
+	sprite.position = Vector2(shake_offset.x, _foot_offset_y + foot_compensation + idle_bob + shake_offset.y)
 
 	if _flash_frames_remaining > 0:
 		_flash_frames_remaining -= 1

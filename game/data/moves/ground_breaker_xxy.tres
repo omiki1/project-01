@@ -6,35 +6,38 @@
 
 [sub_resource type="Resource" id="Resource_2keis"]
 script = ExtResource("2_ic6fa")
-damage = 28
-poise_damage = 45
+damage = 30
+poise_damage = 48
 hitstun_frames = 24
-hitstop_frames = 6
-ground_knockback = Vector2(320, -120)
-air_knockback = Vector2(300, -180)
-camera_shake_trauma = 0.48
+hitstop_frames = 7
+ground_knockback = Vector2(360, -125)
+air_knockback = Vector2(340, -180)
+causes_wall_bounce = true
+camera_shake_trauma = 0.54
+camera_punch_px = 16.0
+camera_zoom_punch = 0.05
 
 [sub_resource type="Resource" id="Resource_yog7d"]
 script = ExtResource("1_qesvp")
 start_frame = 9
 end_frame = 12
-box_offset = Vector2(82, -64)
-box_size = Vector2(138, 94)
+box_offset = Vector2(84, -64)
+box_size = Vector2(142, 98)
 effect = SubResource("Resource_2keis")
 
 [resource]
 script = ExtResource("3_duing")
 move_id = &"ground_breaker_xxy"
-display_name = "破韧重劈 (X->X->Y)"
+display_name = "破韧·裂地重劈"
 category = 1
 startup_frames = 9
 active_frames = 4
-recovery_frames = 18
+recovery_frames = 16
 cancel_window_start = 99
 cancel_window_end = 99
-dash_cancel_start = 12
+dash_cancel_start = 11
 allow_whiff_chain = false
-self_impulse = Vector2(180, 0)
+self_impulse = Vector2(210, 0)
 hitbox_segments = Array[ExtResource("1_qesvp")]([SubResource("Resource_yog7d")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"heavy"

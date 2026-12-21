@@ -260,15 +260,21 @@ func _build_combo_guide_panel() -> void:
 	gbox.add_child(sep)
 
 	var defs: Array[Dictionary] = [
-		{"moves": [&"ground_x1", &"ground_x2", &"ground_x3"], "name": "地面轻三段", "kb": "J → J → J", "pad": "X → X → X", "note": "快斩击退"},
+		{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4"], "name": "地面轻四段", "kb": "J·J·J·J", "pad": "X·X·X·X", "note": "含二连刺+弹墙收刀"},
 		{"moves": [&"ground_launcher_xy"], "name": "★ 轻重挑空斩", "kb": "J → K", "pad": "X → Y", "note": "挑空起手"},
 		{"moves": [&"__jump_chase"], "name": "★ 升空追击", "kb": "Space / 长按 K", "pad": "A / 长按 Y", "note": "挑空命中跳取消"},
-		{"moves": [&"ground_breaker_xxy"], "name": "破韧重劈", "kb": "J → J → K", "pad": "X → X → Y", "note": "强削重甲韧性"},
-		{"moves": [&"ground_heavy_y"], "name": "独立重斩", "kb": "K", "pad": "Y", "note": "中速破防"},
-		{"moves": [&"dash_pierce_x"], "name": "瞬步突进刺", "kb": "L/Shift → J", "pad": "B → X", "note": "贴身起手"},
-		{"moves": [&"air_x1", &"air_x2", &"air_slam_y"], "name": "★ 滞空下劈连", "kb": "空 J → J → K", "pad": "空 X → X → Y", "note": "悬停+砸地弹地"},
-		{"moves": [&"air_x3", &"air_helm_y"], "name": "空击飞 / 兜割", "kb": "空 J·J·J / 空 K", "pad": "空 X·X·X / 空 Y", "note": "吹飞或急坠"},
-		{"moves": [&"flash_counter"], "name": "★ 极限一闪", "kb": "红闪 L/Shift→J/K", "pad": "红闪 B→X/Y", "note": "慢放瞬破韧"},
+		{"moves": [&"ground_upper_up_y"], "name": "★ 直挑升龙", "kb": "W + K", "pad": "↑ + Y", "note": "自带升空直切空战"},
+		{"moves": [&"ground_breaker_xxy"], "name": "破韧裂地劈", "kb": "J → J → K", "pad": "X → X → Y", "note": "高削韧破重甲"},
+		{"moves": [&"ground_flurry_xxxy"], "name": "★ 三连居合乱舞", "kb": "J·J·J → K", "pad": "X·X·X → Y", "note": "三段连斩+弹墙"},
+		{"moves": [&"ground_iaido_hold_y"], "name": "★ 蓄力拔刀斩", "kb": "长按 K → 松开", "pad": "长按 Y → 松开", "note": "340px 贯穿高破韧"},
+		{"moves": [&"ground_low_sweep"], "name": "扫地逆浪(OTG)", "kb": "S + K", "pad": "↓ + Y", "note": "倒地追击再挑起"},
+		{"moves": [&"dash_pierce_x", &"dash_cyclone_y"], "name": "瞬步刺 / 旋斩", "kb": "L/Shift → J / K", "pad": "B → X / Y", "note": "突进或二连破阵"},
+		{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy"], "name": "★ 滞空斩 / 风车", "kb": "空 J·J / 空 J→K", "pad": "空 X·X / 空 X→Y", "note": "磁吸悬停+双连旋斩"},
+		{"moves": [&"air_slam_y", &"air_helm_y"], "name": "★ 螺旋坠地斩", "kb": "空连→K / 空 K", "pad": "空连→Y / 空 Y", "note": "砸地弹地+震荡波"},
+		{"moves": [&"air_x3"], "name": "空三旋踢", "kb": "空 J·J·J", "pad": "空 X·X·X", "note": "横向吹飞撞墙"},
+		{"moves": [&"flash_counter"], "name": "★ 极限一闪", "kb": "红闪 L/Shift→J/K", "pad": "红闪 B→X/Y", "note": "慢放瞬碎满韧性"},
+		{"moves": [&"__rapid_break"], "name": "★ 破招 / 穿背", "kb": "红闪抢重 / 瞬步穿背", "pad": "红闪抢Y / 瞬步穿背", "note": "破韧 ×2.2 / ×2.0"},
+		{"moves": [&"enemy_step_stomp"], "name": "★ 风路踩头 / 瞬闪", "kb": "空贴头Space / 空L追", "pad": "空贴头A / 空B瞬追", "note": "-35韧刷空 / 瞬追浮空"},
 	]
 
 	_guide_rows.clear()

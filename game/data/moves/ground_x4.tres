@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_hnhv6"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_bphue"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_fohiy"]
+
+[sub_resource type="Resource" id="Resource_w0yjy"]
+script = ExtResource("2_bphue")
+damage = 22
+poise_damage = 22
+hitstun_frames = 22
+hitstop_frames = 5
+ground_knockback = Vector2(440, -135)
+air_knockback = Vector2(460, -160)
+causes_wall_bounce = true
+camera_shake_trauma = 0.42
+camera_punch_px = 14.0
+camera_zoom_punch = 0.04
+
+[sub_resource type="Resource" id="Resource_t842b"]
+script = ExtResource("1_hnhv6")
+start_frame = 6
+end_frame = 9
+box_offset = Vector2(72, -56)
+box_size = Vector2(154, 74)
+effect = SubResource("Resource_w0yjy")
+
+[resource]
+script = ExtResource("3_fohiy")
+move_id = &"ground_x4"
+display_name = "轻四·旋影收刀斩"
+motion_style = 3
+startup_frames = 6
+active_frames = 4
+recovery_frames = 14
+cancel_window_start = 99
+cancel_window_end = 99
+dash_cancel_start = 8
+allow_whiff_chain = false
+self_impulse = Vector2(280, 0)
+hitbox_segments = Array[ExtResource("1_hnhv6")]([SubResource("Resource_t842b")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"whirlwind"

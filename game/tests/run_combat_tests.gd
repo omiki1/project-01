@@ -36,12 +36,17 @@ func _run_all() -> void:
 	_player = _arena.player
 	_player.test_mode = true
 
-	# T1: All 13 .tres moves & combo graph routes load from disk
+	# T1: All 20 .tres moves & expanded combo graph routes load from disk
 	var loaded_moves := MoveLibrary.load_or_build_moves()
-	_assert(loaded_moves.size() == 13, "MoveLibrary loads all 13 canonical moves from .tres")
+	_assert(loaded_moves.size() == MoveLibrary.EXPECTED_MOVE_COUNT, "MoveLibrary loads all 20 canonical moves from .tres (got %d)" % loaded_moves.size())
 	var graph := MoveLibrary.load_or_build_combo_graph()
 	_assert(graph.find_next_move(&"ground_x1", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_launcher_xy", "ComboGraph maps ground_x1 + Y -> ground_launcher_xy")
 	_assert(graph.find_next_move(&"ground_x2", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_breaker_xxy", "ComboGraph maps ground_x2 + Y -> ground_breaker_xxy")
+	_assert(graph.find_next_move(&"ground_x3", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_flurry_xxxy", "ComboGraph maps ground_x3 + Y -> ground_flurry_xxxy (3-hit flurry)")
+	_assert(graph.find_next_move(&"NONE", &"attack_heavy", true, Vector2i(0, -1), 1, false, false) == &"ground_upper_up_y", "ComboGraph maps W + K -> ground_upper_up_y")
+	_assert(graph.find_next_move(&"NONE", &"attack_heavy", true, Vector2i(0, 1), 1, false, false) == &"ground_low_sweep", "ComboGraph maps S + K -> ground_low_sweep (OTG)")
+	_assert(graph.find_next_move(&"air_x1", &"attack_heavy", false, Vector2i.ZERO, 1, true, false) == &"air_whirlwind_xy", "ComboGraph maps air_x1 + Y -> air_whirlwind_xy")
+	_assert(graph.find_next_move(&"air_whirlwind_xy", &"attack_heavy", false, Vector2i.ZERO, 1, true, false) == &"air_slam_y", "ComboGraph maps air_whirlwind_xy + Y -> air_slam_y")
 	_assert(graph.find_next_move(&"air_x2", &"attack_heavy", false, Vector2i.ZERO, 1, true, false) == &"air_slam_y", "ComboGraph maps air_x2 + Y -> air_slam_y")
 
 	# Prepare close-range TrainingDummy for T2-T4
@@ -202,6 +207,115 @@ func _run_all() -> void:
 		if ch is EnemyController and (ch as EnemyController).archetype == EnemyController.Archetype.ARMORED_GUARD:
 			has_guard = true
 	_assert(has_guard and _arena.enemy_container.get_child_count() == 2, "Gauntlet auto-advances from Wave 1 -> Wave 2 (ArmoredGuard + StrikerGrunt)")
+
+	# T10: Hold-K Charged Iaido release unleashes ground_iaido_hold_y piercing cut
+	_arena.reset_arena()
+	_arena.spawn_wave(1)
+	await _step_frames(2)
+	var d_iaido := _arena.enemy_container.get_child(0) as EnemyController
+	d_iaido.global_position = Vector2(_player.global_position.x + 180.0, CombatArena.FLOOR_Y)
+	d_iaido.reset_physics_interpolation()
+	CombatDirector.reset_arena_state()
+	_player.set_test_axes(0.0, Vector2i.ZERO, true)
+	await _step_frames(20) # reach >= 18f full Iaido charge
+	_player.set_test_axes(0.0, Vector2i.ZERO, false) # release K/Y!
+	var iaido_started := false
+	for _f in range(20):
+		await _step_frames(1)
+		if _player.current_move != null and _player.current_move.move_id == &"ground_iaido_hold_y":
+			iaido_started = true
+	_assert(iaido_started and CombatDirector.combo_count >= 1, "Hold-K release triggers ground_iaido_hold_y and pierces distant target (combo=%d)" % CombatDirector.combo_count)
+
+	# T11: W+K direct rise launcher (ground_upper_up_y) launches target AND lifts player automatically
+	_arena.reset_arena()
+	_arena.spawn_wave(1)
+	await _step_frames(2)
+	var d_up := _arena.enemy_container.get_child(0) as EnemyController
+	d_up.global_position = Vector2(_player.global_position.x + 62.0, CombatArena.FLOOR_Y)
+	d_up.reset_physics_interpolation()
+	_player.inject_test_input(&"attack_heavy", Vector2i(0, -1))
+	await _step_frames(14)
+	_assert(not _player.runtime.is_grounded and d_up.state == EnemyController.State.LAUNCHED, "W+K ground_upper_up_y auto-rises player alongside launched dummy")
+
+	# T12: S+K OTG sweep picks up knocked-down enemy back into LAUNCHED state
+	_arena.reset_arena()
+	_arena.spawn_wave(1)
+	await _step_frames(2)
+	var d_otg := _arena.enemy_container.get_child(0) as EnemyController
+	d_otg.global_position = Vector2(_player.global_position.x + 66.0, CombatArena.FLOOR_Y)
+	d_otg.state = EnemyController.State.KNOCKDOWN
+	d_otg._state_frame = 2
+	_player.inject_test_input(&"attack_heavy", Vector2i(0, 1))
+	await _step_frames(14)
+	_assert(d_otg.state == EnemyController.State.LAUNCHED, "S+K ground_low_sweep hits KNOCKDOWN enemy OTG and pops them back up")
+
+	# T13: Path 1 Rapid Poise-Break — Counter-Break (2.2x poise) shatters ArmoredGuard full 80 poise in ONE heavy hit!
+	_arena.reset_arena()
+	_arena.spawn_wave(3)
+	await _step_frames(2)
+	var g_cb := _arena.enemy_container.get_child(0) as EnemyController
+	g_cb.global_position = Vector2(_player.global_position.x + 68.0, CombatArena.FLOOR_Y)
+	g_cb.reset_physics_interpolation()
+	g_cb.state = EnemyController.State.ATTACK_TELEGRAPH
+	g_cb._state_frame = 8
+	var heavy_eff := (loaded_moves[&"ground_breaker_xxy"] as MoveData).hitbox_segments[0].effect
+	var cb_out := g_cb.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", _player.global_position)
+	_assert(bool(cb_out.get("counter_break", false)) and g_cb.runtime.poise == 0 and g_cb.state == EnemyController.State.LAUNCHED, "Path 1 Counter-Break (2.2x) shatters ArmoredGuard 80 poise in one heavy counter and launches")
+
+	# T14: Path 3 Rapid Poise-Break — Dash-Through exposes back (45f) -> Back-Break (2.0x poise) breaks poise!
+	_arena.reset_arena()
+	_arena.spawn_wave(3)
+	await _step_frames(2)
+	var g_bb := _arena.enemy_container.get_child(0) as EnemyController
+	g_bb.global_position = Vector2(_player.global_position.x + 65.0, CombatArena.FLOOR_Y)
+	g_bb.reset_physics_interpolation()
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(13)
+	_assert(g_bb.runtime.exposed_back_frames > 0, "Path 3 Dash-Through marks enemy back exposed (frames=%d)" % g_bb.runtime.exposed_back_frames)
+	var bb_out := g_bb.receive_hit(heavy_eff, -1, &"ground_breaker_xxy", _player.global_position)
+	_assert(bool(bb_out.get("back_break", false)) and g_bb.runtime.poise == 0, "Path 3 Back-Break (2.0x) shatters exposed ArmoredGuard 80 poise cleanly")
+
+	# T15: Path 4 Rapid Poise-Break — Enemy Step Air Stomp deals 35 poise, bounces player up & refreshes air quota!
+	_arena.reset_arena()
+	_arena.spawn_wave(3)
+	await _step_frames(2)
+	var g_stomp := _arena.enemy_container.get_child(0) as EnemyController
+	g_stomp.global_position = Vector2(_player.global_position.x + 12.0, CombatArena.FLOOR_Y)
+	_player.global_position = Vector2(_player.global_position.x, CombatArena.FLOOR_Y - 82.0)
+	_player.runtime.is_grounded = false
+	_player.runtime.air_dash_remaining = 0
+	_player.runtime.air_combo_used = true
+	_player.state = PlayerController.State.AIR_FALL
+	_player.inject_test_input(&"jump")
+	await _step_frames(3)
+	_assert(g_stomp.runtime.poise == 45 and _player.runtime.air_dash_remaining == 1 and not _player.runtime.air_combo_used, "Path 4 Enemy Step stomp deals 35 poise (80->%d) and refreshes air dash & air combo" % g_stomp.runtime.poise)
+
+	# T16: High-Speed Air Blink Chase warps mid-air player directly beside distant launched enemy!
+	_arena.reset_arena()
+	_arena.spawn_wave(1)
+	await _step_frames(2)
+	var d_blink := _arena.enemy_container.get_child(0) as EnemyController
+	d_blink.global_position = Vector2(_player.global_position.x + 270.0, CombatArena.FLOOR_Y - 120.0)
+	d_blink.state = EnemyController.State.LAUNCHED
+	d_blink.velocity = Vector2(0.0, -80.0)
+	_player.global_position = Vector2(_player.global_position.x, CombatArena.FLOOR_Y - 90.0)
+	_player.runtime.is_grounded = false
+	_player.runtime.air_dash_remaining = 1
+	_player.state = PlayerController.State.AIR_FALL
+	_player.inject_test_input(&"dash")
+	await _step_frames(2)
+	var dist_after_blink := absf(_player.global_position.x - d_blink.global_position.x)
+	_assert(dist_after_blink <= 74.0 and _player.runtime.air_dash_remaining == 0, "Air Blink Chase warps mid-air player directly to sweet-spot beside launched target (dist=%.1fpx)" % dist_after_blink)
+
+	# T17: Poise-Broken 1.35x damage amplification
+	var g_amp := _arena.enemy_container.get_child(0) as EnemyController
+	g_amp.configure_archetype(EnemyController.Archetype.ARMORED_GUARD, Vector2(0.0, CombatArena.FLOOR_Y))
+	g_amp.runtime.poise = 0
+	g_amp.runtime.poise_broken_frames = 120
+	var hp_pre := g_amp.runtime.hp
+	var light_eff := (loaded_moves[&"ground_x1"] as MoveData).hitbox_segments[0].effect
+	g_amp.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	_assert(hp_pre - g_amp.runtime.hp == 14, "Poise-broken ArmoredGuard takes 1.35x damage (10 -> %d)" % (hp_pre - g_amp.runtime.hp))
 
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

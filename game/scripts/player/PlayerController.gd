@@ -18,25 +18,26 @@ enum State {
 
 const GRAVITY := 1650.0
 const MAX_FALL_SPEED := 980.0
-const RUN_SPEED := 360.0
-const GROUND_ACCEL := 2600.0
-const AIR_ACCEL := 1800.0
-const JUMP_VELOCITY := -610.0
-const LAUNCH_CHASE_VELOCITY := -620.0
-const DASH_SPEED := 780.0
+const RUN_SPEED := 385.0
+const GROUND_ACCEL := 3100.0
+const AIR_ACCEL := 2000.0
+const JUMP_VELOCITY := -615.0
+const LAUNCH_CHASE_VELOCITY := -625.0
+const DASH_SPEED := 820.0
 const DASH_TOTAL_FRAMES := 12
 const DASH_INVULN_FRAMES := 8
 const DASH_PERFECT_WINDOW_FRAMES := 6
 const PERFECT_DODGE_COUNTER_WINDOW := 12
 const COYOTE_MAX_FRAMES := 6
+const IAIDO_CHARGE_THRESHOLD := 18
 
 const PLAYER_ANIMS: Dictionary = {
-	&"Idle": {"file": "Idle.png", "frames": 4, "fps": 9.0, "loop": true},
-	&"Run": {"file": "Run.png", "frames": 8, "fps": 14.0, "loop": true},
+	&"Idle": {"file": "Idle.png", "frames": 4, "fps": 10.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 16.0, "loop": true},
 	&"Jump": {"file": "Jump.png", "frames": 2, "fps": 10.0, "loop": false},
 	&"Fall": {"file": "Fall.png", "frames": 2, "fps": 10.0, "loop": false},
-	&"Attack1": {"file": "Attack1.png", "frames": 4, "fps": 18.0, "loop": false},
-	&"Attack2": {"file": "Attack2.png", "frames": 4, "fps": 18.0, "loop": false},
+	&"Attack1": {"file": "Attack1.png", "frames": 4, "fps": 20.0, "loop": false},
+	&"Attack2": {"file": "Attack2.png", "frames": 4, "fps": 20.0, "loop": false},
 	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
 	&"Death": {"file": "Death.png", "frames": 7, "fps": 10.0, "loop": false},
 }
@@ -58,13 +59,19 @@ var _dash_cooldown_frames: int = 0
 var _perfect_counter_frames: int = 0
 var _dash_dir: int = 1
 var _hold_heavy_frames: int = 0
+var _iaido_charge_frames: int = 0
+var _iaido_charge_ready_fired: bool = false
+var _prev_move_dir_x: int = 0
 var _hit_shake_sign: float = 1.0
+var _dash_start_x: float = 0.0
+var _dash_exposed_ids: Dictionary = {}
 
 # Headless/test injection overrides
 var test_mode: bool = false
 var _test_move_x: float = 0.0
 var _test_aim_dir: Vector2i = Vector2i.ZERO
 var _test_hold_heavy: bool = false
+var _prev_holding_heavy: bool = false
 
 var animator: SpriteSheetAnimator
 var input_buffer: InputBuffer
@@ -76,6 +83,7 @@ var _body_shape: CollisionShape2D
 
 var slash_vfx: SlashVfx = null
 var afterimage_pool: AfterimagePool = null
+var scarf_trail: ScarfTrail = null
 var enemy_container: Node = null
 
 
@@ -97,7 +105,6 @@ func _ready() -> void:
 
 	animator = SpriteSheetAnimator.new()
 	add_child(animator)
-	# Martial Hero 2 faces left in source sheet (-1); scale 2.0 -> 108px height, feet at y=0.
 	animator.setup_sprite_set("res://assets/sprites/player_ninja", PLAYER_ANIMS, -1, 2.0, 28.0)
 	animator.set_facing(runtime.facing)
 
@@ -124,9 +131,9 @@ func _ready() -> void:
 	dodge_sensor.monitorable = false
 	_dodge_shape = CollisionShape2D.new()
 	var d_rect := RectangleShape2D.new()
-	d_rect.size = Vector2(76.0, 108.0)
+	d_rect.size = Vector2(78.0, 110.0)
 	_dodge_shape.shape = d_rect
-	_dodge_shape.position = Vector2(0.0, -54.0)
+	_dodge_shape.position = Vector2(0.0, -55.0)
 	_dodge_shape.disabled = true
 	dodge_sensor.add_child(_dodge_shape)
 	add_child(dodge_sensor)
@@ -153,6 +160,10 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_coyote_frames = 0
 	_dash_cooldown_frames = 0
 	_perfect_counter_frames = 0
+	_hold_heavy_frames = 0
+	_iaido_charge_frames = 0
+	_iaido_charge_ready_fired = false
+	_prev_holding_heavy = false
 	_move_hit_confirmed = false
 	_move_launched_target = false
 	_segment_vfx_fired.clear()
@@ -165,9 +176,13 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_set_dodge_sensor_enabled(false)
 	if animator != null:
 		animator.set_facing(runtime.facing)
+		animator.set_charge_glow(0.0)
 		animator.reset_transform_scale(runtime.facing)
 		animator.play(&"Idle", true)
-	# Godot 4 2D physics interpolation rule: clear history immediately after warp/reset.
+	if scarf_trail != null:
+		scarf_trail.facing = runtime.facing
+		scarf_trail.accent_mode = &"normal"
+		scarf_trail.reset_at(spawn_pos + Vector2(-7.0, -76.0))
 	reset_physics_interpolation()
 
 
@@ -205,12 +220,14 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 		holding_heavy = Input.is_action_pressed("attack_heavy")
 		input_buffer.sample_live_input(CombatDirector.physics_frame, dir_snap)
 
+	var heavy_just_released := _prev_holding_heavy and not holding_heavy
+	_prev_holding_heavy = holding_heavy
 	if holding_heavy:
 		_hold_heavy_frames += 1
 	else:
 		_hold_heavy_frames = 0
 
-	# Step 2: Hitstop freeze — keeps InputBuffer alive without decrementing TTL.
+	# Hitstop freeze — keeps InputBuffer alive without decrementing TTL.
 	if runtime.hitstop_frames > 0:
 		runtime.hitstop_frames -= 1
 		input_buffer.tick(true)
@@ -231,7 +248,9 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	hurtbox.set_vulnerable(runtime.invuln_frames <= 0 and state != State.DEAD)
 	_set_dodge_sensor_enabled(runtime.perfect_dodge_window_frames > 0)
 
-	# Step 3 & 4: State machine update + cancel hierarchy evaluation.
+	# Update Hold-K/Y Charged Iaido gauge while grounded in locomotion or finishing recovery
+	_update_iaido_charge(holding_heavy, heavy_just_released)
+
 	_state_frame += 1
 	match state:
 		State.IDLE, State.RUN, State.JUMP_RISE, State.AIR_FALL:
@@ -248,14 +267,14 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 			velocity.x = move_toward(velocity.x, 0.0, GROUND_ACCEL * delta)
 			velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 
-	# Step 5: Physics move & grounding snapshot.
 	move_and_slide()
 	var now_grounded := is_on_floor()
 	if now_grounded:
 		if not runtime.is_grounded:
 			runtime.on_landed()
+			animator.impulse_squash(1.24, 0.78)
 			if slash_vfx != null:
-				slash_vfx.spawn_dust_ring(global_position, 0.55)
+				slash_vfx.spawn_dust_ring(global_position, 0.65)
 			if current_move != null and current_move.sustain_until_land:
 				_enter_attack_recovery_after_land()
 		_coyote_frames = COYOTE_MAX_FRAMES
@@ -264,9 +283,9 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 		if _coyote_frames > 0:
 			_coyote_frames -= 1
 
-	# Step 6 & 7: Active hitbox resolution & perfect dodge sensing.
 	_resolve_active_hitbox()
 	_resolve_perfect_dodge_sensor()
+	_sync_scarf_state()
 
 	input_buffer.tick(false)
 	if animator != null:
@@ -274,22 +293,73 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	queue_redraw()
 
 
-func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
-	if absf(move_vec.x) > 0.15:
-		runtime.facing = 1 if move_vec.x > 0.0 else -1
-		animator.set_facing(runtime.facing)
+func _update_iaido_charge(holding_heavy: bool, heavy_just_released: bool) -> void:
+	var can_charge := runtime.is_grounded and state in [State.IDLE, State.RUN, State.ATTACK_RECOVERY]
+	if holding_heavy and can_charge:
+		_iaido_charge_frames += 1
+		var ratio := clampf(float(_iaido_charge_frames - 4) / float(IAIDO_CHARGE_THRESHOLD - 4), 0.0, 1.0)
+		animator.set_charge_glow(ratio)
+		if _iaido_charge_frames == 8 or _iaido_charge_frames == 13:
+			if slash_vfx != null:
+				slash_vfx.spawn_charge_pulse(global_position + Vector2(0.0, -52.0), false)
+		if _iaido_charge_frames >= IAIDO_CHARGE_THRESHOLD and not _iaido_charge_ready_fired:
+			_iaido_charge_ready_fired = true
+			animator.trigger_hit_flash(3, Color(1.0, 0.94, 0.56))
+			CombatDirector.charge_ready.emit(self, global_position + Vector2(0.0, -52.0))
+			if slash_vfx != null:
+				slash_vfx.spawn_charge_pulse(global_position + Vector2(0.0, -52.0), true)
+	elif heavy_just_released and _iaido_charge_frames >= IAIDO_CHARGE_THRESHOLD and can_charge:
+		_iaido_charge_frames = 0
+		_iaido_charge_ready_fired = false
+		animator.set_charge_glow(0.0)
+		_end_current_move()
+		_start_move(&"ground_iaido_hold_y")
+	elif not holding_heavy:
+		_iaido_charge_frames = 0
+		_iaido_charge_ready_fired = false
+		animator.set_charge_glow(0.0)
 
-	# Priority: Dash > Jump > Heavy > Light
+
+func _sync_scarf_state() -> void:
+	if scarf_trail == null:
+		return
+	scarf_trail.facing = runtime.facing
+	if state == State.PERFECT_DODGE_WINDOW or state == State.FLASH_COUNTER:
+		scarf_trail.accent_mode = &"flash"
+	elif _iaido_charge_frames >= IAIDO_CHARGE_THRESHOLD or (current_move != null and current_move.category == MoveData.MoveCategory.CHARGED_IAIDO):
+		scarf_trail.accent_mode = &"charge"
+	else:
+		scarf_trail.accent_mode = &"normal"
+
+
+func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
+	var new_dir_x := 1 if move_vec.x > 0.15 else (-1 if move_vec.x < -0.15 else 0)
+	if new_dir_x != 0:
+		if runtime.is_grounded and _prev_move_dir_x != 0 and new_dir_x != _prev_move_dir_x and absf(velocity.x) > 180.0:
+			if slash_vfx != null:
+				slash_vfx.spawn_dust_ring(global_position, 0.45)
+			animator.impulse_squash(1.16, 0.88)
+		runtime.facing = new_dir_x
+		animator.set_facing(runtime.facing)
+	_prev_move_dir_x = new_dir_x
+
+	# Priority: Dash > Jump / Enemy Step > Heavy > Light
 	var buffered := input_buffer.peek_highest_priority([&"dash", &"jump", &"attack_heavy", &"attack_light"])
 	if buffered != null:
 		if buffered.action == &"dash" and _can_dash():
 			input_buffer.consume_entry(buffered)
+			if not runtime.is_grounded and _try_air_blink_chase():
+				return
 			_start_dash(buffered.direction_snapshot.x)
 			return
-		if buffered.action == &"jump" and _can_jump():
-			input_buffer.consume_entry(buffered)
-			_start_jump()
-			return
+		if buffered.action == &"jump":
+			if not runtime.is_grounded and _try_enemy_step_stomp():
+				input_buffer.consume_entry(buffered)
+				return
+			if _can_jump():
+				input_buffer.consume_entry(buffered)
+				_start_jump()
+				return
 		if buffered.action == &"attack_heavy" or buffered.action == &"attack_light":
 			if _try_start_move_from_edge(&"NONE", buffered, false):
 				return
@@ -301,15 +371,18 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 		state = State.JUMP_RISE if velocity.y < 0.0 else State.AIR_FALL
 		animator.play(&"Jump" if state == State.JUMP_RISE else &"Fall")
+		animator.set_lean_angle(clampf(velocity.x / 1800.0, -0.16, 0.16))
 	else:
 		velocity.y = 0.0
 		if absf(move_vec.x) > 0.15:
 			state = State.RUN
 			animator.play(&"Run")
+			animator.set_lean_angle(0.11 * float(runtime.facing))
 		else:
 			state = State.IDLE
 			animator.play(&"Idle")
-	animator.reset_transform_scale(runtime.facing)
+			animator.set_lean_angle(0.0)
+	animator.set_squash_stretch(1.0, 1.0, runtime.facing)
 
 
 func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
@@ -317,16 +390,25 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		_return_to_locomotion()
 		return
 
-	# Check cancels in strict priority: Dash Cancel > Jump Cancel (Launcher on-hit) > Combo Chain Cancel
+	# Priority 1: Dash Cancel (supports Air Blink Chase onto launched/wall-bounced targets!)
 	var can_dash_cancel := current_move.dash_cancel_start >= 0 and move_frame >= current_move.dash_cancel_start and _can_dash()
 	if can_dash_cancel and input_buffer.has_action(&"dash"):
 		var dash_entry := input_buffer.consume_action(&"dash")
 		_end_current_move()
+		if not runtime.is_grounded and _try_air_blink_chase():
+			return
 		_start_dash(dash_entry.direction_snapshot.x)
 		return
 
-	# Launcher jump-cancel on hit confirm (press A) OR optional hold-Y auto-chase!
-	var can_jump_cancel := current_move.jump_cancel_on_hit and _move_hit_confirmed
+	# Priority 1.5: Mid-air Enemy Step Stomp cancel (Ninja Gaiden Wind Path / DMC Enemy Step)
+	if not runtime.is_grounded and move_frame >= 4 and input_buffer.has_action(&"jump"):
+		if _try_enemy_step_stomp():
+			input_buffer.consume_action(&"jump")
+			_end_current_move()
+			return
+
+	# Priority 2: Launcher Jump-Cancel on hit (press Space/A OR hold K/Y auto-chase)
+	var can_jump_cancel := current_move.jump_cancel_on_hit and _move_hit_confirmed and not current_move.auto_rise_with_launch
 	if can_jump_cancel:
 		if input_buffer.has_action(&"jump"):
 			input_buffer.consume_action(&"jump")
@@ -338,7 +420,7 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 			_start_launch_chase()
 			return
 
-	# Chain cancel window
+	# Priority 3: Chain Cancel Window
 	var in_cancel_window := move_frame >= current_move.cancel_window_start and move_frame <= current_move.cancel_window_end
 	var chain_allowed := current_move.allow_whiff_chain or _move_hit_confirmed
 	if in_cancel_window and chain_allowed:
@@ -346,50 +428,45 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		if atk_entry != null and _try_start_move_from_edge(current_move.move_id, atk_entry, false):
 			return
 
-	# Impulse applied on startup transition into active frame
+	# Apply smart micro-homing lunge impulse on active burst frame
 	if move_frame == current_move.startup_frames:
-		velocity.x = current_move.self_impulse.x * float(runtime.facing)
-		if absf(current_move.self_impulse.y) > 0.01:
-			velocity.y = current_move.self_impulse.y
-			if current_move.self_impulse.y < 0.0:
+		var lunge_x := current_move.self_impulse.x
+		var magnet_y := current_move.self_impulse.y
+		var nearest := _find_nearest_enemy_in_front(current_move.homing_range)
+		if nearest != null:
+			var dx := absf(nearest.global_position.x - global_position.x)
+			if runtime.is_grounded and dx > 66.0:
+				lunge_x = maxf(lunge_x, minf(dx * 3.2, 420.0))
+			elif not runtime.is_grounded and current_move.category != MoveData.MoveCategory.AIR_SLAM:
+				# Gentle vertical magnet locks player eye-level with juggled enemy!
+				var dy := nearest.global_position.y - global_position.y
+				magnet_y = clampf(magnet_y + dy * 2.2, -260.0, 90.0)
+				if dx > 62.0:
+					lunge_x = maxf(lunge_x, minf(dx * 2.8, 280.0))
+		velocity.x = lunge_x * float(runtime.facing)
+		if absf(magnet_y) > 0.01:
+			velocity.y = magnet_y
+			if magnet_y < 0.0:
 				runtime.is_grounded = false
 
-	# Friction & gravity during attack (AIR_SLAM hangs briefly during overhead anticipation before plunging)
-	if runtime.is_grounded:
-		velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
+	# Friction & gravity during attack (AIR_SLAM hangs overhead during anticipation before plunging)
+	if runtime.is_grounded and not current_move.auto_rise_with_launch:
+		velocity.x = move_toward(velocity.x, 0.0, 1350.0 * delta)
 	else:
-		velocity.x = move_toward(velocity.x, move_vec.x * 160.0, 600.0 * delta)
+		velocity.x = move_toward(velocity.x, move_vec.x * 190.0, 620.0 * delta)
 		var g_scale := current_move.self_gravity_scale
 		if current_move.category == MoveData.MoveCategory.AIR_SLAM and move_frame < current_move.startup_frames:
-			g_scale = 0.15
-			velocity.y = clampf(velocity.y, -120.0, 40.0)
+			g_scale = 0.14
+			velocity.y = clampf(velocity.y, -130.0, 35.0)
 		velocity.y = minf(velocity.y + GRAVITY * g_scale * delta, MAX_FALL_SPEED)
 
-	# Active invulnerability for Flash Counter
 	if current_move.invuln_during_active and move_frame >= current_move.startup_frames and move_frame < current_move.startup_frames + current_move.active_frames:
 		runtime.invuln_frames = maxi(runtime.invuln_frames, 2)
 
-	# Visual squash/stretch & animation frame sync
-	var total_f := maxi(1, current_move.total_frames())
-	var progress := clampf(float(move_frame) / float(total_f), 0.0, 0.99)
-	animator.set_normalized_frame(progress)
-	if move_frame < current_move.startup_frames:
-		state = State.FLASH_COUNTER if current_move.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_STARTUP
-		if current_move.category == MoveData.MoveCategory.LAUNCHER:
-			animator.set_squash_stretch(1.18, 0.78, runtime.facing) # Deep crouch anticipation
-		else:
-			animator.set_squash_stretch(0.92, 1.06, runtime.facing)
-	elif move_frame < current_move.startup_frames + current_move.active_frames:
-		state = State.FLASH_COUNTER if current_move.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_ACTIVE
-		if current_move.category == MoveData.MoveCategory.LAUNCHER:
-			animator.set_squash_stretch(0.88, 1.20, runtime.facing)
-		else:
-			animator.set_squash_stretch(1.12, 0.94, runtime.facing)
-	else:
-		state = State.ATTACK_RECOVERY
-		animator.reset_transform_scale(runtime.facing)
+	# Silky procedural choreography overlay per MotionStyle
+	_apply_attack_choreography(current_move, move_frame)
 
-	# Update Hitbox segments
+	# Update Hitbox segments (supports multi-hit 2-hit & 3-hit combos!)
 	var active_seg := _find_active_segment(current_move, move_frame)
 	if active_seg != null:
 		hitbox.activate(self, runtime.active_attack_instance_id, active_seg, current_move.move_id, current_move.display_name, runtime.facing)
@@ -398,16 +475,25 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 			CombatDirector.swing_started.emit(self, current_move.vfx_arc_tag)
 			if slash_vfx != null:
 				slash_vfx.spawn_slash(hitbox.get_world_rect(), runtime.facing, current_move.vfx_arc_tag)
-			if afterimage_pool != null and current_move.category in [MoveData.MoveCategory.LAUNCHER, MoveData.MoveCategory.AIR_SLAM, MoveData.MoveCategory.FLASH_COUNTER]:
-				var ghost_tint := Color(1.0, 0.72, 0.28, 0.72) if current_move.category != MoveData.MoveCategory.FLASH_COUNTER else Color(0.75, 0.98, 1.0, 0.90)
-				afterimage_pool.spawn_ghost(animator.sprite, ghost_tint, 0.22)
+			if afterimage_pool != null and current_move.category in [
+				MoveData.MoveCategory.LAUNCHER,
+				MoveData.MoveCategory.AIR_SLAM,
+				MoveData.MoveCategory.FLASH_COUNTER,
+				MoveData.MoveCategory.CHARGED_IAIDO,
+				MoveData.MoveCategory.AIR_HEAVY,
+			]:
+				var ghost_tint := Color(1.0, 0.72, 0.28, 0.72)
+				if current_move.category == MoveData.MoveCategory.FLASH_COUNTER:
+					ghost_tint = Color(0.68, 0.98, 1.0, 0.92)
+				elif current_move.category == MoveData.MoveCategory.CHARGED_IAIDO:
+					ghost_tint = Color(1.0, 0.92, 0.45, 0.92)
+				afterimage_pool.spawn_ghost(animator.sprite, ghost_tint, 0.24)
 	else:
 		hitbox.deactivate()
 
 	move_frame += 1
 	var done := move_frame >= current_move.total_frames()
 	if current_move.sustain_until_land and not runtime.is_grounded and move_frame >= current_move.startup_frames:
-		# Keep diving until floor touch
 		move_frame = mini(move_frame, current_move.startup_frames + current_move.active_frames - 1)
 		done = false
 
@@ -416,19 +502,89 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		_return_to_locomotion()
 
 
+func _apply_attack_choreography(m: MoveData, f: int) -> void:
+	var total_f := maxi(1, m.total_frames())
+	var progress := clampf(float(f) / float(total_f), 0.0, 0.99)
+	animator.set_normalized_frame(progress)
+
+	var in_startup := f < m.startup_frames
+	var in_active := f >= m.startup_frames and f < m.startup_frames + m.active_frames
+
+	if in_startup:
+		state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_STARTUP
+		match m.motion_style:
+			MoveData.MotionStyle.SLASH_UPWARD:
+				animator.set_squash_stretch(1.22, 0.76, runtime.facing)
+				animator.set_lean_angle(-0.18 * float(runtime.facing))
+			MoveData.MotionStyle.CORKSCREW_PLUNGE:
+				animator.set_squash_stretch(0.88, 1.18, runtime.facing)
+				animator.set_lean_angle(-0.32 * float(runtime.facing))
+			MoveData.MotionStyle.LOW_SLIDE:
+				animator.set_squash_stretch(1.24, 0.72, runtime.facing)
+				animator.set_lean_angle(0.24 * float(runtime.facing))
+			_:
+				animator.set_squash_stretch(0.92, 1.08, runtime.facing)
+				animator.set_lean_angle(-0.14 * float(runtime.facing))
+	elif in_active:
+		state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_ACTIVE
+		var active_t := clampf(float(f - m.startup_frames) / float(maxi(1, m.active_frames)), 0.0, 1.0)
+		match m.motion_style:
+			MoveData.MotionStyle.SPIN_360:
+				animator.set_squash_stretch(1.06, 0.96, runtime.facing)
+				animator.set_spin_angle(active_t * TAU * float(runtime.facing))
+				if f % 2 == 0 and afterimage_pool != null:
+					afterimage_pool.spawn_ghost(animator.sprite, Color(0.45, 0.94, 1.0, 0.55), 0.16)
+			MoveData.MotionStyle.CORKSCREW_PLUNGE:
+				animator.set_squash_stretch(0.86, 1.24, runtime.facing)
+				animator.set_spin_angle(lerpf(0.35, TAU * 1.15, active_t) * float(runtime.facing))
+				if f % 2 == 0 and afterimage_pool != null:
+					afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.56, 0.20, 0.65), 0.18)
+			MoveData.MotionStyle.SLASH_UPWARD:
+				animator.set_squash_stretch(0.84, 1.24, runtime.facing)
+				animator.set_lean_angle(0.18 * float(runtime.facing))
+			MoveData.MotionStyle.IAIDO_DASH:
+				animator.set_squash_stretch(1.28, 0.82, runtime.facing)
+				animator.set_lean_angle(0.28 * float(runtime.facing))
+				if afterimage_pool != null:
+					afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.88, 0.42, 0.68), 0.22)
+			MoveData.MotionStyle.LOW_SLIDE:
+				animator.set_squash_stretch(1.26, 0.74, runtime.facing)
+				animator.set_lean_angle(0.32 * float(runtime.facing))
+			_:
+				animator.set_squash_stretch(1.16, 0.92, runtime.facing)
+				animator.set_lean_angle(0.22 * float(runtime.facing))
+	else:
+		state = State.ATTACK_RECOVERY
+		animator.reset_transform_scale(runtime.facing)
+
+
 func _tick_dash(delta: float) -> void:
-	# Allow Dash + X pierce opener on ground after frame 2
 	if runtime.is_grounded and _state_frame >= 2:
-		var light_entry := input_buffer.peek_highest_priority([&"attack_light"])
-		if light_entry != null and _try_start_move_from_edge(&"NONE", light_entry, true):
+		var atk := input_buffer.peek_highest_priority([&"attack_heavy", &"attack_light"])
+		if atk != null and _try_start_move_from_edge(&"NONE", atk, true):
 			return
 
 	velocity.x = float(_dash_dir) * DASH_SPEED
 	velocity.y = 0.0
-	animator.set_squash_stretch(1.22, 0.84, runtime.facing)
+	animator.set_squash_stretch(1.26, 0.80, runtime.facing)
+	animator.set_lean_angle(0.24 * float(runtime.facing))
 
 	if _state_frame % 2 == 0 and afterimage_pool != null and animator != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(0.22, 0.95, 1.0, 0.65), 0.18)
+		afterimage_pool.spawn_ghost(animator.sprite, Color(0.24, 0.95, 1.0, 0.72), 0.20)
+
+	# Path 3 Rapid Poise-Break: dashing THROUGH an enemy exposes their back for 45f (2.0x poise damage!)
+	if enemy_container != null:
+		for child: Node in enemy_container.get_children():
+			if not (child is EnemyController):
+				continue
+			var enemy := child as EnemyController
+			if enemy.state == EnemyController.State.DEAD or _dash_exposed_ids.has(enemy.get_instance_id()):
+				continue
+			var crossed := (_dash_dir > 0 and _dash_start_x < enemy.global_position.x and global_position.x >= enemy.global_position.x + 12.0) \
+				or (_dash_dir < 0 and _dash_start_x > enemy.global_position.x and global_position.x <= enemy.global_position.x - 12.0)
+			if crossed and absf(global_position.y - enemy.global_position.y) <= 110.0:
+				_dash_exposed_ids[enemy.get_instance_id()] = true
+				enemy.mark_back_exposed(45)
 
 	if _state_frame >= DASH_TOTAL_FRAMES:
 		velocity.x *= 0.35
@@ -437,7 +593,7 @@ func _tick_dash(delta: float) -> void:
 
 
 func _tick_perfect_dodge_window(delta: float, move_vec: Vector2) -> void:
-	velocity.x = move_toward(velocity.x, move_vec.x * 200.0, 1400.0 * delta)
+	velocity.x = move_toward(velocity.x, move_vec.x * 220.0, 1500.0 * delta)
 	if not runtime.is_grounded:
 		velocity.y = minf(velocity.y + GRAVITY * 0.35 * delta, MAX_FALL_SPEED)
 
@@ -463,7 +619,6 @@ func _tick_hurt(delta: float) -> void:
 
 func _try_start_move_from_edge(from_move_id: StringName, entry: InputBuffer.Entry, in_dash: bool) -> bool:
 	if not runtime.is_grounded and from_move_id == &"NONE" and runtime.air_combo_used:
-		# Still allow quick air_helm_y slam if pressing heavy
 		if entry.action != &"attack_heavy":
 			return false
 
@@ -506,8 +661,8 @@ func _start_move(move_id: StringName) -> void:
 
 	state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_STARTUP
 	animator.play(m.animation_name, true)
-	if m.category == MoveData.MoveCategory.FLASH_COUNTER and afterimage_pool != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.85), 0.25)
+	if m.category in [MoveData.MoveCategory.FLASH_COUNTER, MoveData.MoveCategory.CHARGED_IAIDO] and afterimage_pool != null:
+		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.90), 0.28)
 
 
 func _end_current_move() -> void:
@@ -524,7 +679,7 @@ func _enter_attack_recovery_after_land() -> void:
 	move_frame = current_move.startup_frames + current_move.active_frames
 	hitbox.deactivate()
 	if slash_vfx != null:
-		slash_vfx.spawn_dust_ring(global_position, 1.2)
+		slash_vfx.spawn_dust_ring(global_position, 1.35)
 
 
 func _can_jump() -> bool:
@@ -538,23 +693,25 @@ func _start_jump() -> void:
 	state = State.JUMP_RISE
 	_state_frame = 0
 	animator.play(&"Jump", true)
+	animator.impulse_squash(0.82, 1.24)
 	if slash_vfx != null:
-		slash_vfx.spawn_dust_ring(global_position, 0.7)
+		slash_vfx.spawn_dust_ring(global_position, 0.75)
 
 
 func _start_launch_chase() -> void:
 	velocity.y = LAUNCH_CHASE_VELOCITY
-	velocity.x = float(runtime.facing) * 140.0
+	velocity.x = float(runtime.facing) * 155.0
 	runtime.is_grounded = false
 	runtime.air_combo_used = false
 	_coyote_frames = 0
 	state = State.JUMP_RISE
 	_state_frame = 0
 	animator.play(&"Jump", true)
+	animator.impulse_squash(0.78, 1.28)
 	if afterimage_pool != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(0.55, 0.95, 1.0, 0.80), 0.22)
+		afterimage_pool.spawn_ghost(animator.sprite, Color(0.55, 0.96, 1.0, 0.85), 0.24)
 	if slash_vfx != null:
-		slash_vfx.spawn_dust_ring(global_position, 0.9)
+		slash_vfx.spawn_dust_ring(global_position, 0.95)
 
 
 func _can_dash() -> bool:
@@ -565,6 +722,102 @@ func _can_dash() -> bool:
 	return runtime.air_dash_remaining > 0
 
 
+## Path 4 Rapid Poise-Break: Ninja Gaiden Wind Path / DMC Enemy Step (Air Stomp).
+## Pressing Space/A near an enemy head in mid-air deals 35 poise damage, interrupts telegraph,
+## bounces player upward, and refreshes air-dash + air-combo quotas!
+func _try_enemy_step_stomp() -> bool:
+	if enemy_container == null:
+		return false
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var enemy := child as EnemyController
+		if enemy.state == EnemyController.State.DEAD:
+			continue
+		var dx := absf(enemy.global_position.x - global_position.x)
+		var dy := enemy.global_position.y - global_position.y # positive when player is above enemy feet
+		if dx <= 78.0 and dy >= 10.0 and dy <= 155.0:
+			var stomp_eff := HitEffectData.new()
+			stomp_eff.damage = 10
+			stomp_eff.poise_damage = 35
+			stomp_eff.hitstun_frames = 20
+			stomp_eff.hitstop_frames = 4
+			stomp_eff.ground_knockback = Vector2(40.0, 0.0)
+			stomp_eff.air_knockback = Vector2(30.0, -160.0)
+			stomp_eff.camera_shake_trauma = 0.34
+			stomp_eff.camera_punch_px = 8.0
+			stomp_eff.hit_flash_frames = 2
+			var outcome := enemy.receive_hit(stomp_eff, runtime.facing, &"enemy_step_stomp", global_position)
+
+			velocity.y = -585.0
+			runtime.is_grounded = false
+			runtime.air_dash_remaining = 1
+			runtime.air_combo_used = false
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 6)
+			state = State.JUMP_RISE
+			_state_frame = 0
+			animator.play(&"Jump", true)
+			animator.impulse_squash(0.78, 1.28)
+			var stomp_pos := enemy.global_position + Vector2(0.0, -94.0)
+			CombatDirector.enemy_stepped.emit(self, enemy, stomp_pos)
+			CombatDirector.record_player_hit(self, enemy, stomp_eff, &"enemy_step_stomp", "风路踩头", stomp_pos, runtime.facing, outcome)
+			return true
+	return false
+
+
+## High-Speed Air Blink Chase (Ninja Gaiden / DMC Trick-Up style):
+## Dashing mid-air while a launched/juggled/wall-bounced enemy is within 380px
+## warps directly to sweet-spot attack range beside them with a luminous warp streak!
+func _try_air_blink_chase() -> bool:
+	if enemy_container == null or runtime.air_dash_remaining <= 0:
+		return false
+	var best: EnemyController = null
+	var best_dist := 390.0
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var enemy := child as EnemyController
+		if enemy.state == EnemyController.State.DEAD:
+			continue
+		var chaseable := enemy.state in [
+			EnemyController.State.LAUNCHED,
+			EnemyController.State.AIR_JUGGLED,
+			EnemyController.State.GROUND_BOUNCE,
+		] or (enemy.runtime.max_poise > 0 and enemy.runtime.poise_broken_frames > 0)
+		if not chaseable:
+			continue
+		var d := global_position.distance_to(enemy.global_position)
+		if d > 86.0 and d < best_dist:
+			best_dist = d
+			best = enemy
+	if best == null:
+		return false
+
+	var from_pos := global_position
+	var side := -1 if best.global_position.x >= from_pos.x else 1
+	var target_x := clampf(best.global_position.x + float(side) * 58.0, -ArenaGridOverlay.ARENA_HALF_WIDTH + 36.0, ArenaGridOverlay.ARENA_HALF_WIDTH - 36.0)
+	var target_y := minf(best.global_position.y, CombatArena.FLOOR_Y - 12.0)
+
+	runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
+	runtime.air_combo_used = false
+	runtime.facing = -side
+	animator.set_facing(runtime.facing)
+	runtime.invuln_frames = maxi(runtime.invuln_frames, 8)
+	_dash_cooldown_frames = 14
+
+	if afterimage_pool != null:
+		afterimage_pool.spawn_ghost(animator.sprite, Color(0.32, 0.96, 1.0, 0.90), 0.26)
+	global_position = Vector2(target_x, target_y)
+	velocity = Vector2(float(runtime.facing) * 90.0, -140.0)
+	reset_physics_interpolation()
+	state = State.JUMP_RISE
+	_state_frame = 0
+	animator.play(&"Jump", true)
+	animator.impulse_squash(1.24, 0.82)
+	CombatDirector.blink_chased.emit(self, from_pos, global_position)
+	return true
+
+
 func _start_dash(input_dir_x: int) -> void:
 	if not runtime.is_grounded:
 		runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
@@ -572,19 +825,25 @@ func _start_dash(input_dir_x: int) -> void:
 		runtime.facing = input_dir_x
 		animator.set_facing(runtime.facing)
 	_dash_dir = runtime.facing
-	_dash_cooldown_frames = 18
+	_dash_start_x = global_position.x
+	_dash_exposed_ids.clear()
+	_dash_cooldown_frames = 16
 	runtime.invuln_frames = DASH_INVULN_FRAMES
 	runtime.perfect_dodge_window_frames = DASH_PERFECT_WINDOW_FRAMES
 	state = State.DASH
 	_state_frame = 0
 	animator.play(&"Run", true)
+	animator.impulse_squash(1.30, 0.78)
 	if afterimage_pool != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(0.22, 0.95, 1.0, 0.75), 0.20)
+		afterimage_pool.spawn_ghost(animator.sprite, Color(0.24, 0.96, 1.0, 0.80), 0.22)
+	if runtime.is_grounded and slash_vfx != null:
+		slash_vfx.spawn_dust_ring(global_position, 0.65)
 
 
 func _return_to_locomotion() -> void:
 	state = State.IDLE if runtime.is_grounded else State.AIR_FALL
 	_state_frame = 0
+	animator.reset_transform_scale(runtime.facing)
 	animator.play(&"Idle" if runtime.is_grounded else &"Fall")
 
 
@@ -593,6 +852,25 @@ func _find_active_segment(m: MoveData, frame_idx: int) -> HitboxSegmentData:
 		if frame_idx >= seg.start_frame and frame_idx <= seg.end_frame:
 			return seg
 	return null
+
+
+func _find_nearest_enemy_in_front(max_dist: float) -> EnemyController:
+	if enemy_container == null:
+		return null
+	var best: EnemyController = null
+	var best_dist := max_dist
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var e := child as EnemyController
+		if e.state == EnemyController.State.DEAD:
+			continue
+		var dx := (e.global_position.x - global_position.x) * float(runtime.facing)
+		var dy := absf(e.global_position.y - global_position.y)
+		if dx >= -24.0 and dx <= best_dist and dy <= 160.0:
+			best_dist = dx
+			best = e
+	return best
 
 
 func _set_dodge_sensor_enabled(enabled: bool) -> void:
@@ -610,7 +888,10 @@ func _resolve_active_hitbox() -> void:
 		if not (child is EnemyController):
 			continue
 		var enemy := child as EnemyController
-		if enemy.state == EnemyController.State.DEAD or not enemy.hurtbox.monitorable:
+		if enemy.state == EnemyController.State.DEAD:
+			continue
+		var allow_otg := hitbox.current_effect.hits_otg and enemy.state in [EnemyController.State.KNOCKDOWN, EnemyController.State.GROUND_BOUNCE]
+		if not enemy.hurtbox.monitorable and not allow_otg:
 			continue
 		if not attack_rect.intersects(enemy.hurtbox.get_world_rect()):
 			continue
@@ -622,10 +903,16 @@ func _resolve_active_hitbox() -> void:
 		):
 			continue
 
-		var outcome: Dictionary = enemy.receive_hit(hitbox.current_effect, runtime.facing, hitbox.move_id)
+		var outcome: Dictionary = enemy.receive_hit(hitbox.current_effect, runtime.facing, hitbox.move_id, global_position)
+		if bool(outcome.get("ignored", false)):
+			continue
 		_move_hit_confirmed = true
 		if bool(outcome.get("launched", false)):
 			_move_launched_target = true
+		if bool(outcome.get("poise_broken", false)):
+			# Rapid poise-break reward: refresh air-dash & unlock instant launcher follow-up!
+			runtime.air_dash_remaining = 1
+			runtime.air_combo_used = false
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames)))
 		var spark_pos := (attack_rect.get_center() + enemy.hurtbox.get_world_rect().get_center()) * 0.5
 		CombatDirector.record_player_hit(self, enemy, hitbox.current_effect, hitbox.move_id, hitbox.move_label, spark_pos, runtime.facing, outcome)
@@ -634,7 +921,7 @@ func _resolve_active_hitbox() -> void:
 func _resolve_perfect_dodge_sensor() -> void:
 	if runtime.perfect_dodge_window_frames <= 0 or enemy_container == null:
 		return
-	var sensor_rect := Rect2(global_position + _dodge_shape.position - Vector2(38.0, 54.0), Vector2(76.0, 108.0))
+	var sensor_rect := Rect2(global_position + _dodge_shape.position - Vector2(39.0, 55.0), Vector2(78.0, 110.0))
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
@@ -645,7 +932,6 @@ func _resolve_perfect_dodge_sensor() -> void:
 			continue
 		if not CombatDirector.hit_registry.register_perfect_dodge(enemy.get_instance_id(), enemy.hitbox.attack_instance_id):
 			continue
-		# Trigger Perfect Dodge Slow-Mo + open Flash Counter window!
 		runtime.perfect_dodge_window_frames = 0
 		runtime.invuln_frames = maxi(runtime.invuln_frames, 14)
 		_perfect_counter_frames = PERFECT_DODGE_COUNTER_WINDOW
@@ -661,11 +947,15 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	if runtime.invuln_frames > 0 or state == State.DEAD:
 		return false
 	_end_current_move()
+	_iaido_charge_frames = 0
+	_iaido_charge_ready_fired = false
+	animator.set_charge_glow(0.0)
 	runtime.hp = maxi(0, runtime.hp - effect.damage)
 	runtime.hitstun_frames = effect.hitstun_frames
 	runtime.hitstop_frames = effect.hitstop_frames
 	velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), effect.ground_knockback.y)
 	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.35, 0.35, 1.0))
+	animator.impulse_squash(0.84, 1.18)
 	CombatDirector.reset_combo()
 
 	if runtime.hp <= 0:
@@ -680,12 +970,10 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 func _draw() -> void:
 	if not CombatDirector.show_hitboxes:
 		return
-	# Green body pushbox
 	var body_rect := Rect2(Vector2(-18.0, -96.0), Vector2(36.0, 96.0))
 	draw_rect(body_rect, Color(0.25, 0.95, 0.45, 0.14), true)
 	draw_rect(body_rect, Color(0.25, 0.95, 0.45, 0.85), false, 1.5)
-	# Cyan perfect-dodge sensor when active
 	if runtime.perfect_dodge_window_frames > 0:
-		var d_rect := Rect2(Vector2(-38.0, -108.0), Vector2(76.0, 108.0))
+		var d_rect := Rect2(Vector2(-39.0, -110.0), Vector2(78.0, 110.0))
 		draw_rect(d_rect, Color(0.20, 0.95, 1.0, 0.18), true)
 		draw_rect(d_rect, Color(0.20, 0.95, 1.0, 0.95), false, 2.0)

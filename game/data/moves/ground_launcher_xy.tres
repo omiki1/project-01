@@ -13,34 +13,37 @@ hitstop_frames = 6
 ground_knockback = Vector2(70, 0)
 air_knockback = Vector2(70, -340)
 is_launcher = true
-launch_velocity = Vector2(70, -580)
+launch_velocity = Vector2(70, -585)
 juggle_cost = 1
-camera_shake_trauma = 0.42
+camera_shake_trauma = 0.44
+camera_punch_px = 10.0
+camera_zoom_punch = 0.03
 camera_lift_bias = -48.0
 
 [sub_resource type="Resource" id="Resource_dyu4q"]
 script = ExtResource("1_q7nb6")
 start_frame = 6
 end_frame = 9
-box_offset = Vector2(68, -76)
-box_size = Vector2(114, 118)
+box_offset = Vector2(68, -78)
+box_size = Vector2(118, 122)
 effect = SubResource("Resource_g26co")
 
 [resource]
 script = ExtResource("3_a5f3a")
 move_id = &"ground_launcher_xy"
-display_name = "轻重挑空斩 (X->Y)"
+display_name = "轻重挑空·升龙斩"
 category = 2
+motion_style = 1
 startup_frames = 6
 active_frames = 4
-recovery_frames = 16
+recovery_frames = 15
 cancel_window_start = 99
 cancel_window_end = 99
-dash_cancel_start = 9
+dash_cancel_start = 8
 jump_cancel_on_hit = true
 auto_chase_on_hold = true
 allow_whiff_chain = false
-self_impulse = Vector2(90, -110)
+self_impulse = Vector2(105, -110)
 hitbox_segments = Array[ExtResource("1_q7nb6")]([SubResource("Resource_dyu4q")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"launcher"

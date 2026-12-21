@@ -54,6 +54,9 @@ var _attack_cooldown_frames: int = 0
 var _telegraph_glint_fired: bool = false
 var _hit_shake_sign: float = 1.0
 var _dead_cleanup_frames: int = 0
+var _wall_bounce_armed: bool = false
+var _wall_bounce_used: bool = false
+var _otg_used: bool = false
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -195,6 +198,8 @@ func step_combat_tick(delta: float) -> void:
 		_attack_cooldown_frames -= 1
 	if runtime.invuln_frames > 0:
 		runtime.invuln_frames -= 1
+	if runtime.exposed_back_frames > 0:
+		runtime.exposed_back_frames -= 1
 
 	# Dummy infinite HP auto-refill after 3s out of combat
 	if archetype == Archetype.TRAINING_DUMMY and _idle_since_hit_frames >= 180:
@@ -249,9 +254,22 @@ func step_combat_tick(delta: float) -> void:
 				queue_free()
 				return
 
+	var pre_move_vx := velocity.x
 	move_and_slide()
 	var now_floor := is_on_floor()
 	runtime.is_grounded = now_floor
+
+	# Wall-Bounce! Heavy knockback slamming into left/right arena walls rebounds cleanly back into combat.
+	if _wall_bounce_armed and not _wall_bounce_used and is_on_wall() and absf(pre_move_vx) >= 180.0 and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED]:
+		_wall_bounce_used = true
+		_wall_bounce_armed = false
+		var normal_x := -1.0 if pre_move_vx > 0.0 else 1.0
+		velocity = Vector2(normal_x * 260.0, -390.0)
+		runtime.is_grounded = false
+		runtime.hitstop_frames = maxi(runtime.hitstop_frames, 5)
+		_enter_state(State.AIR_JUGGLED)
+		CombatDirector.wall_bounced.emit(self, global_position + Vector2(0.0, -52.0), normal_x)
+		CombatDirector.camera_impulse_requested.emit(0.45, 0.04, 0.0, Vector2(-normal_x * 14.0, 0.0))
 
 	# Landing transitions for airborne hurt states
 	if now_floor:
@@ -421,6 +439,9 @@ func _tick_knockdown(delta: float) -> void:
 	if _state_frame >= KNOCKDOWN_FRAMES:
 		runtime.invuln_frames = WAKEUP_INVULN_FRAMES
 		runtime.clear_juggle_state()
+		_wall_bounce_armed = false
+		_wall_bounce_used = false
+		_otg_used = false
 		_enter_state(State.WAKEUP_INVULN)
 
 
@@ -443,39 +464,80 @@ func _enter_state(next_state: State) -> void:
 		animator.reset_transform_scale(runtime.facing)
 
 
-func receive_hit(effect: HitEffectData, attacker_facing: int, _move_id: StringName) -> Dictionary:
+func mark_back_exposed(frames: int = 45) -> void:
+	runtime.exposed_back_frames = maxi(runtime.exposed_back_frames, frames)
+	queue_redraw()
+
+
+func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO) -> Dictionary:
+	if state == State.KNOCKDOWN:
+		if not effect.hits_otg or _otg_used:
+			return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
+		_otg_used = true
+
 	_idle_since_hit_frames = 0
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
-	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - effect.damage)
-	animator.trigger_hit_flash(effect.hit_flash_frames, Color.WHITE)
 
-	var attacker_hitstop := effect.hitstop_frames
+	# Rapid Poise-Break Multipliers:
+	# Path 1: Counter-Break (2.2x poise & 1.25x dmg when striking enemy during ATTACK_TELEGRAPH!)
+	var is_counter_break := state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and (effect.poise_damage >= 14 or effect.is_launcher or move_id == &"enemy_step_stomp")
+	# Path 3: Back-Break (2.0x poise when attacking from behind OR after Dash-Through exposure!)
+	var struck_from_behind := attacker_facing == runtime.facing
+	var is_back_break := (not is_counter_break) and (runtime.exposed_back_frames > 0 or (struck_from_behind and runtime.max_poise > 0 and runtime.poise > 0))
+	if is_back_break:
+		runtime.exposed_back_frames = 0
+
+	var poise_mult := 2.2 if is_counter_break else (2.0 if is_back_break else 1.0)
+	var effective_poise_dmg := int(round(float(effect.poise_damage) * poise_mult))
+
+	# Poise-broken damage amplification (1.35x) + Counter bonus (1.25x)
+	var dmg_mult := 1.0
+	if runtime.max_poise > 0 and runtime.poise_broken_frames > 0:
+		dmg_mult *= 1.35
+	if is_counter_break:
+		dmg_mult *= 1.25
+	var actual_damage := maxi(1, int(round(float(effect.damage) * dmg_mult)))
+
+	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - actual_damage)
+	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.38, 0.32) if is_counter_break else Color.WHITE)
+	animator.impulse_squash(0.84, 1.18)
+
+	var attacker_hitstop := effect.hitstop_frames + (3 if is_counter_break else 0)
 	var launched := false
 	var poise_broken_now := false
 
 	if runtime.max_poise > 0 and runtime.poise > 0:
-		runtime.poise = maxi(0, runtime.poise - effect.poise_damage)
+		runtime.poise = maxi(0, runtime.poise - effective_poise_dmg)
 		if runtime.poise == 0:
 			poise_broken_now = true
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
-			attacker_hitstop = maxi(attacker_hitstop, 8)
-			animator.trigger_hit_flash(4, Color(1.0, 0.85, 0.25, 1.0))
-		else:
-			# Super-armor holds: take damage & light feedback, DO NOT interrupt or launch!
+			attacker_hitstop = maxi(attacker_hitstop, 9)
+			animator.trigger_hit_flash(5, Color(1.0, 0.86, 0.26, 1.0))
+		elif not is_counter_break:
 			runtime.hitstop_frames = maxi(runtime.hitstop_frames, mini(3, effect.hitstop_frames))
-			return {"launched": false, "poise_broken": false, "armor_held": true, "attacker_hitstop": mini(3, effect.hitstop_frames)}
+			return {
+				"launched": false, "poise_broken": false, "armor_held": true,
+				"counter_break": false, "back_break": is_back_break, "actual_damage": actual_damage,
+				"attacker_hitstop": mini(3, effect.hitstop_frames),
+			}
 
 	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
-		runtime.hitstop_frames = effect.hitstop_frames
+		runtime.hitstop_frames = attacker_hitstop
 		velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), -160.0)
 		_dead_cleanup_frames = 0
 		_enter_state(State.DEAD)
 		animator.play(&"Death", true)
 		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
-		return {"launched": false, "poise_broken": poise_broken_now, "armor_held": false, "attacker_hitstop": attacker_hitstop}
+		return {
+			"launched": false, "poise_broken": poise_broken_now, "armor_held": false,
+			"counter_break": is_counter_break, "back_break": is_back_break, "actual_damage": actual_damage,
+			"attacker_hitstop": attacker_hitstop,
+		}
 
 	runtime.hitstop_frames = attacker_hitstop
 	hitbox.deactivate()
+	if effect.causes_wall_bounce:
+		_wall_bounce_armed = true
 
 	var is_airborne_target := (not is_on_floor()) or state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE, State.SLAMMED_FALL]
 
@@ -483,10 +545,11 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, _move_id: StringNa
 		runtime.juggle_points += maxi(1, effect.juggle_cost)
 		velocity = Vector2(effect.slam_velocity.x * float(attacker_facing), effect.slam_velocity.y)
 		_enter_state(State.SLAMMED_FALL)
-	elif effect.is_launcher:
+	elif effect.is_launcher or (is_counter_break and runtime.poise == 0 and effect.poise_damage >= 20):
 		runtime.juggle_points = maxi(1, runtime.juggle_points + maxi(1, effect.juggle_cost))
 		var lift := runtime.juggle_lift_scale()
-		velocity = Vector2(effect.launch_velocity.x * float(attacker_facing), effect.launch_velocity.y * maxf(0.45, lift))
+		var launch_v := effect.launch_velocity if effect.is_launcher else Vector2(70.0, -540.0)
+		velocity = Vector2(launch_v.x * float(attacker_facing), launch_v.y * maxf(0.45, lift))
 		runtime.is_grounded = false
 		launched = true
 		_enter_state(State.LAUNCHED)
@@ -494,17 +557,26 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, _move_id: StringNa
 		runtime.juggle_points += maxi(1, effect.juggle_cost)
 		var lift_scale := runtime.juggle_lift_scale()
 		var push_scale := runtime.juggle_push_scale()
-		velocity = Vector2(
-			effect.air_knockback.x * push_scale * float(attacker_facing),
-			effect.air_knockback.y * lift_scale
-		)
+		var vx := effect.air_knockback.x * push_scale * float(attacker_facing)
+		if effect.pull_inward and attacker_pos != Vector2.ZERO:
+			var sweet_x := attacker_pos.x + float(attacker_facing) * 62.0
+			vx = clampf((sweet_x - global_position.x) * 4.5, -220.0, 220.0)
+		velocity = Vector2(vx, effect.air_knockback.y * lift_scale)
 		_enter_state(State.AIR_JUGGLED)
 	else:
-		runtime.hitstun_frames = effect.hitstun_frames + (10 if poise_broken_now else 0)
-		velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), effect.ground_knockback.y)
+		runtime.hitstun_frames = effect.hitstun_frames + (14 if poise_broken_now else 0) + (8 if is_counter_break else 0)
+		var gvx := effect.ground_knockback.x * float(attacker_facing)
+		if effect.pull_inward and attacker_pos != Vector2.ZERO:
+			var sweet_x := attacker_pos.x + float(attacker_facing) * 62.0
+			gvx = clampf((sweet_x - global_position.x) * 4.5, -200.0, 200.0)
+		velocity = Vector2(gvx, effect.ground_knockback.y)
 		_enter_state(State.GROUND_HITSTUN)
 
-	return {"launched": launched, "poise_broken": poise_broken_now, "attacker_hitstop": attacker_hitstop}
+	return {
+		"launched": launched, "poise_broken": poise_broken_now, "armor_held": false,
+		"counter_break": is_counter_break, "back_break": is_back_break, "actual_damage": actual_damage,
+		"attacker_hitstop": attacker_hitstop,
+	}
 
 
 func _resolve_enemy_hitbox() -> void:
@@ -525,18 +597,43 @@ func _resolve_enemy_hitbox() -> void:
 
 
 func _draw() -> void:
-	# Floating status bars (HP + Poise + Juggle badge) above head
-	var bar_w := 64.0
-	var top_y := -126.0 if archetype == Archetype.ARMORED_GUARD else -112.0
+	# Floating status bars (HP + segmented Poise + Poise-Broken / Back-Weakpoint / Counter-Telegraph markers)
+	var bar_w := 70.0
+	var top_y := -130.0 if archetype == Archetype.ARMORED_GUARD else -114.0
 	var hp_ratio := 1.0 if archetype == Archetype.TRAINING_DUMMY else clampf(float(runtime.hp) / float(maxi(1, runtime.max_hp)), 0.0, 1.0)
-	draw_rect(Rect2(-bar_w * 0.5, top_y, bar_w, 6.0), Color(0.08, 0.10, 0.14, 0.85), true)
+	draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y - 1.0, bar_w + 2.0, 8.0), Color(0.04, 0.05, 0.08, 0.90), true)
 	var hp_col := Color(0.36, 0.82, 0.96) if archetype == Archetype.TRAINING_DUMMY else Color(0.94, 0.28, 0.34)
 	draw_rect(Rect2(-bar_w * 0.5, top_y, bar_w * hp_ratio, 6.0), hp_col, true)
 
 	if runtime.max_poise > 0:
-		var poise_ratio := clampf(float(runtime.poise) / float(runtime.max_poise), 0.0, 1.0)
-		draw_rect(Rect2(-bar_w * 0.5, top_y + 8.0, bar_w, 4.0), Color(0.08, 0.10, 0.14, 0.85), true)
-		draw_rect(Rect2(-bar_w * 0.5, top_y + 8.0, bar_w * poise_ratio, 4.0), Color(0.95, 0.72, 0.24), true)
+		draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y + 8.0, bar_w + 2.0, 7.0), Color(0.04, 0.05, 0.08, 0.90), true)
+		if runtime.poise > 0:
+			var poise_ratio := clampf(float(runtime.poise) / float(runtime.max_poise), 0.0, 1.0)
+			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w * poise_ratio, 5.0), Color(0.96, 0.74, 0.24), true)
+			# Segment ticks every 25% so poise chunks read crisply
+			for s in range(1, 4):
+				var sx := -bar_w * 0.5 + bar_w * float(s) * 0.25
+				draw_line(Vector2(sx, top_y + 9.0), Vector2(sx, top_y + 14.0), Color(0.06, 0.07, 0.10, 0.85), 1.0)
+		elif runtime.poise_broken_frames > 0:
+			var pulse := 0.55 + 0.45 * sin(float(CombatDirector.physics_frame) * 0.35)
+			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w, 5.0), Color(0.28, 0.94, 1.0, pulse), true)
+			# Small cyan launch chevron above head signaling LAUNCHABLE window!
+			var cy := top_y - 10.0 - pulse * 4.0
+			draw_polyline(PackedVector2Array([Vector2(-8.0, cy + 5.0), Vector2(0.0, cy), Vector2(8.0, cy + 5.0)]), Color(0.35, 0.96, 1.0, 0.95), 2.2, true)
+
+	# Back-Exposure Weakpoint golden diamond (Path 3 Dash-Through Back Break)
+	if runtime.exposed_back_frames > 0 and state != State.DEAD:
+		var bx := -28.0 * float(runtime.facing)
+		var by := -56.0
+		var r := 9.0 + sin(float(CombatDirector.physics_frame) * 0.4) * 2.0
+		var pts := PackedVector2Array([Vector2(bx, by - r), Vector2(bx + r, by), Vector2(bx, by + r), Vector2(bx - r, by), Vector2(bx, by - r)])
+		draw_polyline(pts, Color(1.0, 0.86, 0.28, 0.95), 2.2, true)
+
+	# Crimson Counter-Break ring during telegraph danger phase (Path 1 Counter-Break)
+	if state == State.ATTACK_TELEGRAPH and _state_frame >= 4:
+		var ct := clampf(float(_state_frame) / float(maxi(1, telegraph_frames)), 0.0, 1.0)
+		var rad := lerpf(36.0, 14.0, ct)
+		draw_arc(Vector2(18.0 * float(runtime.facing), -62.0), rad, 0.0, TAU, 20, Color(1.0, 0.22, 0.28, 0.85), 2.0, true)
 
 	if CombatDirector.show_hitboxes:
 		var body_rect := Rect2(Vector2(-20.0, -96.0), Vector2(40.0, 96.0))

@@ -6,36 +6,59 @@
 
 [sub_resource type="Resource" id="Resource_vxymu"]
 script = ExtResource("2_sci3y")
-damage = 34
-poise_damage = 65
-hitstun_frames = 26
-hitstop_frames = 9
-ground_knockback = Vector2(140, 0)
-air_knockback = Vector2(140, -240)
-camera_shake_trauma = 0.72
-hit_flash_frames = 3
-camera_zoom_punch = 0.07
+damage = 20
+poise_damage = 45
+hitstun_frames = 24
+hitstop_frames = 4
+air_knockback = Vector2(80, -210)
+camera_shake_trauma = 0.45
+camera_punch_px = 14.0
+camera_zoom_punch = 0.04
 
 [sub_resource type="Resource" id="Resource_kqhx5"]
 script = ExtResource("1_ffgsm")
 start_frame = 3
-box_offset = Vector2(90, -54)
-box_size = Vector2(190, 76)
+end_frame = 5
+box_offset = Vector2(96, -54)
+box_size = Vector2(210, 82)
 effect = SubResource("Resource_vxymu")
+
+[sub_resource type="Resource" id="Resource_pnnna"]
+script = ExtResource("2_sci3y")
+damage = 22
+poise_damage = 35
+hitstun_frames = 26
+hitstop_frames = 9
+ground_knockback = Vector2(160, -80)
+air_knockback = Vector2(160, -260)
+camera_shake_trauma = 0.78
+camera_punch_px = 20.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.08
+
+[sub_resource type="Resource" id="Resource_acxxj"]
+script = ExtResource("1_ffgsm")
+segment_index = 1
+start_frame = 6
+end_frame = 9
+box_offset = Vector2(105, -56)
+box_size = Vector2(220, 86)
+effect = SubResource("Resource_pnnna")
 
 [resource]
 script = ExtResource("3_f1rao")
 move_id = &"flash_counter"
-display_name = "极限一闪反击"
+display_name = "极限一闪·残月斩"
 category = 7
 required_air_state = 2
+motion_style = 5
 startup_frames = 3
-active_frames = 4
-cancel_window_start = 6
-cancel_window_end = 12
-dash_cancel_start = 7
+active_frames = 7
+cancel_window_start = 8
+cancel_window_end = 15
+dash_cancel_start = 8
 invuln_during_active = true
-self_impulse = Vector2(540, 0)
+self_impulse = Vector2(580, 0)
 self_gravity_scale = 0.1
-hitbox_segments = Array[ExtResource("1_ffgsm")]([SubResource("Resource_kqhx5")])
+hitbox_segments = Array[ExtResource("1_ffgsm")]([SubResource("Resource_kqhx5"), SubResource("Resource_acxxj")])
 vfx_arc_tag = &"flash_counter"

@@ -10,28 +10,31 @@ damage = 12
 poise_damage = 10
 hitstun_frames = 17
 hitstop_frames = 3
-ground_knockback = Vector2(70, 0)
-air_knockback = Vector2(70, -230)
+ground_knockback = Vector2(68, 0)
+air_knockback = Vector2(65, -235)
 juggle_cost = 1
 camera_shake_trauma = 0.2
+camera_punch_px = 7.0
 hit_flash_frames = 1
 
 [sub_resource type="Resource" id="Resource_mie77"]
 script = ExtResource("1_8ex0l")
-box_offset = Vector2(68, -56)
-box_size = Vector2(118, 84)
+box_offset = Vector2(70, -56)
+box_size = Vector2(124, 88)
 effect = SubResource("Resource_m1h5i")
 
 [resource]
 script = ExtResource("3_7elo2")
 move_id = &"air_x2"
-display_name = "空中轻二·交叉斩"
+display_name = "空二·交叉逆斩"
 category = 3
 required_air_state = 1
+motion_style = 1
 recovery_frames = 11
-cancel_window_end = 14
-self_impulse = Vector2(55, -105)
-self_gravity_scale = 0.25
+cancel_window_end = 15
+dash_cancel_start = 4
+self_impulse = Vector2(62, -115)
+self_gravity_scale = 0.2
 hitbox_segments = Array[ExtResource("1_8ex0l")]([SubResource("Resource_mie77")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"light_up"

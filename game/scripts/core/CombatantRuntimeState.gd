@@ -7,6 +7,7 @@ var max_poise: int = 0
 var poise: int = 0
 var poise_recover_delay_frames: int = 0
 var poise_broken_frames: int = 0
+var exposed_back_frames: int = 0
 
 var facing: int = 1
 var is_grounded: bool = true
@@ -29,6 +30,7 @@ func reset(p_max_hp: int, p_max_poise: int, p_facing: int = 1) -> void:
 	poise = p_max_poise
 	poise_recover_delay_frames = 0
 	poise_broken_frames = 0
+	exposed_back_frames = 0
 	facing = 1 if p_facing >= 0 else -1
 	is_grounded = true
 	invuln_frames = 0

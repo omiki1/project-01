@@ -10,6 +10,8 @@ enum MoveCategory {
 	AIR_SLAM,
 	DASH_ATTACK,
 	FLASH_COUNTER,
+	CHARGED_IAIDO,
+	OTG_SWEEP,
 }
 
 enum AirState {
@@ -18,10 +20,21 @@ enum AirState {
 	ANY,
 }
 
+enum MotionStyle {
+	SLASH_FORWARD,
+	SLASH_UPWARD,
+	THRUST,
+	SPIN_360,
+	CORKSCREW_PLUNGE,
+	IAIDO_DASH,
+	LOW_SLIDE,
+}
+
 @export var move_id: StringName = &""
 @export var display_name: String = ""
 @export var category: MoveCategory = MoveCategory.GROUND_LIGHT
 @export var required_air_state: AirState = AirState.GROUND_ONLY
+@export var motion_style: MotionStyle = MotionStyle.SLASH_FORWARD
 
 @export var startup_frames: int = 4
 @export var active_frames: int = 3
@@ -32,9 +45,11 @@ enum AirState {
 
 @export var jump_cancel_on_hit: bool = false
 @export var auto_chase_on_hold: bool = false
+@export var auto_rise_with_launch: bool = false
 @export var allow_whiff_chain: bool = true
 @export var invuln_during_active: bool = false
 @export var sustain_until_land: bool = false
+@export var homing_range: float = 175.0
 
 @export var self_impulse: Vector2 = Vector2.ZERO
 @export var self_gravity_scale: float = 1.0

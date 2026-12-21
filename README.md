@@ -1,8 +1,8 @@
 # Project-01
 
-基于 Godot 4 的 2D 横板高速动作游戏（ACT），主打轻重派生连段（`X -> Y` 挑空起手）、短促滞空小连段、高速闪避取消与极限一闪反击。
+基于 Godot 4 的 2D 横板高速动作游戏（ACT），主打轻重派生连段（`X -> Y` 挑空起手）、5 路快速破韧、短促滞空小连段、空中瞬影追击、高速闪避取消与极限一闪反击。
 
-当前仓库已完成**文档体系沉淀与 Godot 4.8 最小战斗原型初始化**：`project-docs/` 沉淀了遵循文档治理协议（`2026-11-03-v3.6`）的战斗方案与分镜，`game/` 包含可直接运行的演武测试场原型（`CombatArena.tscn`）、CC0 武士动作素材、13 招 `.tres` 招式表与 60Hz 无头回归测试。本地启动与测试命令见 [Godot 4.8 本地开发与测试环境配置](project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md)。
+当前仓库已完成**文档体系沉淀与 Godot 4.8 最小战斗原型**：`project-docs/` 沉淀了遵循文档治理协议（`2026-11-03-v3.6`）的战斗方案、实战经验与验收报告；`game/` 包含可直接运行的 4 层视差月夜水墨演武场（`CombatArena.tscn`）、CC0 武士动作素材、20 招 `.tres` 招式表、5 路快速破韧机制与 33 项 60Hz 无头回归测试。本地启动与测试命令见 [Godot 4.8 本地开发与测试环境配置](project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md)。
 
 ## 文档入口
 
@@ -19,5 +19,7 @@
 - **战斗表现与分镜规范（L0）**：[project-docs/product/美术与分镜/战斗表现与分镜规范.md](project-docs/product/美术与分镜/战斗表现与分镜规范.md)
 - **高速滞空连段战斗规则（L1 领域）**：[project-docs/domain/2026-12-21-高速滞空连段战斗规则.md](project-docs/domain/2026-12-21-高速滞空连段战斗规则.md)
 - **Godot 2D 战斗架构与数据驱动选型（L1 决策）**：[project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md](project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md)
-- **战斗系统与场景架构设计（L2 活跃草案）**：[project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md](project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md)
+- **Godot 4 2D 高速动作原型实战经验（L1 经验）**：[project-docs/learnings/2026-12-21-Godot4-2D高速动作原型工程实战经验.md](project-docs/learnings/2026-12-21-Godot4-2D高速动作原型工程实战经验.md)
+- **战斗系统与场景架构设计（L2 活跃方案）**：[project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md](project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md)
 - **2D 高速 ACT 战斗机制与 Godot 4 技术生态调研（L3 调研）**：[project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md](project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md)
+- **战斗最小原型与高速破韧验收报告（L3 验收）**：[project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md](project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md)

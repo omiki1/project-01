@@ -7,71 +7,143 @@
 script = ExtResource("1_rnj52")
 require_dash_state = true
 to_move_id = &"dash_pierce_x"
-priority = 10
+priority = 15
 
 [sub_resource type="Resource" id="Resource_eas30"]
 script = ExtResource("1_rnj52")
-to_move_id = &"ground_x1"
+input_action = &"attack_heavy"
+require_dash_state = true
+to_move_id = &"dash_cyclone_y"
+priority = 15
 
 [sub_resource type="Resource" id="Resource_m6igg"]
 script = ExtResource("1_rnj52")
 input_action = &"attack_heavy"
-to_move_id = &"ground_heavy_y"
+direction_filter = 4
+to_move_id = &"ground_upper_up_y"
+priority = 12
 
 [sub_resource type="Resource" id="Resource_ih6rs"]
+script = ExtResource("1_rnj52")
+input_action = &"attack_heavy"
+direction_filter = 3
+to_move_id = &"ground_low_sweep"
+priority = 12
+
+[sub_resource type="Resource" id="Resource_klqtj"]
+script = ExtResource("1_rnj52")
+to_move_id = &"ground_x1"
+
+[sub_resource type="Resource" id="Resource_y2ybm"]
+script = ExtResource("1_rnj52")
+input_action = &"attack_heavy"
+to_move_id = &"ground_heavy_y"
+
+[sub_resource type="Resource" id="Resource_clyja"]
 script = ExtResource("1_rnj52")
 from_move_id = &"ground_x1"
 to_move_id = &"ground_x2"
 
-[sub_resource type="Resource" id="Resource_klqtj"]
+[sub_resource type="Resource" id="Resource_dj8hg"]
 script = ExtResource("1_rnj52")
 from_move_id = &"ground_x1"
 input_action = &"attack_heavy"
 to_move_id = &"ground_launcher_xy"
 priority = 10
 
-[sub_resource type="Resource" id="Resource_y2ybm"]
+[sub_resource type="Resource" id="Resource_tvriu"]
 script = ExtResource("1_rnj52")
 from_move_id = &"ground_x2"
 to_move_id = &"ground_x3"
 
-[sub_resource type="Resource" id="Resource_clyja"]
+[sub_resource type="Resource" id="Resource_bcmhp"]
 script = ExtResource("1_rnj52")
 from_move_id = &"ground_x2"
 input_action = &"attack_heavy"
 to_move_id = &"ground_breaker_xxy"
 priority = 10
 
-[sub_resource type="Resource" id="Resource_dj8hg"]
-script = ExtResource("1_rnj52")
-from_move_id = &"dash_pierce_x"
-to_move_id = &"ground_x2"
-
-[sub_resource type="Resource" id="Resource_tvriu"]
-script = ExtResource("1_rnj52")
-from_move_id = &"dash_pierce_x"
-input_action = &"attack_heavy"
-to_move_id = &"ground_launcher_xy"
-priority = 10
-
-[sub_resource type="Resource" id="Resource_bcmhp"]
-script = ExtResource("1_rnj52")
-from_move_id = &"flash_counter"
-input_action = &"attack_heavy"
-to_move_id = &"ground_launcher_xy"
-priority = 10
-
 [sub_resource type="Resource" id="Resource_lhbyi"]
 script = ExtResource("1_rnj52")
+from_move_id = &"ground_x3"
+to_move_id = &"ground_x4"
+
+[sub_resource type="Resource" id="Resource_oqu5h"]
+script = ExtResource("1_rnj52")
+from_move_id = &"ground_x3"
+input_action = &"attack_heavy"
+to_move_id = &"ground_flurry_xxxy"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_kxfdl"]
+script = ExtResource("1_rnj52")
+from_move_id = &"dash_pierce_x"
+to_move_id = &"ground_x2"
+
+[sub_resource type="Resource" id="Resource_evynd"]
+script = ExtResource("1_rnj52")
+from_move_id = &"dash_pierce_x"
+input_action = &"attack_heavy"
+to_move_id = &"ground_launcher_xy"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_mjy35"]
+script = ExtResource("1_rnj52")
+from_move_id = &"dash_cyclone_y"
+to_move_id = &"ground_x3"
+
+[sub_resource type="Resource" id="Resource_pgcjv"]
+script = ExtResource("1_rnj52")
+from_move_id = &"ground_low_sweep"
+input_action = &"attack_heavy"
+to_move_id = &"ground_launcher_xy"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_vq16l"]
+script = ExtResource("1_rnj52")
+from_move_id = &"ground_iaido_hold_y"
+to_move_id = &"ground_x2"
+
+[sub_resource type="Resource" id="Resource_r3mlg"]
+script = ExtResource("1_rnj52")
+from_move_id = &"ground_iaido_hold_y"
+input_action = &"attack_heavy"
+to_move_id = &"ground_launcher_xy"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_hqlu4"]
+script = ExtResource("1_rnj52")
+from_move_id = &"flash_counter"
+input_action = &"attack_heavy"
+to_move_id = &"ground_launcher_xy"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_ad8ij"]
+script = ExtResource("1_rnj52")
 from_move_id = &"flash_counter"
 to_move_id = &"ground_x2"
 
-[sub_resource type="Resource" id="Resource_oqu5h"]
+[sub_resource type="Resource" id="Resource_347wc"]
+script = ExtResource("1_rnj52")
+from_move_id = &"ground_upper_up_y"
+air_state = 1
+to_move_id = &"air_x1"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_6uyy6"]
+script = ExtResource("1_rnj52")
+from_move_id = &"ground_upper_up_y"
+input_action = &"attack_heavy"
+air_state = 1
+to_move_id = &"air_slam_y"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_lamsb"]
 script = ExtResource("1_rnj52")
 air_state = 1
 to_move_id = &"air_x1"
 
-[sub_resource type="Resource" id="Resource_kxfdl"]
+[sub_resource type="Resource" id="Resource_pfwao"]
 script = ExtResource("1_rnj52")
 input_action = &"attack_heavy"
 direction_filter = 3
@@ -79,33 +151,33 @@ air_state = 1
 to_move_id = &"air_helm_y"
 priority = 10
 
-[sub_resource type="Resource" id="Resource_evynd"]
+[sub_resource type="Resource" id="Resource_vyu7r"]
 script = ExtResource("1_rnj52")
 input_action = &"attack_heavy"
 air_state = 1
 to_move_id = &"air_helm_y"
 
-[sub_resource type="Resource" id="Resource_mjy35"]
+[sub_resource type="Resource" id="Resource_y2tov"]
 script = ExtResource("1_rnj52")
 from_move_id = &"air_x1"
 air_state = 1
 to_move_id = &"air_x2"
 
-[sub_resource type="Resource" id="Resource_pgcjv"]
+[sub_resource type="Resource" id="Resource_0o72g"]
 script = ExtResource("1_rnj52")
 from_move_id = &"air_x1"
 input_action = &"attack_heavy"
 air_state = 1
-to_move_id = &"air_slam_y"
+to_move_id = &"air_whirlwind_xy"
 priority = 10
 
-[sub_resource type="Resource" id="Resource_vq16l"]
+[sub_resource type="Resource" id="Resource_ka1em"]
 script = ExtResource("1_rnj52")
 from_move_id = &"air_x2"
 air_state = 1
 to_move_id = &"air_x3"
 
-[sub_resource type="Resource" id="Resource_r3mlg"]
+[sub_resource type="Resource" id="Resource_mjlef"]
 script = ExtResource("1_rnj52")
 from_move_id = &"air_x2"
 input_action = &"attack_heavy"
@@ -113,6 +185,20 @@ air_state = 1
 to_move_id = &"air_slam_y"
 priority = 10
 
+[sub_resource type="Resource" id="Resource_ao6f7"]
+script = ExtResource("1_rnj52")
+from_move_id = &"air_whirlwind_xy"
+input_action = &"attack_heavy"
+air_state = 1
+to_move_id = &"air_slam_y"
+priority = 10
+
+[sub_resource type="Resource" id="Resource_t32np"]
+script = ExtResource("1_rnj52")
+from_move_id = &"air_whirlwind_xy"
+air_state = 1
+to_move_id = &"air_x3"
+
 [resource]
 script = ExtResource("2_3ncbl")
-edges = Array[ExtResource("1_rnj52")]([SubResource("Resource_hnd4c"), SubResource("Resource_eas30"), SubResource("Resource_m6igg"), SubResource("Resource_ih6rs"), SubResource("Resource_klqtj"), SubResource("Resource_y2ybm"), SubResource("Resource_clyja"), SubResource("Resource_dj8hg"), SubResource("Resource_tvriu"), SubResource("Resource_bcmhp"), SubResource("Resource_lhbyi"), SubResource("Resource_oqu5h"), SubResource("Resource_kxfdl"), SubResource("Resource_evynd"), SubResource("Resource_mjy35"), SubResource("Resource_pgcjv"), SubResource("Resource_vq16l"), SubResource("Resource_r3mlg")])
+edges = Array[ExtResource("1_rnj52")]([SubResource("Resource_hnd4c"), SubResource("Resource_eas30"), SubResource("Resource_m6igg"), SubResource("Resource_ih6rs"), SubResource("Resource_klqtj"), SubResource("Resource_y2ybm"), SubResource("Resource_clyja"), SubResource("Resource_dj8hg"), SubResource("Resource_tvriu"), SubResource("Resource_bcmhp"), SubResource("Resource_lhbyi"), SubResource("Resource_oqu5h"), SubResource("Resource_kxfdl"), SubResource("Resource_evynd"), SubResource("Resource_mjy35"), SubResource("Resource_pgcjv"), SubResource("Resource_vq16l"), SubResource("Resource_r3mlg"), SubResource("Resource_hqlu4"), SubResource("Resource_ad8ij"), SubResource("Resource_347wc"), SubResource("Resource_6uyy6"), SubResource("Resource_lamsb"), SubResource("Resource_pfwao"), SubResource("Resource_vyu7r"), SubResource("Resource_y2tov"), SubResource("Resource_0o72g"), SubResource("Resource_ka1em"), SubResource("Resource_mjlef"), SubResource("Resource_ao6f7"), SubResource("Resource_t32np")])

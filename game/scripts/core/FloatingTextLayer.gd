@@ -16,6 +16,7 @@ class PopText:
 var _items: Array[PopText] = []
 var _font: Font
 var _rng := RandomNumberGenerator.new()
+var _callout_cooldowns: Dictionary = {}
 
 
 func _ready() -> void:
@@ -30,6 +31,12 @@ func _ready() -> void:
 	CombatDirector.hit_visual_event.connect(_on_hit_visual)
 	CombatDirector.armor_clanged.connect(_on_armor_clanged)
 	CombatDirector.poise_broken.connect(_on_poise_broken)
+	CombatDirector.wall_bounced.connect(_on_wall_bounced)
+	CombatDirector.charge_ready.connect(_on_charge_ready)
+	CombatDirector.counter_break_triggered.connect(_on_counter_break)
+	CombatDirector.back_break_triggered.connect(_on_back_break)
+	CombatDirector.enemy_stepped.connect(_on_enemy_stepped)
+	CombatDirector.blink_chased.connect(_on_blink_chased)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 
 
@@ -37,15 +44,18 @@ func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringNa
 	var jitter := Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-16.0, -4.0))
 	var base_vel := Vector2(float(facing) * _rng.randf_range(28.0, 68.0), -115.0)
 	match kind:
+		&"iaido_beam":
+			spawn_text("%d!!" % damage, world_pos + jitter, base_vel * 1.25, Color(1.0, 0.92, 0.42), 30, 0.84)
+			_spawn_unique_callout("居合拔刀 IAIDO!", world_pos + Vector2(0.0, -40.0), Vector2(0.0, -78.0), Color(1.0, 0.98, 0.78), 19, 0.82)
 		&"flash_counter":
 			spawn_text("%d!" % damage, world_pos + jitter, base_vel * 1.2, Color(0.55, 0.98, 1.0), 28, 0.78)
-			spawn_text("一闪 FLASH!", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -75.0), Color(1.0, 1.0, 1.0), 18, 0.75)
+			_spawn_unique_callout("一闪 FLASH!", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -75.0), Color(1.0, 1.0, 1.0), 18, 0.75)
 		&"slam":
 			spawn_text("%d!" % damage, world_pos + jitter, base_vel * 1.15, Color(1.0, 0.45, 0.24), 28, 0.78)
-			spawn_text("坠地斩 SLAM!", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -68.0), Color(1.0, 0.82, 0.34), 17, 0.74)
+			_spawn_unique_callout("坠地斩 SLAM!", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -68.0), Color(1.0, 0.82, 0.34), 17, 0.74)
 		&"launcher":
 			spawn_text("%d" % damage, world_pos + jitter, Vector2(float(facing) * 35.0, -155.0), Color(1.0, 0.78, 0.30), 24, 0.72)
-			spawn_text("挑空 LAUNCH!", world_pos + Vector2(0.0, -30.0), Vector2(0.0, -105.0), Color(1.0, 0.88, 0.46), 16, 0.72)
+			_spawn_unique_callout("挑空 LAUNCH!", world_pos + Vector2(0.0, -30.0), Vector2(0.0, -105.0), Color(1.0, 0.88, 0.46), 16, 0.72)
 		&"heavy":
 			spawn_text("%d" % damage, world_pos + jitter, base_vel * 1.05, Color(1.0, 0.72, 0.32), 23, 0.68)
 		_:
@@ -60,9 +70,41 @@ func _on_poise_broken(_target: Node, world_pos: Vector2) -> void:
 	spawn_text("破韧 BREAK!", world_pos + Vector2(0.0, -48.0), Vector2(0.0, -90.0), Color(1.0, 0.86, 0.28), 22, 0.90)
 
 
+func _on_wall_bounced(_target: Node, world_pos: Vector2, normal_x: float) -> void:
+	spawn_text("弹墙 WALL!", world_pos + Vector2(normal_x * 24.0, -24.0), Vector2(normal_x * 55.0, -95.0), Color(1.0, 0.78, 0.36), 19, 0.78)
+
+
+func _on_charge_ready(_actor: Node, world_pos: Vector2) -> void:
+	spawn_text("居合就绪! 松开 K/Y", world_pos + Vector2(0.0, -42.0), Vector2(0.0, -64.0), Color(1.0, 0.94, 0.48), 16, 0.72)
+
+
+func _on_counter_break(_target: Node, world_pos: Vector2) -> void:
+	_spawn_unique_callout("破招 COUNTER! ×2.2破韧", world_pos + Vector2(0.0, -62.0), Vector2(0.0, -96.0), Color(1.0, 0.36, 0.30), 19, 0.86)
+
+
+func _on_back_break(_target: Node, world_pos: Vector2) -> void:
+	_spawn_unique_callout("穿背 BACK BREAK! ×2.0破韧", world_pos + Vector2(0.0, -56.0), Vector2(0.0, -88.0), Color(1.0, 0.84, 0.32), 18, 0.82)
+
+
+func _on_enemy_stepped(_player: Node, _target: Node, world_pos: Vector2) -> void:
+	_spawn_unique_callout("风路踩头 STOMP! -35韧性", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -84.0), Color(0.45, 0.96, 1.0), 17, 0.78)
+
+
+func _on_blink_chased(_player: Node, _from_pos: Vector2, to_pos: Vector2) -> void:
+	_spawn_unique_callout("瞬闪追击 BLINK!", to_pos + Vector2(0.0, -104.0), Vector2(0.0, -66.0), Color(0.38, 0.96, 1.0), 16, 0.65)
+
+
 func _on_perfect_dodge(player: Node, _enemy: Node) -> void:
 	if player is Node2D:
 		spawn_text("极限闪避!", (player as Node2D).global_position + Vector2(0.0, -116.0), Vector2(0.0, -65.0), Color(0.28, 0.96, 1.0), 20, 0.82)
+
+
+func _spawn_unique_callout(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if _callout_cooldowns.has(text) and now_ms - int(_callout_cooldowns[text]) < 160:
+		return
+	_callout_cooldowns[text] = now_ms
+	spawn_text(text, pos, vel, color, font_size, duration)
 
 
 func spawn_text(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float = 0.62) -> void:

@@ -10,6 +10,7 @@ var player: PlayerController
 var camera_rig: CameraRig
 var slash_vfx: SlashVfx
 var afterimage_pool: AfterimagePool
+var scarf_trail: ScarfTrail
 var floating_text: FloatingTextLayer
 var combat_audio: CombatAudio
 var impact_overlay: ImpactOverlay
@@ -34,6 +35,9 @@ func _ready() -> void:
 	afterimage_pool = AfterimagePool.new()
 	add_child(afterimage_pool)
 
+	scarf_trail = ScarfTrail.new()
+	add_child(scarf_trail)
+
 	slash_vfx = SlashVfx.new()
 	add_child(slash_vfx)
 
@@ -51,8 +55,10 @@ func _ready() -> void:
 	player.name = "Player"
 	player.slash_vfx = slash_vfx
 	player.afterimage_pool = afterimage_pool
+	player.scarf_trail = scarf_trail
 	player.enemy_container = enemy_container
 	add_child(player)
+	scarf_trail.anchor_node = player
 	player.reset_to_spawn(PLAYER_SPAWN)
 
 	arena_grid.player_ref = player
@@ -64,6 +70,7 @@ func _ready() -> void:
 	add_child(camera_rig)
 	camera_rig.make_current()
 	camera_rig.snap_to_target()
+	arena_grid.camera_ref = camera_rig
 
 	var hud_layer := CanvasLayer.new()
 	hud_layer.name = "HUDLayer"

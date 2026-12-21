@@ -4,7 +4,7 @@ signal hit_resolved(attacker: Node, target: Node, effect: HitEffectData, move_id
 signal combo_changed(count: int, last_move_label: String)
 signal perfect_dodge_triggered(player: Node, enemy: Node)
 signal debug_flags_changed()
-signal camera_impulse_requested(trauma: float, zoom_punch: float, lift_bias: float)
+signal camera_impulse_requested(trauma: float, zoom_punch: float, lift_bias: float, punch_vec: Vector2)
 
 # Presentation & combat-feel event bus (one-way from simulation -> VFX/Audio/HUD)
 signal swing_started(actor: Node, tag: StringName)
@@ -13,6 +13,12 @@ signal poise_broken(target: Node, world_pos: Vector2)
 signal armor_clanged(target: Node, world_pos: Vector2, damage: int)
 signal ground_bounced(target: Node, world_pos: Vector2)
 signal slam_impacted(target: Node, world_pos: Vector2)
+signal wall_bounced(target: Node, world_pos: Vector2, normal_x: float)
+signal charge_ready(actor: Node, world_pos: Vector2)
+signal counter_break_triggered(target: Node, world_pos: Vector2)
+signal back_break_triggered(target: Node, world_pos: Vector2)
+signal enemy_stepped(player: Node, target: Node, world_pos: Vector2)
+signal blink_chased(player: Node, from_pos: Vector2, to_pos: Vector2)
 signal telegraph_pinged(enemy: Node, world_pos: Vector2)
 signal enemy_defeated(enemy: Node, world_pos: Vector2)
 signal impact_flash_requested(intensity: float, color: Color, speed_lines: bool)
@@ -145,35 +151,49 @@ func record_player_hit(
 
 	combo_changed.emit(combo_count, last_move_label)
 	hit_resolved.emit(attacker, target, effect, move_id)
-	camera_impulse_requested.emit(effect.camera_shake_trauma, effect.camera_zoom_punch, effect.camera_lift_bias)
+	var punch_vec := Vector2(float(facing) * effect.camera_punch_px, -effect.camera_punch_px * 0.45 if effect.is_launcher else (effect.camera_punch_px * 0.65 if effect.is_ground_slam else 0.0))
+	camera_impulse_requested.emit(effect.camera_shake_trauma, effect.camera_zoom_punch, effect.camera_lift_bias, punch_vec)
 
 	var armor_held := bool(outcome.get("armor_held", false))
 	var broke_poise := bool(outcome.get("poise_broken", false))
 	var launched := bool(outcome.get("launched", false))
+	var is_counter := bool(outcome.get("counter_break", false))
+	var is_back_break := bool(outcome.get("back_break", false))
+	var actual_dmg := int(outcome.get("actual_damage", effect.damage))
+
+	if is_counter:
+		counter_break_triggered.emit(target, hit_pos)
+		impact_flash_requested.emit(0.42, Color(1.0, 0.36, 0.30), true)
+	elif is_back_break:
+		back_break_triggered.emit(target, hit_pos)
+		impact_flash_requested.emit(0.32, Color(1.0, 0.84, 0.32), true)
 
 	if armor_held:
-		armor_clanged.emit(target, hit_pos, effect.damage)
+		armor_clanged.emit(target, hit_pos, actual_dmg)
 		return
 
 	if broke_poise:
 		poise_broken.emit(target, hit_pos)
-		impact_flash_requested.emit(0.45, Color(1.0, 0.82, 0.30), true)
+		impact_flash_requested.emit(0.54, Color(1.0, 0.84, 0.28), true)
 
 	var kind: StringName = &"light"
-	if move_id == &"flash_counter":
+	if move_id == &"ground_iaido_hold_y":
+		kind = &"iaido_beam"
+		impact_flash_requested.emit(0.62, Color(1.0, 0.86, 0.36), true)
+	elif move_id == &"flash_counter":
 		kind = &"flash_counter"
 		impact_flash_requested.emit(0.60, Color(0.75, 0.98, 1.0), true)
 	elif effect.is_ground_slam:
 		kind = &"slam"
-		impact_flash_requested.emit(0.42, Color(1.0, 0.65, 0.28), true)
+		impact_flash_requested.emit(0.45, Color(1.0, 0.65, 0.28), true)
 	elif launched or effect.is_launcher:
 		kind = &"launcher"
-		impact_flash_requested.emit(0.28, Color(1.0, 0.80, 0.38), true)
+		impact_flash_requested.emit(0.30, Color(1.0, 0.80, 0.38), true)
 	elif effect.hitstop_frames >= 5:
 		kind = &"heavy"
-		impact_flash_requested.emit(0.20, Color(1.0, 0.72, 0.35), false)
+		impact_flash_requested.emit(0.22, Color(1.0, 0.72, 0.35), false)
 
-	hit_visual_event.emit(hit_pos, effect.damage, facing, kind)
+	hit_visual_event.emit(hit_pos, actual_dmg, facing, kind)
 
 
 func reset_combo() -> void:
@@ -190,7 +210,7 @@ func trigger_perfect_dodge_slowmo(player: Node, enemy: Node, duration_sec: float
 	_perfect_dodge_slowmo_active = true
 	Engine.time_scale = scale_factor
 	perfect_dodge_triggered.emit(player, enemy)
-	camera_impulse_requested.emit(0.38, 0.06, 0.0)
+	camera_impulse_requested.emit(0.38, 0.06, 0.0, Vector2.ZERO)
 	impact_flash_requested.emit(0.35, Color(0.25, 0.95, 1.0), true)
 
 	if is_inside_tree():

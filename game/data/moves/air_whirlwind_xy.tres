@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_nl1ed"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_2knn1"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_n57tv"]
+
+[sub_resource type="Resource" id="Resource_nss80"]
+script = ExtResource("2_2knn1")
+damage = 11
+poise_damage = 12
+hitstun_frames = 18
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(45, -230)
+juggle_cost = 1
+pull_inward = true
+camera_shake_trauma = 0.22
+camera_punch_px = 7.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_sli52"]
+script = ExtResource("1_nl1ed")
+end_frame = 7
+box_offset = Vector2(46, -56)
+box_size = Vector2(142, 96)
+effect = SubResource("Resource_nss80")
+
+[sub_resource type="Resource" id="Resource_6lcxw"]
+script = ExtResource("2_2knn1")
+damage = 13
+poise_damage = 14
+hitstun_frames = 19
+hitstop_frames = 3
+ground_knockback = Vector2(60, 0)
+air_knockback = Vector2(55, -215)
+juggle_cost = 1
+pull_inward = true
+camera_shake_trauma = 0.28
+camera_punch_px = 9.0
+
+[sub_resource type="Resource" id="Resource_qvl0k"]
+script = ExtResource("1_nl1ed")
+segment_index = 1
+start_frame = 8
+end_frame = 11
+box_offset = Vector2(52, -58)
+box_size = Vector2(148, 102)
+effect = SubResource("Resource_6lcxw")
+
+[resource]
+script = ExtResource("3_n57tv")
+move_id = &"air_whirlwind_xy"
+display_name = "空旋·双连风车斩"
+category = 4
+required_air_state = 1
+motion_style = 3
+active_frames = 8
+cancel_window_start = 9
+cancel_window_end = 17
+dash_cancel_start = 7
+self_impulse = Vector2(65, -125)
+self_gravity_scale = 0.18
+hitbox_segments = Array[ExtResource("1_nl1ed")]([SubResource("Resource_sli52"), SubResource("Resource_qvl0k")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"whirlwind"

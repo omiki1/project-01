@@ -8,32 +8,32 @@
 script = ExtResource("2_yuosn")
 damage = 14
 poise_damage = 14
-hitstun_frames = 16
+hitstun_frames = 17
 hitstop_frames = 3
-ground_knockback = Vector2(120, 0)
-air_knockback = Vector2(120, -210)
-camera_shake_trauma = 0.22
+ground_knockback = Vector2(115, 0)
+air_knockback = Vector2(115, -210)
+camera_shake_trauma = 0.24
+camera_punch_px = 9.0
 hit_flash_frames = 1
 
 [sub_resource type="Resource" id="Resource_ti2at"]
 script = ExtResource("1_vsgrm")
-start_frame = 5
-end_frame = 8
-box_offset = Vector2(78, -52)
-box_size = Vector2(130, 54)
+end_frame = 7
+box_offset = Vector2(80, -52)
+box_size = Vector2(136, 56)
 effect = SubResource("Resource_c1ls1")
 
 [resource]
 script = ExtResource("3_hlaau")
 move_id = &"dash_pierce_x"
-display_name = "瞬步突进刺"
+display_name = "瞬步·穿云突刺"
 category = 6
-startup_frames = 5
+motion_style = 2
 active_frames = 4
-recovery_frames = 13
-cancel_window_start = 7
-cancel_window_end = 14
-dash_cancel_start = 8
-self_impulse = Vector2(420, 0)
+recovery_frames = 12
+cancel_window_start = 6
+cancel_window_end = 15
+dash_cancel_start = 7
+self_impulse = Vector2(460, 0)
 hitbox_segments = Array[ExtResource("1_vsgrm")]([SubResource("Resource_ti2at")])
 vfx_arc_tag = &"light_thrust"

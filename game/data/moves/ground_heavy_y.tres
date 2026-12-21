@@ -10,31 +10,32 @@ damage = 26
 poise_damage = 40
 hitstun_frames = 22
 hitstop_frames = 5
-ground_knockback = Vector2(220, -80)
-air_knockback = Vector2(220, -160)
-camera_shake_trauma = 0.38
+ground_knockback = Vector2(240, -85)
+air_knockback = Vector2(240, -165)
+camera_shake_trauma = 0.4
+camera_punch_px = 12.0
 
 [sub_resource type="Resource" id="Resource_v66v4"]
 script = ExtResource("1_g87sx")
-start_frame = 10
-end_frame = 13
-box_offset = Vector2(78, -60)
-box_size = Vector2(128, 86)
+start_frame = 9
+end_frame = 12
+box_offset = Vector2(80, -60)
+box_size = Vector2(134, 88)
 effect = SubResource("Resource_6asjy")
 
 [resource]
 script = ExtResource("3_o45xo")
 move_id = &"ground_heavy_y"
-display_name = "独立重斩"
+display_name = "重斩·霸刀横扫"
 category = 1
-startup_frames = 10
+startup_frames = 9
 active_frames = 4
-recovery_frames = 18
-cancel_window_start = 12
-cancel_window_end = 19
-dash_cancel_start = 13
+recovery_frames = 16
+cancel_window_start = 11
+cancel_window_end = 18
+dash_cancel_start = 11
 allow_whiff_chain = false
-self_impulse = Vector2(160, 0)
+self_impulse = Vector2(180, 0)
 hitbox_segments = Array[ExtResource("1_g87sx")]([SubResource("Resource_v66v4")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"heavy"

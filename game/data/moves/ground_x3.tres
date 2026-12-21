@@ -6,33 +6,53 @@
 
 [sub_resource type="Resource" id="Resource_sbcrl"]
 script = ExtResource("2_yw3f1")
-damage = 18
-poise_damage = 16
-hitstun_frames = 18
-hitstop_frames = 4
-ground_knockback = Vector2(260, -90)
-air_knockback = Vector2(240, -160)
-camera_shake_trauma = 0.28
+damage = 9
+hitstun_frames = 16
+ground_knockback = Vector2(85, 0)
+air_knockback = Vector2(75, -190)
+camera_shake_trauma = 0.16
+camera_punch_px = 6.0
+hit_flash_frames = 1
 
 [sub_resource type="Resource" id="Resource_8gr3y"]
 script = ExtResource("1_cu6jg")
-start_frame = 6
-end_frame = 9
-box_offset = Vector2(82, -52)
-box_size = Vector2(132, 56)
+start_frame = 5
+end_frame = 7
+box_offset = Vector2(78, -52)
+box_size = Vector2(126, 56)
 effect = SubResource("Resource_sbcrl")
+
+[sub_resource type="Resource" id="Resource_ditvc"]
+script = ExtResource("2_yw3f1")
+damage = 12
+poise_damage = 12
+hitstun_frames = 18
+hitstop_frames = 3
+ground_knockback = Vector2(160, -40)
+air_knockback = Vector2(180, -170)
+camera_shake_trauma = 0.24
+camera_punch_px = 9.0
+
+[sub_resource type="Resource" id="Resource_sp4et"]
+script = ExtResource("1_cu6jg")
+segment_index = 1
+start_frame = 9
+end_frame = 12
+box_offset = Vector2(86, -54)
+box_size = Vector2(138, 62)
+effect = SubResource("Resource_ditvc")
 
 [resource]
 script = ExtResource("3_fcymr")
 move_id = &"ground_x3"
-display_name = "地面轻三·突刺"
-startup_frames = 6
-active_frames = 4
-recovery_frames = 15
-cancel_window_start = 99
-cancel_window_end = 99
-dash_cancel_start = 9
-allow_whiff_chain = false
-self_impulse = Vector2(260, 0)
-hitbox_segments = Array[ExtResource("1_cu6jg")]([SubResource("Resource_8gr3y")])
+display_name = "轻三·疾风二连刺"
+motion_style = 2
+startup_frames = 5
+active_frames = 8
+recovery_frames = 12
+cancel_window_start = 10
+cancel_window_end = 19
+dash_cancel_start = 6
+self_impulse = Vector2(240, 0)
+hitbox_segments = Array[ExtResource("1_cu6jg")]([SubResource("Resource_8gr3y"), SubResource("Resource_sp4et")])
 vfx_arc_tag = &"light_thrust"

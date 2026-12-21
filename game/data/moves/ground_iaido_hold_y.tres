@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_8tsej"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_utgs3"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_wiylh"]
+
+[sub_resource type="Resource" id="Resource_qwl2h"]
+script = ExtResource("2_utgs3")
+damage = 38
+poise_damage = 65
+hitstun_frames = 28
+hitstop_frames = 9
+ground_knockback = Vector2(380, -150)
+air_knockback = Vector2(380, -210)
+causes_wall_bounce = true
+camera_shake_trauma = 0.78
+camera_punch_px = 22.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.08
+
+[sub_resource type="Resource" id="Resource_30iyy"]
+script = ExtResource("1_8tsej")
+end_frame = 7
+box_offset = Vector2(150, -56)
+box_size = Vector2(340, 82)
+effect = SubResource("Resource_qwl2h")
+
+[resource]
+script = ExtResource("3_wiylh")
+move_id = &"ground_iaido_hold_y"
+display_name = "蓄力·瞬狱拔刀斩"
+category = 8
+motion_style = 5
+active_frames = 6
+recovery_frames = 14
+cancel_window_start = 10
+cancel_window_end = 18
+dash_cancel_start = 9
+invuln_during_active = true
+self_impulse = Vector2(620, 0)
+hitbox_segments = Array[ExtResource("1_8tsej")]([SubResource("Resource_30iyy")])
+vfx_arc_tag = &"iaido_beam"

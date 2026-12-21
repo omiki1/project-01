@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_14udr"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_hwsq6"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_0rvj7"]
+
+[sub_resource type="Resource" id="Resource_js0kk"]
+script = ExtResource("2_hwsq6")
+damage = 18
+poise_damage = 22
+hitstun_frames = 22
+hitstop_frames = 6
+ground_knockback = Vector2(65, 0)
+air_knockback = Vector2(65, -350)
+is_launcher = true
+launch_velocity = Vector2(68, -595)
+juggle_cost = 1
+camera_shake_trauma = 0.46
+camera_punch_px = 12.0
+camera_zoom_punch = 0.04
+camera_lift_bias = -54.0
+
+[sub_resource type="Resource" id="Resource_pejkt"]
+script = ExtResource("1_14udr")
+start_frame = 7
+end_frame = 11
+box_offset = Vector2(58, -80)
+box_size = Vector2(116, 132)
+effect = SubResource("Resource_js0kk")
+
+[resource]
+script = ExtResource("3_0rvj7")
+move_id = &"ground_upper_up_y"
+display_name = "直挑·瞬影升龙"
+category = 2
+motion_style = 3
+startup_frames = 7
+active_frames = 5
+recovery_frames = 12
+cancel_window_start = 10
+cancel_window_end = 18
+dash_cancel_start = 9
+jump_cancel_on_hit = true
+auto_rise_with_launch = true
+allow_whiff_chain = false
+self_impulse = Vector2(120, -605)
+self_gravity_scale = 0.72
+hitbox_segments = Array[ExtResource("1_14udr")]([SubResource("Resource_pejkt")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"launcher"

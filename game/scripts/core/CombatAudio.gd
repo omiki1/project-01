@@ -37,13 +37,22 @@ func _ready() -> void:
 	CombatDirector.poise_broken.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"poise_break", -2.0))
 	CombatDirector.ground_bounced.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"hit_slam", -5.0, 1.15))
 	CombatDirector.slam_impacted.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"hit_slam", -1.5, 0.92))
+	CombatDirector.wall_bounced.connect(func(_t: Node, _p: Vector2, _n: float) -> void: play_clip(&"hit_slam", -3.0, 1.28))
+	CombatDirector.charge_ready.connect(func(_a: Node, _p: Vector2) -> void: play_clip(&"telegraph_ping", -3.5, 0.78))
+	CombatDirector.counter_break_triggered.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"poise_break", -2.0, 1.24))
+	CombatDirector.back_break_triggered.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"hit_launcher", -3.0, 1.22))
+	CombatDirector.enemy_stepped.connect(func(_p: Node, _t: Node, _pos: Vector2) -> void: play_clip(&"hit_heavy", -3.5, 1.38))
+	CombatDirector.blink_chased.connect(func(_p: Node, _a: Vector2, _b: Vector2) -> void: play_clip(&"perfect_dodge", -4.5, 1.45))
 	CombatDirector.telegraph_pinged.connect(func(_e: Node, _p: Vector2) -> void: play_clip(&"telegraph_ping", -5.5))
 	CombatDirector.perfect_dodge_triggered.connect(func(_p: Node, _e: Node) -> void: play_clip(&"perfect_dodge", -2.0))
 
 
 func _on_swing_started(_actor: Node, tag: StringName) -> void:
 	match tag:
-		&"launcher", &"heavy", &"slam":
+		&"iaido_beam":
+			play_clip(&"perfect_dodge", -2.0, 1.35)
+			play_clip(&"whoosh_heavy", -4.5, 1.15)
+		&"launcher", &"heavy", &"slam", &"whirlwind", &"flurry", &"otg_sweep":
 			play_clip(&"whoosh_heavy", -7.0)
 		&"flash_counter":
 			play_clip(&"perfect_dodge", -4.0, 1.25)
@@ -52,7 +61,11 @@ func _on_swing_started(_actor: Node, tag: StringName) -> void:
 
 
 func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) -> void:
+	var combo_boost := 1.0 + minf(float(CombatDirector.combo_count) * 0.015, 0.18)
 	match kind:
+		&"iaido_beam":
+			play_clip(&"poise_break", -1.5, 1.08)
+			play_clip(&"hit_slam", -2.0, 0.90)
 		&"flash_counter":
 			play_clip(&"hit_launcher", -1.5, 1.18)
 			play_clip(&"hit_heavy", -2.5, 0.85)
@@ -61,9 +74,9 @@ func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) ->
 		&"launcher":
 			play_clip(&"hit_launcher", -2.0)
 		&"heavy":
-			play_clip(&"hit_heavy", -2.5)
+			play_clip(&"hit_heavy", -2.5, combo_boost)
 		_:
-			play_clip(&"hit_light", -4.5)
+			play_clip(&"hit_light", -4.5, combo_boost)
 
 
 func play_clip(clip_name: StringName, volume_db: float = -4.0, base_pitch: float = 1.0) -> void:

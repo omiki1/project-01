@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_ybv0c"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_csoat"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_ihgpq"]
+
+[sub_resource type="Resource" id="Resource_itrqk"]
+script = ExtResource("2_csoat")
+damage = 16
+poise_damage = 18
+hitstun_frames = 20
+hitstop_frames = 5
+ground_knockback = Vector2(95, -340)
+air_knockback = Vector2(85, -300)
+is_launcher = true
+launch_velocity = Vector2(80, -440)
+juggle_cost = 1
+hits_otg = true
+camera_shake_trauma = 0.34
+camera_punch_px = 10.0
+
+[sub_resource type="Resource" id="Resource_i8qxg"]
+script = ExtResource("1_ybv0c")
+start_frame = 6
+end_frame = 9
+box_offset = Vector2(76, -26)
+box_size = Vector2(138, 52)
+effect = SubResource("Resource_itrqk")
+
+[resource]
+script = ExtResource("3_ihgpq")
+move_id = &"ground_low_sweep"
+display_name = "扫地·逆浪低斩"
+category = 9
+motion_style = 6
+startup_frames = 6
+active_frames = 4
+recovery_frames = 13
+cancel_window_start = 9
+cancel_window_end = 16
+dash_cancel_start = 8
+jump_cancel_on_hit = true
+allow_whiff_chain = false
+self_impulse = Vector2(290, 0)
+hitbox_segments = Array[ExtResource("1_ybv0c")]([SubResource("Resource_i8qxg")])
+vfx_arc_tag = &"otg_sweep"

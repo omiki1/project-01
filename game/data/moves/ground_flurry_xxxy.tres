@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_0vmoy"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_qc05x"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_4to47"]
+
+[sub_resource type="Resource" id="Resource_clfnx"]
+script = ExtResource("2_qc05x")
+damage = 11
+poise_damage = 14
+hitstun_frames = 18
+ground_knockback = Vector2(60, 0)
+air_knockback = Vector2(50, -180)
+pull_inward = true
+camera_shake_trauma = 0.18
+camera_punch_px = 6.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_gmd5r"]
+script = ExtResource("1_0vmoy")
+start_frame = 6
+end_frame = 8
+box_offset = Vector2(86, -58)
+box_size = Vector2(148, 80)
+effect = SubResource("Resource_clfnx")
+
+[sub_resource type="Resource" id="Resource_k8qi5"]
+script = ExtResource("2_qc05x")
+damage = 12
+poise_damage = 14
+hitstun_frames = 18
+hitstop_frames = 3
+ground_knockback = Vector2(70, 0)
+air_knockback = Vector2(55, -190)
+pull_inward = true
+camera_shake_trauma = 0.24
+camera_punch_px = 8.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_ljgsu"]
+script = ExtResource("1_0vmoy")
+segment_index = 1
+start_frame = 10
+end_frame = 12
+box_offset = Vector2(90, -60)
+box_size = Vector2(154, 84)
+effect = SubResource("Resource_k8qi5")
+
+[sub_resource type="Resource" id="Resource_x4p7f"]
+script = ExtResource("2_qc05x")
+damage = 22
+poise_damage = 26
+hitstun_frames = 24
+hitstop_frames = 7
+ground_knockback = Vector2(460, -150)
+air_knockback = Vector2(480, -180)
+causes_wall_bounce = true
+camera_shake_trauma = 0.58
+camera_punch_px = 18.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.06
+
+[sub_resource type="Resource" id="Resource_fcgr3"]
+script = ExtResource("1_0vmoy")
+segment_index = 2
+start_frame = 14
+end_frame = 17
+box_offset = Vector2(98, -62)
+box_size = Vector2(168, 92)
+effect = SubResource("Resource_x4p7f")
+
+[resource]
+script = ExtResource("3_4to47")
+move_id = &"ground_flurry_xxxy"
+display_name = "乱舞·三连居合"
+category = 1
+motion_style = 5
+startup_frames = 6
+active_frames = 12
+recovery_frames = 15
+cancel_window_start = 99
+cancel_window_end = 99
+dash_cancel_start = 16
+allow_whiff_chain = false
+self_impulse = Vector2(340, 0)
+hitbox_segments = Array[ExtResource("1_0vmoy")]([SubResource("Resource_gmd5r"), SubResource("Resource_ljgsu"), SubResource("Resource_fcgr3")])
+vfx_arc_tag = &"flurry"

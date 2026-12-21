@@ -9,24 +9,27 @@ script = ExtResource("2_21mks")
 damage = 12
 poise_damage = 10
 hitstun_frames = 16
-ground_knockback = Vector2(90, 0)
+ground_knockback = Vector2(88, 0)
 air_knockback = Vector2(65, -220)
 camera_shake_trauma = 0.16
+camera_punch_px = 6.0
 hit_flash_frames = 1
 
 [sub_resource type="Resource" id="Resource_jgl45"]
 script = ExtResource("1_1nbw2")
-box_offset = Vector2(68, -60)
-box_size = Vector2(110, 74)
+box_offset = Vector2(70, -60)
+box_size = Vector2(114, 76)
 effect = SubResource("Resource_irmmo")
 
 [resource]
 script = ExtResource("3_m35bl")
 move_id = &"ground_x2"
-display_name = "地面轻二·斜挑"
+display_name = "轻二·反手斜挑"
+motion_style = 1
 recovery_frames = 11
-cancel_window_end = 14
-self_impulse = Vector2(140, 0)
+cancel_window_end = 15
+dash_cancel_start = 4
+self_impulse = Vector2(165, 0)
 hitbox_segments = Array[ExtResource("1_1nbw2")]([SubResource("Resource_jgl45")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"light_up"

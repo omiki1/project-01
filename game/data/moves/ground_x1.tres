@@ -7,19 +7,23 @@
 [sub_resource type="Resource" id="Resource_5vbca"]
 script = ExtResource("2_p3u4x")
 hitstun_frames = 15
+ground_knockback = Vector2(78, 0)
 air_knockback = Vector2(60, -210)
 camera_shake_trauma = 0.14
+camera_punch_px = 5.0
 hit_flash_frames = 1
 
 [sub_resource type="Resource" id="Resource_fmjky"]
 script = ExtResource("1_nxa35")
-box_offset = Vector2(64, -52)
-box_size = Vector2(104, 56)
+box_offset = Vector2(66, -52)
+box_size = Vector2(108, 58)
 effect = SubResource("Resource_5vbca")
 
 [resource]
 script = ExtResource("3_v16b5")
 move_id = &"ground_x1"
-display_name = "地面轻一·横斩"
-self_impulse = Vector2(120, 0)
+display_name = "轻一·疾风横斩"
+cancel_window_end = 14
+dash_cancel_start = 4
+self_impulse = Vector2(145, 0)
 hitbox_segments = Array[ExtResource("1_nxa35")]([SubResource("Resource_fmjky")])

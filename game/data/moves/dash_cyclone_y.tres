@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_dillx"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_0hub5"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_yso2j"]
+
+[sub_resource type="Resource" id="Resource_weua8"]
+script = ExtResource("2_0hub5")
+damage = 14
+poise_damage = 20
+hitstun_frames = 18
+hitstop_frames = 3
+ground_knockback = Vector2(110, 0)
+air_knockback = Vector2(110, -210)
+camera_shake_trauma = 0.28
+camera_punch_px = 10.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_3bw6e"]
+script = ExtResource("1_dillx")
+start_frame = 5
+end_frame = 8
+box_offset = Vector2(52, -56)
+box_size = Vector2(146, 82)
+effect = SubResource("Resource_weua8")
+
+[sub_resource type="Resource" id="Resource_o2uln"]
+script = ExtResource("2_0hub5")
+damage = 18
+poise_damage = 26
+hitstun_frames = 22
+hitstop_frames = 5
+ground_knockback = Vector2(310, -110)
+air_knockback = Vector2(310, -170)
+causes_wall_bounce = true
+camera_shake_trauma = 0.44
+camera_punch_px = 14.0
+camera_zoom_punch = 0.04
+
+[sub_resource type="Resource" id="Resource_k2g68"]
+script = ExtResource("1_dillx")
+segment_index = 1
+start_frame = 9
+end_frame = 12
+box_offset = Vector2(68, -58)
+box_size = Vector2(158, 86)
+effect = SubResource("Resource_o2uln")
+
+[resource]
+script = ExtResource("3_yso2j")
+move_id = &"dash_cyclone_y"
+display_name = "瞬步·回旋破阵"
+category = 6
+motion_style = 3
+startup_frames = 5
+active_frames = 8
+recovery_frames = 14
+cancel_window_start = 11
+cancel_window_end = 19
+dash_cancel_start = 10
+allow_whiff_chain = false
+self_impulse = Vector2(420, 0)
+hitbox_segments = Array[ExtResource("1_dillx")]([SubResource("Resource_3bw6e"), SubResource("Resource_k2g68")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"whirlwind"

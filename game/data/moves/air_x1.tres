@@ -8,23 +8,26 @@
 script = ExtResource("2_kjefh")
 hitstun_frames = 16
 ground_knockback = Vector2(60, 0)
-air_knockback = Vector2(60, -240)
+air_knockback = Vector2(58, -245)
 juggle_cost = 1
 camera_shake_trauma = 0.16
+camera_punch_px = 5.0
 hit_flash_frames = 1
 
 [sub_resource type="Resource" id="Resource_kwcsq"]
 script = ExtResource("1_3rtja")
-box_offset = Vector2(66, -52)
-box_size = Vector2(114, 78)
+box_offset = Vector2(68, -52)
+box_size = Vector2(120, 84)
 effect = SubResource("Resource_h1ff6")
 
 [resource]
 script = ExtResource("3_v6oqr")
 move_id = &"air_x1"
-display_name = "空中轻一·空横斩"
+display_name = "空一·浮光横斩"
 category = 3
 required_air_state = 1
-self_impulse = Vector2(50, -120)
-self_gravity_scale = 0.25
+cancel_window_end = 14
+dash_cancel_start = 4
+self_impulse = Vector2(58, -135)
+self_gravity_scale = 0.2
 hitbox_segments = Array[ExtResource("1_3rtja")]([SubResource("Resource_kwcsq")])

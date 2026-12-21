@@ -6,42 +6,44 @@
 
 [sub_resource type="Resource" id="Resource_el1uj"]
 script = ExtResource("2_o8via")
-damage = 24
-poise_damage = 30
+damage = 26
+poise_damage = 32
 hitstun_frames = 22
 hitstop_frames = 6
-ground_knockback = Vector2(120, 0)
-air_knockback = Vector2(110, 760)
+ground_knockback = Vector2(125, 0)
+air_knockback = Vector2(115, 780)
 juggle_cost = 2
 is_ground_slam = true
-slam_velocity = Vector2(110, 760)
-camera_shake_trauma = 0.55
+slam_velocity = Vector2(115, 780)
+camera_shake_trauma = 0.6
+camera_punch_px = 15.0
 camera_zoom_punch = 0.05
 
 [sub_resource type="Resource" id="Resource_i0ig8"]
 script = ExtResource("1_x8bye")
-start_frame = 8
-end_frame = 27
+start_frame = 7
+end_frame = 28
 box_offset = Vector2(56, -34)
-box_size = Vector2(114, 110)
+box_size = Vector2(120, 114)
 effect = SubResource("Resource_el1uj")
 
 [resource]
 script = ExtResource("3_vjj5o")
 move_id = &"air_helm_y"
-display_name = "兜割急坠劈"
+display_name = "兜割·垂直急坠斩"
 category = 5
 required_air_state = 1
-startup_frames = 8
-active_frames = 20
+motion_style = 4
+startup_frames = 7
+active_frames = 22
 recovery_frames = 12
 cancel_window_start = 99
 cancel_window_end = 99
-dash_cancel_start = 14
+dash_cancel_start = 13
 allow_whiff_chain = false
 sustain_until_land = true
-self_impulse = Vector2(80, 860)
-self_gravity_scale = 1.8
+self_impulse = Vector2(85, 880)
+self_gravity_scale = 1.85
 hitbox_segments = Array[ExtResource("1_x8bye")]([SubResource("Resource_i0ig8")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"slam"

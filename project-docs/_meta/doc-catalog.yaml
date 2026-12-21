@@ -134,13 +134,23 @@ documents:
     canonical: true
     updated: "2026-12-21"
 
+  # ── L1: learnings/ 可复用工程实战经验 ────────────────────────────────────
+  - id: learning-godot4-2d-act-prototype-lessons-20261221
+    title: Godot 4 2D 高速动作原型工程实战经验
+    type: learning
+    topic: godot4-2d-act-prototype-lessons
+    path: project-docs/learnings/2026-12-21-Godot4-2D高速动作原型工程实战经验.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
   # ── L2: iterations/ 主题设计主文档（计划/验收按 §12.1 规则 A/A2 跳过） ────
   - id: iter-combat-system-and-arena-20261221
     title: 战斗系统与场景架构设计
     type: iteration-design
     topic: combat-system-and-arena
     path: project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md
-    status: draft
+    status: active
     canonical: true
     updated: "2026-12-21"
 
@@ -160,6 +170,15 @@ documents:
     type: report
     topic: act-combat-and-godot4-research
     path: project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"
+
+  - id: report-combat-prototype-rapid-break-acceptance-20261221
+    title: 战斗最小原型与高速破韧验收报告
+    type: report
+    topic: combat-prototype-rapid-break-acceptance
+    path: project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md
     status: completed
     canonical: true
     updated: "2026-12-21"

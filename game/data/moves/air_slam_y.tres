@@ -6,40 +6,44 @@
 
 [sub_resource type="Resource" id="Resource_if6bg"]
 script = ExtResource("2_btlvh")
-damage = 28
-poise_damage = 32
-hitstun_frames = 24
+damage = 32
+poise_damage = 36
+hitstun_frames = 26
 hitstop_frames = 8
-ground_knockback = Vector2(140, 0)
-air_knockback = Vector2(140, 780)
+ground_knockback = Vector2(150, 0)
+air_knockback = Vector2(145, 820)
 juggle_cost = 2
 is_ground_slam = true
-camera_shake_trauma = 0.65
-camera_zoom_punch = 0.06
+slam_velocity = Vector2(145, 820)
+camera_shake_trauma = 0.72
+camera_punch_px = 18.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.07
 
 [sub_resource type="Resource" id="Resource_nesv1"]
 script = ExtResource("1_isl0x")
 start_frame = 7
-end_frame = 11
+end_frame = 12
 box_offset = Vector2(72, -40)
-box_size = Vector2(132, 118)
+box_size = Vector2(142, 128)
 effect = SubResource("Resource_if6bg")
 
 [resource]
 script = ExtResource("3_l5h1t")
 move_id = &"air_slam_y"
-display_name = "滞空坠地重劈 (Air Y)"
+display_name = "空终·螺旋坠地斩"
 category = 5
 required_air_state = 1
+motion_style = 4
 startup_frames = 7
-active_frames = 5
+active_frames = 6
 recovery_frames = 14
 cancel_window_start = 99
 cancel_window_end = 99
 dash_cancel_start = 11
 allow_whiff_chain = false
-self_impulse = Vector2(160, 680)
-self_gravity_scale = 1.6
+self_impulse = Vector2(170, 740)
+self_gravity_scale = 1.75
 hitbox_segments = Array[ExtResource("1_isl0x")]([SubResource("Resource_nesv1")])
 animation_name = &"Attack2"
 vfx_arc_tag = &"slam"
