@@ -263,3 +263,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-21"
+
+  - id: report-phase4-chapter1-integration-acceptance-20261221
+    title: 阶段 4（M1–M5）与首章《月湖残亭》关卡美术集成验收报告
+    type: report
+    topic: phase4-chapter1-integration-acceptance
+    path: project-docs/reports/2026-12-21-阶段4与首章月湖残亭关卡集成验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"
