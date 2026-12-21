@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_nwavw"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_glm2o"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_61ytm"]
+
+[sub_resource type="Resource" id="Resource_nmanp"]
+script = ExtResource("2_glm2o")
+damage = 12
+poise_damage = 12
+hitstun_frames = 19
+ground_knockback = Vector2(60, 0)
+air_knockback = Vector2(60, -215)
+juggle_cost = 1
+pull_inward = true
+camera_shake_trauma = 0.24
+camera_punch_px = 8.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_nmt8x"]
+script = ExtResource("1_nwavw")
+box_offset = Vector2(72, -56)
+box_size = Vector2(148, 92)
+effect = SubResource("Resource_nmanp")
+
+[sub_resource type="Resource" id="Resource_2vrwr"]
+script = ExtResource("2_glm2o")
+damage = 18
+poise_damage = 18
+hitstun_frames = 22
+hitstop_frames = 5
+ground_knockback = Vector2(360, -135)
+air_knockback = Vector2(380, -175)
+juggle_cost = 1
+causes_wall_bounce = true
+camera_shake_trauma = 0.48
+camera_punch_px = 15.0
+camera_zoom_punch = 0.05
+
+[sub_resource type="Resource" id="Resource_0uord"]
+script = ExtResource("1_nwavw")
+segment_index = 1
+start_frame = 7
+end_frame = 10
+box_offset = Vector2(82, -58)
+box_size = Vector2(162, 96)
+effect = SubResource("Resource_2vrwr")
+
+[resource]
+script = ExtResource("3_61ytm")
+move_id = &"air_x4"
+display_name = "空四·绝影十字斩"
+category = 3
+required_air_state = 1
+motion_style = 5
+active_frames = 7
+recovery_frames = 11
+cancel_window_start = 8
+cancel_window_end = 17
+dash_cancel_start = 8
+allow_whiff_chain = false
+self_impulse = Vector2(180, -110)
+self_gravity_scale = 0.2
+hitbox_segments = Array[ExtResource("1_nwavw")]([SubResource("Resource_nmt8x"), SubResource("Resource_0uord")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"phantom"

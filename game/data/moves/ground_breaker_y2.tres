@@ -1,0 +1,71 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_l2yys"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_833tl"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_h5woa"]
+
+[sub_resource type="Resource" id="Resource_d0wm0"]
+script = ExtResource("2_833tl")
+damage = 14
+poise_damage = 18
+hitstun_frames = 20
+hitstop_frames = 3
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(55, -290)
+pull_inward = true
+camera_shake_trauma = 0.3
+camera_punch_px = 9.0
+
+[sub_resource type="Resource" id="Resource_uak0x"]
+script = ExtResource("1_l2yys")
+start_frame = 6
+end_frame = 9
+box_offset = Vector2(66, -70)
+box_size = Vector2(132, 118)
+effect = SubResource("Resource_d0wm0")
+
+[sub_resource type="Resource" id="Resource_wahe7"]
+script = ExtResource("2_833tl")
+damage = 20
+poise_damage = 22
+hitstun_frames = 24
+hitstop_frames = 6
+ground_knockback = Vector2(70, 0)
+air_knockback = Vector2(70, -370)
+is_launcher = true
+launch_velocity = Vector2(75, -605)
+juggle_cost = 1
+camera_shake_trauma = 0.52
+camera_punch_px = 14.0
+camera_zoom_punch = 0.05
+camera_lift_bias = -54.0
+
+[sub_resource type="Resource" id="Resource_uwgnp"]
+script = ExtResource("1_l2yys")
+segment_index = 1
+start_frame = 10
+end_frame = 13
+box_offset = Vector2(72, -84)
+box_size = Vector2(138, 134)
+effect = SubResource("Resource_wahe7")
+
+[resource]
+script = ExtResource("3_h5woa")
+move_id = &"ground_breaker_y2"
+display_name = "破甲·升龙追斩"
+category = 2
+motion_style = 1
+startup_frames = 6
+active_frames = 8
+recovery_frames = 12
+cancel_window_start = 11
+cancel_window_end = 20
+dash_cancel_start = 10
+jump_cancel_on_hit = true
+auto_rise_with_launch = true
+allow_whiff_chain = false
+self_impulse = Vector2(170, -610)
+self_gravity_scale = 0.7
+hitbox_segments = Array[ExtResource("1_l2yys")]([SubResource("Resource_uak0x"), SubResource("Resource_uwgnp")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"launcher"

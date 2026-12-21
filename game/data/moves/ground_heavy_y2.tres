@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_kchnw"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_ltnqy"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_f40ms"]
+
+[sub_resource type="Resource" id="Resource_wt4ix"]
+script = ExtResource("2_ltnqy")
+damage = 26
+poise_damage = 38
+hitstun_frames = 23
+hitstop_frames = 6
+ground_knockback = Vector2(220, -90)
+air_knockback = Vector2(210, -210)
+camera_shake_trauma = 0.48
+camera_punch_px = 14.0
+camera_zoom_punch = 0.04
+
+[sub_resource type="Resource" id="Resource_2dt06"]
+script = ExtResource("1_kchnw")
+start_frame = 8
+end_frame = 12
+box_offset = Vector2(86, -64)
+box_size = Vector2(148, 96)
+effect = SubResource("Resource_wt4ix")
+
+[resource]
+script = ExtResource("3_f40ms")
+move_id = &"ground_heavy_y2"
+display_name = "重二·裂地双斩"
+category = 1
+motion_style = 1
+startup_frames = 8
+active_frames = 5
+recovery_frames = 15
+cancel_window_start = 10
+cancel_window_end = 21
+dash_cancel_start = 10
+self_impulse = Vector2(225, 0)
+hitbox_segments = Array[ExtResource("1_kchnw")]([SubResource("Resource_2dt06")])
+vfx_arc_tag = &"heavy"

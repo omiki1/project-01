@@ -46,6 +46,16 @@ const ENEMY_ANIMS: Dictionary = {
 	&"Death": {"file": "Death.png", "frames": 6, "fps": 10.0, "loop": false},
 }
 
+const SHADOW_RONIN_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 10, "fps": 11.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 14.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 3, "fps": 10.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 3, "fps": 10.0, "loop": false},
+	&"Attack1": {"file": "Attack3.png", "frames": 9, "fps": 18.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 11, "fps": 11.0, "loop": false},
+}
+
 @export var archetype: Archetype = Archetype.TRAINING_DUMMY
 @export var dummy_auto_return: bool = true
 
@@ -222,12 +232,15 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			tint = Color(0.76, 0.84, 0.76, 1.0)
 
 	if animator != null:
-		var sheet_dir := "res://assets/sprites/enemy_samurai"
-		if archetype == Archetype.BOW_ASHIGARU and ResourceLoader.exists("res://assets/sprites/enemy_bow/Idle.png"):
-			sheet_dir = "res://assets/sprites/enemy_bow"
-		elif archetype == Archetype.SKY_TENGU and ResourceLoader.exists("res://assets/sprites/enemy_tengu/Idle.png"):
-			sheet_dir = "res://assets/sprites/enemy_tengu"
-		animator.setup_sprite_set(sheet_dir, ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
+		if archetype == Archetype.SHADOW_RONIN and ResourceLoader.exists("res://assets/sprites/player_ronin/Idle.png"):
+			animator.setup_sprite_set("res://assets/sprites/player_ronin", SHADOW_RONIN_ANIMS, 1, 2.48, 19.0, Color(0.84, 0.50, 0.78, 1.0))
+		else:
+			var sheet_dir := "res://assets/sprites/enemy_samurai"
+			if archetype == Archetype.BOW_ASHIGARU and ResourceLoader.exists("res://assets/sprites/enemy_bow/Idle.png"):
+				sheet_dir = "res://assets/sprites/enemy_bow"
+			elif archetype == Archetype.SKY_TENGU and ResourceLoader.exists("res://assets/sprites/enemy_tengu/Idle.png"):
+				sheet_dir = "res://assets/sprites/enemy_tengu"
+			animator.setup_sprite_set(sheet_dir, ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
 		animator.set_facing(runtime.facing)
 		animator.set_poise_outline(runtime.poise > 0)
 	if hitbox != null:
@@ -849,11 +862,12 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 
 	# Rapid Poise-Break Multipliers:
 	# Path 1: Counter-Break (2.2x poise & 1.25x dmg when striking enemy during ATTACK_TELEGRAPH with heavy/breaker!)
-	var is_counter_break := state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and (effect.poise_damage >= 20 or effect.is_launcher or move_id == &"enemy_step_stomp")
+	var is_light_string := move_id in [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"]
+	var is_counter_break := (not is_light_string) and state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and (effect.poise_damage >= 20 or effect.is_launcher or move_id == &"enemy_step_stomp")
 	# Path 3: Back-Break (2.0x poise when genuinely attacking from behind OR after Dash-Through exposure!)
 	# Require attacker_pos to be meaningfully behind our center (>= 16px) so light-attack lunge overlap never grants free Back-Break!
 	var struck_from_behind := attacker_facing == runtime.facing and (attacker_pos == Vector2.ZERO or (attacker_pos.x - global_position.x) * float(runtime.facing) < -16.0)
-	var is_back_break := (not is_counter_break) and (runtime.exposed_back_frames > 0 or (struck_from_behind and runtime.max_poise > 0 and runtime.poise > 0))
+	var is_back_break := (not is_counter_break) and (runtime.exposed_back_frames > 0 or (struck_from_behind and not is_light_string and runtime.max_poise > 0 and runtime.poise > 0))
 	if is_back_break:
 		runtime.exposed_back_frames = 0
 
@@ -889,6 +903,9 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		CombatDirector.anti_air_triggered.emit(self, global_position + Vector2(0.0, -56.0))
 
 	var poise_mult := 2.2 if is_counter_break else (2.0 if is_back_break else 1.0)
+	# Heavy iron armor resists mindless frontal light-spam poise chipping (rewards heavy/breaker/counter/back-break!)
+	if poise_mult == 1.0 and runtime.max_poise >= 60 and move_id in [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"]:
+		poise_mult = 0.60
 	var effective_poise_dmg := int(round(float(effect.poise_damage + bonus_poise) * poise_mult))
 
 	# Armored Guard Mitigation (0.45x while super-armor holds) vs Poise-Broken Amplification (1.35x)

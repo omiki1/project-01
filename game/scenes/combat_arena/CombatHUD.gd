@@ -9,23 +9,23 @@ const MUTED := Color("b3c4d8")
 const CYAN := Color("88eefb")
 const KEYBOARD := [["A D", "移动"], ["Space", "跳跃"], ["J", "轻击"], ["K", "重击"], ["L", "瞬步"], ["S + Space", "下落"]]
 const GAMEPAD := [["摇杆", "移动"], ["A", "跳跃"], ["X", "轻击"], ["Y", "重击"], ["B", "瞬步"], ["↓ + A", "下落"]]
-const SHORTCUTS := [["Tab", "卷轴"], ["H", "简表"], ["1–6", "对手"], ["R", "重置"], ["Esc", "暂停"]]
+const SHORTCUTS := [["C", "自创连段"], ["V", "换动作"], ["Tab", "卷轴"], ["H", "简表"], ["R", "重置"], ["Esc", "暂停"]]
 const PAD_SHORTCUTS := [["View", "招式卷轴"], ["Start", "暂停"]]
 
 const GUIDE = [
-	{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4"], "name": "地面轻四段", "kb": "J·J·J·J", "pad": "X·X·X·X", "note": "二连刺与弹墙收刀"},
-	{"moves": [&"ground_launcher_xy"], "name": "轻重挑空斩", "kb": "J → K", "pad": "X → Y", "note": "挑空起手"},
-	{"moves": [&"__jump_chase"], "name": "升空追击", "kb": "Space / 长按 K", "pad": "A / 长按 Y", "note": "挑空命中跳取消"},
+	{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"], "name": "地面轻五段", "kb": "J·J·J·J·J", "pad": "X·X·X·X·X", "note": "绝影裂空双斩弹墙"},
+	{"moves": [&"ground_x4_y"], "name": "断月四连绝闪", "kb": "J·J·J·J → K", "pad": "X·X·X·X → Y", "note": "4段瞬闪挑空起手"},
+	{"moves": [&"ground_launcher_xy", &"__jump_chase"], "name": "挑空与升空追击", "kb": "J→K + Space/长按K", "pad": "X→Y + A/长按Y", "note": "挑空命中跳取消"},
 	{"moves": [&"ground_upper_up_y"], "name": "直挑升龙", "kb": "W + K", "pad": "↑ + Y", "note": "自带升空直切空战"},
-	{"moves": [&"ground_breaker_xxy"], "name": "破韧裂地劈", "kb": "J → J → K", "pad": "X → X → Y", "note": "高削韧破重甲"},
-	{"moves": [&"ground_flurry_xxxy"], "name": "三连居合乱舞", "kb": "J·J·J → K", "pad": "X·X·X → Y", "note": "三段连斩+弹墙"},
-	{"moves": [&"ground_iaido_hold_y"], "name": "蓄力拔刀斩", "kb": "长按 K → 松开", "pad": "长按 Y → 松开", "note": "340px 贯穿高破韧"},
+	{"moves": [&"ground_breaker_xxy", &"ground_breaker_y2"], "name": "破甲重劈→升龙", "kb": "J·J·K → K", "pad": "X·X·Y → Y", "note": "高削韧接二段升空"},
+	{"moves": [&"ground_flurry_xxxy", &"ground_flurry_y2"], "name": "乱舞→血月终结", "kb": "J·J·J·K → K", "pad": "X·X·X·Y → Y", "note": "4段连斩爆发处决"},
+	{"moves": [&"ground_iaido_hold_y", &"iaido_aftershock"], "name": "蓄力拔刀→追闪", "kb": "长按K松开 → K", "pad": "长按Y松开 → Y", "note": "340px贯穿接残月挑"},
 	{"moves": [&"ground_low_sweep"], "name": "扫地逆浪", "kb": "S + K", "pad": "↓ + Y", "note": "倒地追击再挑起"},
-	{"moves": [&"dash_pierce_x", &"dash_cyclone_y"], "name": "瞬步刺 / 旋斩", "kb": "L/Shift → J / K", "pad": "B → X / Y", "note": "突进或二连破阵"},
-	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy"], "name": "滞空斩 / 风车", "kb": "空 J·J / 空 J→K", "pad": "空 X·X / 空 X→Y", "note": "磁吸悬停+双连旋斩"},
-	{"moves": [&"air_slam_y", &"air_helm_y"], "name": "螺旋坠地斩", "kb": "空连→K / 空 K", "pad": "空连→Y / 空 Y", "note": "砸地弹地+震荡波"},
-	{"moves": [&"air_x3"], "name": "空三旋踢", "kb": "空 J·J·J", "pad": "空 X·X·X", "note": "横向吹飞撞墙"},
-	{"moves": [&"flash_counter"], "name": "极限一闪", "kb": "红闪 L/Shift→J/K", "pad": "红闪 B→X/Y", "note": "慢放瞬碎满韧性"},
+	{"moves": [&"dash_pierce_x", &"dash_pierce_x2", &"dash_cyclone_y"], "name": "瞬步双刺 / 旋斩", "kb": "L → J·J / K", "pad": "B → X·X / Y", "note": "双连穿影直切连段"},
+	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy", &"air_cyclone_lift"], "name": "滞空风车→回风", "kb": "空 J→K→J", "pad": "空 X→Y→X", "note": "磁吸双旋接再浮空"},
+	{"moves": [&"air_x3", &"air_x4"], "name": "空三旋→绝影十字", "kb": "空 J·J·J·J", "pad": "空 X·X·X·X", "note": "四段滞空暗影连斩"},
+	{"moves": [&"air_slam_y", &"air_helm_y"], "name": "螺旋坠地斩", "kb": "空连→K / 空 K", "pad": "空连→Y / 空 Y", "note": "砸地弹地+火焰震波"},
+	{"moves": [&"flash_counter"], "name": "极限一闪", "kb": "红闪 L→J/K", "pad": "红闪 B→X/Y", "note": "慢放瞬碎满韧性"},
 	{"moves": [&"__rapid_break"], "name": "破招 / 穿背", "kb": "红闪抢重 / 瞬步穿背", "pad": "红闪抢Y / 瞬步穿背", "note": "破韧 ×2.2 / ×2.0"},
 	{"moves": [&"enemy_step_stomp"], "name": "风路踩头 / 瞬闪", "kb": "空中贴头 Space / L", "pad": "空中贴头 A / B", "note": "踩头破韧 / 瞬追浮空"},
 ]
@@ -154,6 +154,11 @@ func _draw_status() -> void:
 	draw_colored_polygon(_portrait_points, Color.WHITE, _portrait_uv, PORTRAIT)
 	draw_circle(center, 34, Color("bc905d"), false, 1, true)
 	_diamond(center + Vector2(0, 39), 4, GOLD)
+	CustomComboManager.ensure_loaded()
+	var pack_short := "狂刀浪客" if player.active_hero_pack == &"ronin_mh3" else "鬼面影忍"
+	var style_short := String(CustomComboManager.PRESET_LABELS.get(CustomComboManager.preset_id, "官方默认")).split(" · ")[0]
+	var badge_col := GOLD if CustomComboManager.preset_id != &"default" else MUTED
+	_text(Vector2(114, 96), "%s  ·  %s" % [pack_short, style_short], 13, badge_col)
 
 
 func _draw_wave() -> void:

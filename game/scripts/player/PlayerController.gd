@@ -42,15 +42,30 @@ const PLAYER_ANIMS: Dictionary = {
 	&"Death": {"file": "Death.png", "frames": 7, "fps": 10.0, "loop": false},
 }
 
+const RONIN_MH3_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 10, "fps": 12.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 16.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 3, "fps": 12.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 3, "fps": 12.0, "loop": false},
+	&"Attack1": {"file": "Attack1.png", "frames": 7, "fps": 22.0, "loop": false},
+	&"Attack2": {"file": "Attack2.png", "frames": 6, "fps": 22.0, "loop": false},
+	&"Attack3": {"file": "Attack3.png", "frames": 9, "fps": 24.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 11, "fps": 12.0, "loop": false},
+}
+
 var state: State = State.IDLE
 var runtime: CombatantRuntimeState = CombatantRuntimeState.new()
 var moves: Dictionary = {}
 var combo_graph: ComboGraphData
+var active_hero_pack: StringName = &"ronin_mh3"
 
 var current_move: MoveData = null
 var move_frame: int = 0
 var _move_hit_confirmed: bool = false
 var _move_launched_target: bool = false
+var _custom_chain_id: StringName = &""
+var _custom_step_idx: int = -1
 var _segment_vfx_fired: Dictionary = {}
 var _startup_glint_fired: bool = false
 var _sheath_glint_fired: bool = false
@@ -119,8 +134,8 @@ func _ready() -> void:
 
 	animator = SpriteSheetAnimator.new()
 	add_child(animator)
-	animator.setup_sprite_set("res://assets/sprites/player_ninja", PLAYER_ANIMS, -1, 2.0, 28.0)
-	animator.set_facing(runtime.facing)
+	CustomComboManager.ensure_loaded()
+	apply_hero_pack(CustomComboManager.hero_pack_id, false)
 
 	input_buffer = InputBuffer.new()
 	add_child(input_buffer)
@@ -157,6 +172,21 @@ func _ready() -> void:
 
 func get_facing() -> int:
 	return runtime.facing
+
+
+func apply_hero_pack(pack_id: StringName, with_vfx: bool = false) -> void:
+	if animator == null:
+		return
+	var use_ronin := pack_id == &"ronin_mh3" and ResourceLoader.exists("res://assets/sprites/player_ronin/Idle.png")
+	active_hero_pack = &"ronin_mh3" if use_ronin else &"ninja_mh2"
+	if use_ronin:
+		animator.setup_sprite_set("res://assets/sprites/player_ronin", RONIN_MH3_ANIMS, 1, 2.45, 19.0)
+	else:
+		animator.setup_sprite_set("res://assets/sprites/player_ninja", PLAYER_ANIMS, -1, 2.0, 28.0)
+	animator.set_facing(runtime.facing)
+	if with_vfx and slash_vfx != null:
+		slash_vfx.spawn_spawn_smoke(global_position)
+		slash_vfx.spawn_shockwave(global_position + Vector2(0.0, -52.0), 84.0, Color(0.95, 0.82, 0.42), 0.24)
 
 
 func get_state_name() -> String:
@@ -455,9 +485,15 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 			_start_launch_chase()
 			return
 
-	# Priority 3: Chain Cancel Window
-	var in_cancel_window := move_frame >= current_move.cancel_window_start and move_frame <= current_move.cancel_window_end
-	var chain_allowed := current_move.allow_whiff_chain or _move_hit_confirmed
+	# Priority 3: Chain Cancel Window (auto-opens smooth cancel when inside a Player Custom Combo sequence!)
+	var has_custom_next := CustomComboManager.has_next_custom_step(_custom_chain_id, _custom_step_idx)
+	var cw_start := current_move.cancel_window_start
+	var cw_end := current_move.cancel_window_end
+	if has_custom_next and (cw_start >= 90 or cw_end >= 90):
+		cw_start = current_move.startup_frames + maxi(2, current_move.active_frames - 2)
+		cw_end = current_move.total_frames() - 1
+	var in_cancel_window := move_frame >= cw_start and move_frame <= cw_end
+	var chain_allowed := current_move.allow_whiff_chain or _move_hit_confirmed or has_custom_next
 	if in_cancel_window and chain_allowed:
 		var atk_entry := input_buffer.peek_highest_priority([&"attack_heavy", &"attack_light"])
 		if atk_entry != null and _try_start_move_from_edge(current_move.move_id, atk_entry, false):
@@ -523,16 +559,18 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 					MoveData.MoveCategory.AIR_HEAVY,
 					MoveData.MoveCategory.DASH_ATTACK,
 				]
-				or current_move.move_id in [&"ground_x4", &"ground_flurry_xxxy", &"ground_breaker_xxy"]
+				or current_move.move_id in [&"ground_x4", &"ground_x5", &"ground_x4_y", &"ground_flurry_xxxy", &"ground_flurry_y2", &"ground_breaker_xxy", &"ground_heavy_y3", &"air_x4"]
 			):
 				var ghost_tint := Color(1.0, 0.72, 0.28, 0.74)
 				if current_move.category == MoveData.MoveCategory.FLASH_COUNTER:
 					ghost_tint = Color(0.45, 0.96, 1.0, 0.92)
 				elif current_move.category == MoveData.MoveCategory.CHARGED_IAIDO:
 					ghost_tint = Color(1.0, 0.90, 0.36, 0.92)
-				elif current_move.move_id == &"ground_flurry_xxxy":
-					ghost_tint = Color(1.0, 0.36, 0.28, 0.80)
-				elif current_move.move_id in [&"ground_x4", &"dash_pierce_x", &"dash_cyclone_y", &"air_whirlwind_xy"]:
+				elif current_move.vfx_arc_tag == &"phantom":
+					ghost_tint = Color(0.76, 0.38, 1.0, 0.86)
+				elif current_move.vfx_arc_tag in [&"flurry", &"crimson_exec"]:
+					ghost_tint = Color(1.0, 0.30, 0.28, 0.84)
+				elif current_move.move_id in [&"ground_x4", &"dash_pierce_x", &"dash_pierce_x2", &"dash_cyclone_y", &"air_whirlwind_xy"]:
 					ghost_tint = Color(0.28, 0.92, 1.0, 0.76)
 				afterimage_pool.spawn_ghost(animator.sprite, ghost_tint, 0.24)
 	else:
@@ -555,8 +593,9 @@ func _apply_attack_choreography(m: MoveData, f: int) -> void:
 
 	if in_startup:
 		state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_STARTUP
-		# Non-linear ACT phrasing: hold coiled frame 0 tightly during startup wind-up
-		animator.set_frame_direct(0)
+		# Dynamic non-linear ACT wind-up (adapts cleanly to both 4f MH2 and 6f/7f/9f MH3 sheets)
+		var st_t := clampf(float(f) / float(maxi(1, m.startup_frames)), 0.0, 1.0)
+		animator.set_normalized_frame(lerpf(0.0, 0.26, st_t))
 		if not _startup_glint_fired and f >= 1 and slash_vfx != null and m.category in [
 			MoveData.MoveCategory.LAUNCHER,
 			MoveData.MoveCategory.GROUND_HEAVY,
@@ -588,11 +627,12 @@ func _apply_attack_choreography(m: MoveData, f: int) -> void:
 		state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_ACTIVE
 		var active_f := f - m.startup_frames
 		var active_t := clampf(float(active_f) / float(maxi(1, m.active_frames)), 0.0, 1.0)
-		# Explosive non-linear snap: frame 1 on launch edge, frame 2 at full blade extension!
+		# Explosive non-linear snap across full blade sweep (scales to 4f MH2 & 6f/7f/9f MH3!)
 		if m.hitbox_segments.size() > 1:
-			animator.set_frame_direct(1 if (active_f % 3 == 0) else 2)
+			var seg_t := fmod(active_t * float(m.hitbox_segments.size()), 1.0)
+			animator.set_normalized_frame(lerpf(0.32, 0.78, seg_t))
 		else:
-			animator.set_frame_direct(1 if active_t < 0.35 else 2)
+			animator.set_normalized_frame(lerpf(0.32, 0.78, active_t))
 		if active_f == 0 and runtime.is_grounded and slash_vfx != null and m.move_id in [
 			&"ground_launcher_xy", &"ground_upper_up_y", &"ground_iaido_hold_y",
 			&"ground_low_sweep", &"dash_pierce_x", &"ground_flurry_xxxy",
@@ -629,11 +669,12 @@ func _apply_attack_choreography(m: MoveData, f: int) -> void:
 	else:
 		state = State.ATTACK_RECOVERY
 		var rec_f := f - (m.startup_frames + m.active_frames)
-		# Crisp follow-through hold (frame 2) -> sheathing settle (frame 3)
-		animator.set_frame_direct(2 if rec_f < 2 else 3)
+		var rec_t := clampf(float(rec_f) / float(maxi(1, m.recovery_frames)), 0.0, 1.0)
+		animator.set_normalized_frame(lerpf(0.80, 0.99, rec_t))
 		animator.reset_transform_scale(runtime.facing)
 		if not _sheath_glint_fired and rec_f == 3 and slash_vfx != null and m.move_id in [
-			&"ground_x4", &"ground_flurry_xxxy", &"ground_iaido_hold_y", &"flash_counter", &"ground_breaker_xxy",
+			&"ground_x4", &"ground_x5", &"ground_x4_y", &"ground_flurry_xxxy", &"ground_flurry_y2",
+			&"ground_iaido_hold_y", &"iaido_aftershock", &"flash_counter", &"ground_breaker_xxy", &"ground_heavy_y3",
 		]:
 			_sheath_glint_fired = true
 			var scabbard_pos := global_position + Vector2(-10.0 * float(runtime.facing), -48.0)
@@ -700,6 +741,14 @@ func _emit_blade_trail_sample(m: MoveData, f: int) -> void:
 			core = Color(1.0, 0.95, 0.84, 0.96)
 			mid = Color(1.0, 0.38, 0.24, 0.68)
 			glow = Color(0.96, 0.16, 0.32, 0.30)
+		&"phantom":
+			core = Color(0.98, 0.92, 1.0, 0.98)
+			mid = Color(0.68, 0.28, 1.0, 0.74)
+			glow = Color(0.42, 0.12, 0.92, 0.34)
+		&"crimson_exec":
+			core = Color(1.0, 0.95, 0.88, 0.98)
+			mid = Color(1.0, 0.22, 0.28, 0.76)
+			glow = Color(0.90, 0.10, 0.18, 0.36)
 		&"flash_counter":
 			core = Color(1.0, 1.0, 1.0, 0.98)
 			mid = Color(0.24, 0.96, 1.0, 0.72)
@@ -788,15 +837,32 @@ func _try_start_move_from_edge(from_move_id: StringName, entry: InputBuffer.Entr
 		if entry.action != &"attack_heavy":
 			return false
 
-	var next_id := combo_graph.find_next_move(
+	var custom_hit := CustomComboManager.resolve_next_step(
+		_custom_chain_id,
+		_custom_step_idx,
 		from_move_id,
 		entry.action,
 		runtime.is_grounded,
 		entry.direction_snapshot,
-		runtime.facing,
-		_move_hit_confirmed,
 		in_dash
 	)
+	var next_id: StringName = &""
+	if not custom_hit.is_empty():
+		next_id = custom_hit["move_id"]
+		_custom_chain_id = custom_hit["chain_id"]
+		_custom_step_idx = int(custom_hit["step_idx"])
+	else:
+		_custom_chain_id = &""
+		_custom_step_idx = -1
+		next_id = combo_graph.find_next_move(
+			from_move_id,
+			entry.action,
+			runtime.is_grounded,
+			entry.direction_snapshot,
+			runtime.facing,
+			_move_hit_confirmed,
+			in_dash
+		)
 	if next_id == &"" or not moves.has(next_id):
 		return false
 
@@ -826,11 +892,14 @@ func _start_move(move_id: StringName) -> void:
 
 	if m.required_air_state == MoveData.AirState.AIR_ONLY and m.category == MoveData.MoveCategory.AIR_SLAM:
 		runtime.air_combo_used = true
-	if m.move_id == &"air_x3":
+	if m.move_id == &"air_x4":
 		runtime.air_combo_used = true
 
 	state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_STARTUP
-	animator.play(m.animation_name, true)
+	var play_anim := m.animation_name
+	if not animator.has_animation(play_anim):
+		play_anim = &"Attack2" if animator.has_animation(&"Attack2") else &"Attack1"
+	animator.play(play_anim, true)
 	if m.category in [MoveData.MoveCategory.FLASH_COUNTER, MoveData.MoveCategory.CHARGED_IAIDO] and afterimage_pool != null:
 		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.90), 0.28)
 
@@ -838,6 +907,8 @@ func _start_move(move_id: StringName) -> void:
 func _end_current_move() -> void:
 	current_move = null
 	move_frame = 0
+	_custom_chain_id = &""
+	_custom_step_idx = -1
 	_segment_vfx_fired.clear()
 	_startup_glint_fired = false
 	_sheath_glint_fired = false
@@ -1033,6 +1104,8 @@ func _start_dash(input_dir_x: int) -> void:
 
 
 func _return_to_locomotion() -> void:
+	_custom_chain_id = &""
+	_custom_step_idx = -1
 	state = State.IDLE if runtime.is_grounded else State.AIR_FALL
 	_state_frame = 0
 	animator.reset_transform_scale(runtime.facing)
@@ -1098,7 +1171,8 @@ func _resolve_active_hitbox() -> void:
 		var outcome: Dictionary = enemy.receive_hit(hitbox.current_effect, runtime.facing, hitbox.move_id, global_position)
 		if bool(outcome.get("ignored", false)):
 			continue
-		_move_hit_confirmed = true
+		if not bool(outcome.get("armor_held", false)) or current_move == null or current_move.category != MoveData.MoveCategory.GROUND_LIGHT:
+			_move_hit_confirmed = true
 		if bool(outcome.get("launched", false)):
 			_move_launched_target = true
 		if bool(outcome.get("poise_broken", false)):

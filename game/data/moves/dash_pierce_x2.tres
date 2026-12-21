@@ -1,0 +1,59 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_kqnuf"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_mxkg3"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_niyw7"]
+
+[sub_resource type="Resource" id="Resource_26523"]
+script = ExtResource("2_mxkg3")
+damage = 11
+poise_damage = 12
+hitstun_frames = 18
+ground_knockback = Vector2(65, 0)
+air_knockback = Vector2(65, -170)
+pull_inward = true
+camera_shake_trauma = 0.22
+camera_punch_px = 7.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_qno8c"]
+script = ExtResource("1_kqnuf")
+box_offset = Vector2(90, -54)
+box_size = Vector2(158, 62)
+effect = SubResource("Resource_26523")
+
+[sub_resource type="Resource" id="Resource_8td7b"]
+script = ExtResource("2_mxkg3")
+damage = 14
+poise_damage = 16
+hitstun_frames = 21
+hitstop_frames = 4
+ground_knockback = Vector2(150, 0)
+air_knockback = Vector2(140, -210)
+camera_shake_trauma = 0.34
+camera_punch_px = 11.0
+
+[sub_resource type="Resource" id="Resource_xst7d"]
+script = ExtResource("1_kqnuf")
+segment_index = 1
+start_frame = 7
+end_frame = 9
+box_offset = Vector2(104, -56)
+box_size = Vector2(174, 66)
+effect = SubResource("Resource_8td7b")
+
+[resource]
+script = ExtResource("3_niyw7")
+move_id = &"dash_pierce_x2"
+display_name = "瞬步·双连穿影"
+category = 6
+motion_style = 2
+active_frames = 6
+recovery_frames = 11
+cancel_window_start = 7
+cancel_window_end = 16
+dash_cancel_start = 7
+self_impulse = Vector2(390, 0)
+hitbox_segments = Array[ExtResource("1_kqnuf")]([SubResource("Resource_qno8c"), SubResource("Resource_xst7d")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"light_thrust"

@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_ndija"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_stusr"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_p11sq"]
+
+[sub_resource type="Resource" id="Resource_5kqul"]
+script = ExtResource("2_stusr")
+damage = 34
+poise_damage = 44
+hitstun_frames = 28
+hitstop_frames = 9
+ground_knockback = Vector2(520, -175)
+air_knockback = Vector2(540, -210)
+causes_wall_bounce = true
+camera_shake_trauma = 0.78
+camera_punch_px = 22.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.08
+
+[sub_resource type="Resource" id="Resource_184c6"]
+script = ExtResource("1_ndija")
+start_frame = 6
+end_frame = 11
+box_offset = Vector2(118, -58)
+box_size = Vector2(246, 96)
+effect = SubResource("Resource_5kqul")
+
+[resource]
+script = ExtResource("3_p11sq")
+move_id = &"ground_flurry_y2"
+display_name = "狂岚·血月终结"
+category = 1
+motion_style = 5
+startup_frames = 6
+active_frames = 6
+recovery_frames = 15
+cancel_window_start = 12
+cancel_window_end = 21
+dash_cancel_start = 11
+allow_whiff_chain = false
+invuln_during_active = true
+self_impulse = Vector2(480, 0)
+hitbox_segments = Array[ExtResource("1_ndija")]([SubResource("Resource_184c6")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"crimson_exec"

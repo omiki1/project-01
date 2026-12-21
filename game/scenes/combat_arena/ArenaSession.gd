@@ -24,6 +24,7 @@ func _ready() -> void:
 	layer = 12
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(menu)
+	menu.moves_ref = arena.player.moves
 	arena.player.add_child(_sword)
 	arena.encounter_won.connect(_on_victory)
 	arena.wave_cleared.connect(_on_wave_cleared)
@@ -201,9 +202,20 @@ func _scroll() -> void:
 	_open(Page.SCROLL)
 
 
+func _workshop() -> void:
+	if menu.page == Page.WORKSHOP:
+		_back()
+		return
+	_scroll_origin = menu.page
+	_scroll_index = menu.selected
+	menu.ws_row = 0
+	menu.ws_col = 0
+	_open(Page.WORKSHOP)
+
+
 func _back() -> void:
 	match menu.page:
-		Page.SCROLL:
+		Page.SCROLL, Page.WORKSHOP:
 			_open(_scroll_origin, _scroll_index)
 		Page.PAUSE:
 			_open(Page.BATTLE)
@@ -212,7 +224,7 @@ func _back() -> void:
 		Page.RESULT:
 			_change(Page.TITLE)
 		Page.QUIT:
-			_open(Page.TITLE, 4)
+			_open(Page.TITLE, 5)
 
 
 func _accept() -> void:
@@ -233,6 +245,8 @@ func _accept() -> void:
 			_open(Page.MODES)
 		"scroll":
 			_scroll()
+		"workshop":
+			_workshop()
 		"retry":
 			_change(Page.BATTLE)
 		"record":
@@ -281,6 +295,15 @@ func _input(event: InputEvent) -> void:
 		menu.hover(event.position)
 		return
 	elif event is InputEventMouseButton and not is_fighting():
+		if menu.page == Page.WORKSHOP:
+			if event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+				var res := menu.workshop_click(event.position, event.button_index == MOUSE_BUTTON_RIGHT)
+				if res == &"close":
+					_back()
+				elif res == &"hero_pack":
+					arena.player.apply_hero_pack(CustomComboManager.hero_pack_id, false)
+			get_viewport().set_input_as_handled()
+			return
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			# Wait for release so holding Back never charges a heavy attack on resume.
 			if _right_click and not event.pressed:
@@ -297,7 +320,21 @@ func _input(event: InputEvent) -> void:
 		elif key in [KEY_R, KEY_F5]:
 			_change(Page.BATTLE)
 		return
-	if key >= KEY_1 and key <= KEY_9 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
+	if menu.page == Page.WORKSHOP:
+		_handle_workshop_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_C and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+		_workshop()
+	elif key == KEY_V and is_fighting():
+		var next_pack := CustomComboManager.cycle_hero_pack(1)
+		arena.player.apply_hero_pack(next_pack, true)
+		CombatDirector.wave_status_changed.emit(
+			"动作包切换",
+			String(CustomComboManager.HERO_PACK_LABELS.get(next_pack, "")),
+			Color(0.36, 0.94, 1.0)
+		)
+	elif key >= KEY_1 and key <= KEY_9 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
 		_change(Page.BATTLE, key - KEY_1 + 1)
 	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:
 		_change(Page.BATTLE)
@@ -316,3 +353,62 @@ func _input(event: InputEvent) -> void:
 	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 		_accept()
 	get_viewport().set_input_as_handled()
+
+
+func _handle_workshop_key(key: Key) -> void:
+	if key in [KEY_ESCAPE, KEY_C]:
+		_back()
+		return
+	if key in [KEY_UP, KEY_W]:
+		menu.ws_row = posmod(menu.ws_row - 1, 5)
+		menu.ws_col = 0
+		menu.queue_redraw()
+		return
+	if key in [KEY_DOWN, KEY_S]:
+		menu.ws_row = posmod(menu.ws_row + 1, 5)
+		menu.ws_col = 0
+		menu.queue_redraw()
+		return
+	if menu.ws_row == 0:
+		if key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D, KEY_ENTER, KEY_KP_ENTER, KEY_J]:
+			CustomComboManager.cycle_preset(-1 if key in [KEY_LEFT, KEY_A] else 1)
+			menu.queue_redraw()
+		return
+	if menu.ws_row == 1:
+		if key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D, KEY_ENTER, KEY_KP_ENTER, KEY_J]:
+			CustomComboManager.cycle_hero_pack(-1 if key in [KEY_LEFT, KEY_A] else 1)
+			arena.player.apply_hero_pack(CustomComboManager.hero_pack_id, false)
+			menu.queue_redraw()
+		return
+
+	var ci := clampi(menu.ws_row - 2, 0, 2)
+	var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
+	var chain := CustomComboManager.get_editable_chain(cid)
+	var max_col := mini(chain.size(), CustomComboManager.MAX_CHAIN_STEPS - 1)
+	if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
+		max_col = chain.size()
+
+	match key:
+		KEY_LEFT, KEY_A:
+			menu.ws_col = posmod(menu.ws_col - 1, max_col + 1)
+		KEY_RIGHT, KEY_D:
+			menu.ws_col = posmod(menu.ws_col + 1, max_col + 1)
+		KEY_ENTER, KEY_KP_ENTER, KEY_J:
+			if menu.ws_col >= chain.size():
+				CustomComboManager.add_slot(cid)
+				menu.ws_col = CustomComboManager.get_editable_chain(cid).size() - 1
+			else:
+				CustomComboManager.cycle_slot_move(cid, menu.ws_col, 1)
+		KEY_K, KEY_SPACE:
+			if menu.ws_col < chain.size():
+				CustomComboManager.toggle_slot_input(cid, menu.ws_col)
+		KEY_EQUAL, KEY_KP_ADD:
+			if CustomComboManager.add_slot(cid):
+				menu.ws_col = CustomComboManager.get_editable_chain(cid).size() - 1
+		KEY_DELETE, KEY_BACKSPACE, KEY_MINUS, KEY_KP_SUBTRACT:
+			if CustomComboManager.remove_slot(cid, menu.ws_col):
+				menu.ws_col = mini(menu.ws_col, CustomComboManager.get_editable_chain(cid).size() - 1)
+		KEY_R:
+			CustomComboManager.reset_chain(cid)
+			menu.ws_col = 0
+	menu.queue_redraw()

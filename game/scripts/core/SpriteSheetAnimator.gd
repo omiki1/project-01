@@ -96,7 +96,17 @@ func play(anim_name: StringName, force_restart: bool = false) -> void:
 		sprite.vframes = 1
 		sprite.frame = 0
 	if shader_mat != null:
-		shader_mat.set_shader_parameter("strip_smear", 1.0 if anim_name in [&"Attack1", &"Attack2"] else 0.0)
+		shader_mat.set_shader_parameter("strip_smear", 1.0 if anim_name in [&"Attack1", &"Attack2", &"Attack3"] else 0.0)
+
+
+func has_animation(anim_name: StringName) -> bool:
+	return _animations.has(anim_name)
+
+
+func get_frame_count(anim_name: StringName) -> int:
+	if not _animations.has(anim_name):
+		return 0
+	return int(_animations[anim_name]["frames"])
 
 
 func set_normalized_frame(progress: float) -> void:

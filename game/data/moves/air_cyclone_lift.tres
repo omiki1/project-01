@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_5svsc"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_y6w50"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_y3n2c"]
+
+[sub_resource type="Resource" id="Resource_3j6p4"]
+script = ExtResource("2_y6w50")
+damage = 16
+poise_damage = 16
+hitstun_frames = 21
+hitstop_frames = 4
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(50, -295)
+juggle_cost = 1
+pull_inward = true
+camera_shake_trauma = 0.34
+camera_punch_px = 11.0
+
+[sub_resource type="Resource" id="Resource_0a3eq"]
+script = ExtResource("1_5svsc")
+end_frame = 9
+box_offset = Vector2(56, -68)
+box_size = Vector2(138, 114)
+effect = SubResource("Resource_3j6p4")
+
+[resource]
+script = ExtResource("3_y3n2c")
+move_id = &"air_cyclone_lift"
+display_name = "空旋·回风再挑"
+category = 4
+required_air_state = 1
+motion_style = 1
+active_frames = 6
+cancel_window_start = 7
+cancel_window_end = 16
+dash_cancel_start = 7
+self_impulse = Vector2(70, -185)
+self_gravity_scale = 0.22
+hitbox_segments = Array[ExtResource("1_5svsc")]([SubResource("Resource_0a3eq")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"launcher"

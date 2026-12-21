@@ -159,9 +159,12 @@ func _on_swing_started(_actor: Node, tag: StringName) -> void:
 		&"iaido_beam":
 			play_clip(&"sword_draw", -1.5, 1.04)
 			play_clip(&"swing_heavy", -3.5, 1.12)
-		&"flash_counter":
+		&"flash_counter", &"phantom":
 			play_clip(&"sword_draw", -2.0, 1.14)
 			play_clip(&"swing_light", -4.5, 1.16)
+		&"crimson_exec":
+			play_clip(&"sword_draw", -2.0, 0.96)
+			play_clip(&"swing_heavy", -3.0, 0.94)
 		&"launcher", &"heavy", &"slam", &"whirlwind", &"flurry", &"otg_sweep":
 			play_clip(&"swing_heavy", -5.5, 1.0)
 		&"arrow":
@@ -183,6 +186,10 @@ func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) ->
 			play_clip(&"iaido_cleave", -0.5, 1.0)
 		&"flash_counter":
 			play_clip(&"iaido_cleave", -1.0, 1.08)
+		&"phantom":
+			play_clip(&"iaido_cleave", -1.5, 1.12)
+		&"crimson_exec":
+			play_clip(&"iaido_cleave", -0.6, 0.94)
 		&"flurry":
 			play_clip(&"hit_heavy", -2.0, 1.04 * combo_lift)
 		&"whirlwind":

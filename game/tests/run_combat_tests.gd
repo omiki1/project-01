@@ -36,9 +36,10 @@ func _run_all() -> void:
 	_player = _arena.player
 	_player.test_mode = true
 
-	# T1: All 20 .tres moves & expanded combo graph routes load from disk
+	# T1: All 30 .tres moves & expanded combo graph routes load from disk
+	CustomComboManager.reset_for_tests()
 	var loaded_moves := MoveLibrary.load_or_build_moves()
-	_assert(loaded_moves.size() == MoveLibrary.EXPECTED_MOVE_COUNT, "MoveLibrary loads all 20 canonical moves from .tres (got %d)" % loaded_moves.size())
+	_assert(loaded_moves.size() == MoveLibrary.EXPECTED_MOVE_COUNT, "MoveLibrary loads all %d canonical moves from .tres (got %d)" % [MoveLibrary.EXPECTED_MOVE_COUNT, loaded_moves.size()])
 	var graph := MoveLibrary.load_or_build_combo_graph()
 	_assert(graph.find_next_move(&"ground_x1", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_launcher_xy", "ComboGraph maps ground_x1 + Y -> ground_launcher_xy")
 	_assert(graph.find_next_move(&"ground_x2", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_breaker_xxy", "ComboGraph maps ground_x2 + Y -> ground_breaker_xxy")
@@ -656,6 +657,79 @@ func _run_all() -> void:
 		"Audio Bank loads all %d/%d CC0 WAV foley clips across %d banks (missing=%s)" % [
 			audio_audit["loaded_files"], audio_audit["expected_files"], audio_audit["bank_count"], str(audio_audit["missing"])
 		]
+	)
+
+	# T38 (VFX Pack): Verify all 16 CC0 animated VFX sprite strips load cleanly!
+	var vfx_audit := _arena.slash_vfx.get_vfx_audit()
+	_assert(
+		vfx_audit["loaded"] == vfx_audit["expected"] and vfx_audit["loaded"] == 16 and (vfx_audit["missing"] as Array).is_empty(),
+		"VFX Pack loads all %d/%d CC0 animated sprite strips (missing=%s)" % [vfx_audit["loaded"], vfx_audit["expected"], str(vfx_audit["missing"])]
+	)
+
+	# T39 (Action Pack): Verify Martial Hero 3 9-frame Attack3 loads and swaps cleanly with Martial Hero 2!
+	_player.apply_hero_pack(&"ronin_mh3", false)
+	var has_atk3 := _player.animator.has_animation(&"Attack3") and _player.animator.get_frame_count(&"Attack3") == 9
+	_player.apply_hero_pack(&"ninja_mh2", false)
+	var swapped_mh2 := _player.active_hero_pack == &"ninja_mh2" and not _player.animator.has_animation(&"Attack3")
+	_player.apply_hero_pack(&"ronin_mh3", false)
+	_assert(has_atk3 and swapped_mh2 and _player.active_hero_pack == &"ronin_mh3", "Action Pack loads MH3 9f Attack3 and swaps cleanly with MH2")
+
+	# T40 (Extended Combos): Verify new ferocious combo routes & execute live J->J->J->J->K Moon-Rend Barrage!
+	_assert(graph.find_next_move(&"ground_x4", &"attack_light", true, Vector2i.ZERO, 1, true, false) == &"ground_x5", "Extended ComboGraph maps ground_x4 + J -> ground_x5 (Phantom Sever)")
+	_assert(graph.find_next_move(&"ground_x4", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_x4_y", "Extended ComboGraph maps ground_x4 + K -> ground_x4_y (Moon-Rend Barrage)")
+	_assert(graph.find_next_move(&"ground_heavy_y2", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_heavy_y3", "Extended ComboGraph maps K->K->K -> ground_heavy_y3 (Mountain Crusher)")
+	_assert(graph.find_next_move(&"ground_flurry_xxxy", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_flurry_y2", "Extended ComboGraph maps flurry + K -> ground_flurry_y2 (Tempest Execution)")
+	_assert(graph.find_next_move(&"air_x3", &"attack_light", false, Vector2i.ZERO, 1, true, false) == &"air_x4", "Extended ComboGraph maps air_x3 + J -> air_x4 (Sky Phantom Cross)")
+	_assert(graph.find_next_move(&"ground_iaido_hold_y", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"iaido_aftershock", "Extended ComboGraph maps Iaido + K -> iaido_aftershock")
+
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var d_ext := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(20.0, CombatArena.FLOOR_Y)
+	d_ext.global_position = Vector2(92.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	d_ext.reset_physics_interpolation()
+	var saw_barrage := false
+	for step_i in range(5):
+		_player.inject_test_input(&"attack_heavy" if step_i == 4 else &"attack_light", Vector2i(1, 0))
+		for _sub in range(11):
+			await _step_frames(1)
+			if _player.current_move != null and _player.current_move.move_id == &"ground_x4_y":
+				saw_barrage = true
+		d_ext.global_position.x = _player.global_position.x + 68.0
+	await _step_frames(18)
+	_assert(saw_barrage and CombatDirector.combo_count >= 7, "Live J->J->J->J->K executes 4-hit Moon-Rend Barrage (saw=%s, combo=%d)" % [saw_barrage, CombatDirector.combo_count])
+
+	# T41 (Custom Combo Builder): Player invents a 4-step cycle-safe custom chain (repeating ground_heavy_y twice!) & executes it live!
+	CustomComboManager.set_custom_chain(&"ground_light", [
+		{"move_id": &"ground_heavy_y", "input": &"attack_light"},
+		{"move_id": &"ground_x5", "input": &"attack_light"},
+		{"move_id": &"ground_heavy_y", "input": &"attack_light"},
+		{"move_id": &"ground_flurry_y2", "input": &"attack_heavy"},
+	], false)
+	var c_stats := CustomComboManager.compute_chain_stats(CustomComboManager.get_editable_chain(&"ground_light"), _player.moves)
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var d_cus := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(20.0, CombatArena.FLOOR_Y)
+	d_cus.global_position = Vector2(90.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	d_cus.reset_physics_interpolation()
+	var observed_custom: Array[StringName] = []
+	for step_i in range(4):
+		_player.inject_test_input(&"attack_heavy" if step_i == 3 else &"attack_light", Vector2i(1, 0))
+		for _sub in range(18):
+			await _step_frames(1)
+			if _player.current_move != null:
+				var mid := _player.current_move.move_id
+				if observed_custom.is_empty() or observed_custom[observed_custom.size() - 1] != mid:
+					observed_custom.append(mid)
+		d_cus.global_position.x = _player.global_position.x + 70.0
+	CustomComboManager.reset_for_tests()
+	_assert(
+		observed_custom == [&"ground_heavy_y", &"ground_x5", &"ground_heavy_y", &"ground_flurry_y2"]
+		and c_stats["breaks_guard"] == true,
+		"Custom Combo Builder executes 4-step custom sequence with repeated move cleanly (%s, poise=%d)" % [str(observed_custom), c_stats["poise"]]
 	)
 
 	print("=== SUMMARY: %d failures ===" % _failures.size())

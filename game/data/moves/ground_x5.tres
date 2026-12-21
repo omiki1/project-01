@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_3p4pj"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_toe70"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_q4r3e"]
+
+[sub_resource type="Resource" id="Resource_mvrgl"]
+script = ExtResource("2_toe70")
+damage = 11
+poise_damage = 5
+hitstun_frames = 20
+hitstop_frames = 3
+ground_knockback = Vector2(85, 0)
+air_knockback = Vector2(85, -210)
+pull_inward = true
+camera_shake_trauma = 0.3
+camera_punch_px = 10.0
+
+[sub_resource type="Resource" id="Resource_o7spy"]
+script = ExtResource("1_3p4pj")
+start_frame = 5
+end_frame = 7
+box_offset = Vector2(92, -56)
+box_size = Vector2(168, 84)
+effect = SubResource("Resource_mvrgl")
+
+[sub_resource type="Resource" id="Resource_wer5y"]
+script = ExtResource("2_toe70")
+damage = 17
+poise_damage = 7
+hitstun_frames = 25
+hitstop_frames = 6
+ground_knockback = Vector2(480, -165)
+air_knockback = Vector2(490, -195)
+causes_wall_bounce = true
+camera_shake_trauma = 0.56
+camera_punch_px = 18.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.06
+
+[sub_resource type="Resource" id="Resource_fwp8y"]
+script = ExtResource("1_3p4pj")
+segment_index = 1
+start_frame = 9
+end_frame = 12
+box_offset = Vector2(106, -58)
+box_size = Vector2(196, 92)
+effect = SubResource("Resource_wer5y")
+
+[resource]
+script = ExtResource("3_q4r3e")
+move_id = &"ground_x5"
+display_name = "轻五·绝影裂空斩"
+motion_style = 5
+startup_frames = 5
+active_frames = 8
+recovery_frames = 14
+cancel_window_start = 10
+cancel_window_end = 20
+dash_cancel_start = 9
+allow_whiff_chain = false
+self_impulse = Vector2(420, 0)
+hitbox_segments = Array[ExtResource("1_3p4pj")]([SubResource("Resource_o7spy"), SubResource("Resource_fwp8y")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"phantom"

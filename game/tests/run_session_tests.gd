@@ -160,5 +160,13 @@ func _run() -> void:
 	actor.global_position = Vector2(arena.current_room.exit_x + 16.0, CombatArena.FLOOR_Y)
 	await _frames(36)
 	_check(arena.session.is_fighting() and arena.chapter_room_index == 1 and menu.room_banner_title == "壹 · 临湖演武庭", "Ink-wipe transitions cleanly from R0 into R1")
+	# Custom Combo Workshop open/cycle/close & live hero pack swap check
+	_key(KEY_C)
+	_check(menu.page == Page.WORKSHOP and tree.paused, "C key opens Custom Combo Workshop and pauses combat")
+	_key(KEY_RIGHT)
+	_check(CustomComboManager.preset_id != &"default", "Workshop cycles combat preset cleanly")
+	_key(KEY_C)
+	_check(arena.session.is_fighting() and not tree.paused, "C key closes Workshop directly back into combat")
+	CustomComboManager.reset_for_tests()
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)

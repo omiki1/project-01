@@ -59,8 +59,10 @@ static func step_counter_bot(player: PlayerController, target: EnemyController, 
 		elif player.current_move == null:
 			player.inject_test_input(&"attack_light", Vector2i(dir, 0))
 		elif player.current_move.move_id == &"air_x1":
+			player.inject_test_input(&"attack_heavy", Vector2i(dir, 0))
+		elif player.current_move.move_id == &"air_whirlwind_xy":
 			player.inject_test_input(&"attack_light", Vector2i(dir, 0))
-		elif player.current_move.move_id == &"air_x2":
+		elif player.current_move.move_id in [&"air_cyclone_lift", &"air_x2"]:
 			player.inject_test_input(&"attack_heavy", Vector2i(dir, 0))
 		return
 
@@ -70,14 +72,16 @@ static func step_counter_bot(player: PlayerController, target: EnemyController, 
 		player.inject_test_input(&"attack_heavy", Vector2i(dir, -1))
 		return
 
-	# Poise broken -> launch with W+K direct aerial uppercut or punish!
-	if target.runtime.poise == 0 and adx <= 96.0:
+	# Poise broken -> chain Mountain Crusher heavy finisher or launch with W+K direct aerial uppercut!
+	if target.runtime.poise == 0 and adx <= 104.0:
 		player.set_test_axes(0.0, Vector2i(dir, -1))
 		if player.current_move == null:
 			player.inject_test_input(&"attack_heavy", Vector2i(dir, -1))
+		elif player.current_move.move_id in [&"ground_heavy_y", &"ground_heavy_y2"]:
+			player.inject_test_input(&"attack_heavy", Vector2i(dir, 0))
 		elif player.current_move.move_id == &"ground_x1":
 			player.inject_test_input(&"attack_heavy", Vector2i(dir, 0))
-		elif player.current_move.move_id == &"ground_launcher_xy":
+		elif player.current_move.move_id in [&"ground_launcher_xy", &"ground_heavy_y3"]:
 			player.inject_test_input(&"jump", Vector2i(dir, 0))
 		return
 

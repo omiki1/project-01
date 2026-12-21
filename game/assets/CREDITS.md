@@ -4,8 +4,21 @@ The two external character sprite packs use **CC0 1.0 Universal (Public Domain)*
 
 | Directory | Asset Pack | Original Author | License | Official Page | Usage in Prototype |
 |---|---|---|---|---|---|
-| `sprites/player_ninja/` | Martial Hero 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-2](https://luizmelo.itch.io/martial-hero-2) | Playable high-speed swordsman (`Idle`, `Run`, `Jump`, `Fall`, `Attack1`, `Attack2`, `TakeHit`, `Death`) |
-| `sprites/enemy_samurai/` | Martial Hero | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero](https://luizmelo.itch.io/martial-hero) | Arena test enemies (`TrainingDummy`, `StrikerGrunt`, `ArmoredGuard`, `ShadowRonin` with shader palette/aura) |
+| `sprites/player_ninja/` | Martial Hero 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-2](https://luizmelo.itch.io/martial-hero-2) | Playable high-speed swordsman (`鬼面影忍`, `Idle`, `Run`, `Jump`, `Fall`, `Attack1`, `Attack2`, `TakeHit`, `Death`) |
+| `sprites/player_ronin/` | Martial Hero 3 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-3](https://luizmelo.itch.io/martial-hero-3) | High-frame 3-attack swordsman action pack (`狂刀浪客`, `Attack1` 7f / `Attack2` 6f / `Attack3` 9f / `Idle` 10f / `Death` 11f) + `ShadowRonin` elite |
+| `sprites/enemy_samurai/` | Martial Hero | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero](https://luizmelo.itch.io/martial-hero) | Arena test enemies (`TrainingDummy`, `StrikerGrunt`, `ArmoredGuard`, `BowAshigaru`, `SkyTengu` with shader palette/aura) |
+
+## Animated Combat VFX Sprite Strips (`vfx/`)
+
+All 16 horizontal animated RGBA VFX sprite strips in `vfx/` are sourced strictly from **CC0 1.0 Universal (Public Domain)** packs:
+
+| Asset Pack | Original Author | License | Official Page | Usage in `vfx/` |
+|---|---|---|---|---|
+| Weapon Slash - Effect | knik1985 | CC0 1.0 (Public Domain) | [https://opengameart.org/content/weapon-slash-effect](https://opengameart.org/content/weapon-slash-effect) | 6-frame animated cyan, gold, crimson & shadow-violet sword arcs and piercing lances (`slash_*.png`) |
+| Hit Animation (Frame by frame) | Bonsaiheldin | CC0 1.0 (Public Domain) | [https://opengameart.org/content/hit-animation-frame-by-frame](https://opengameart.org/content/hit-animation-frame-by-frame) | 14-frame crisp shockwave + starburst hit impact (`hit_burst_ring.png`) |
+| Hit Animation 2 (Frame by frame) | System G6 | CC0 1.0 (Public Domain) | [https://opengameart.org/content/hit-animation-2-frame-by-frame](https://opengameart.org/content/hit-animation-2-frame-by-frame) | 15-frame explosive anime impact burst for heavy/poise-break/Iaido finishers (`hit_star_explode.png`) |
+| Animations - Blood, Hit and Both | AntumDeluge | CC0 1.0 (Public Domain) | [https://opengameart.org/content/animations-blood-hit-and-both-d](https://opengameart.org/content/animations-blood-hit-and-both-d) | 13-frame ink-crimson impact splatter for flurry & blood-moon execution strikes (`hit_crimson_splash.png`) |
+| Gothicvania Magic Pack 9 | Ansimuz (via tapatilorenzo) | CC0 1.0 (Public Domain) | [https://opengameart.org/content/gothicvania-magic-pack-9](https://opengameart.org/content/gothicvania-magic-pack-9) | Pixel lightning bolt (`fx_lightning_bolt.png`), oil brazier/slam fire burst (`fx_fire_burst.png`), spark ring (`fx_spark_ring.png`) |
 
 ## Combat Foley & Katana Audio (`audio/sfx/`)
 

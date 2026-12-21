@@ -3,6 +3,38 @@ extends Node2D
 
 const FLOOR_Y := 560.0
 const HAZE := preload("res://assets/arena/glow.tres")
+const VFX_DIR := "res://assets/vfx/"
+
+## 16 curated CC0 animated VFX sprite strips loaded at startup (0 scene-tree churn).
+const VFX_SHEET_DEFS: Dictionary = {
+	&"slash_cyan_arc": {"file": "slash_cyan_arc.png", "frames": 6},
+	&"slash_cyan_up": {"file": "slash_cyan_up.png", "frames": 6},
+	&"slash_cyan_pierce": {"file": "slash_cyan_pierce.png", "frames": 6},
+	&"slash_gold_arc": {"file": "slash_gold_arc.png", "frames": 6},
+	&"slash_gold_burst": {"file": "slash_gold_burst.png", "frames": 6},
+	&"slash_gold_beam": {"file": "slash_gold_beam.png", "frames": 6},
+	&"slash_crimson_arc": {"file": "slash_crimson_arc.png", "frames": 6},
+	&"slash_crimson_pierce": {"file": "slash_crimson_pierce.png", "frames": 6},
+	&"slash_phantom_arc": {"file": "slash_phantom_arc.png", "frames": 6},
+	&"slash_phantom_pierce": {"file": "slash_phantom_pierce.png", "frames": 6},
+	&"hit_burst_ring": {"file": "hit_burst_ring.png", "frames": 14},
+	&"hit_star_explode": {"file": "hit_star_explode.png", "frames": 15},
+	&"hit_crimson_splash": {"file": "hit_crimson_splash.png", "frames": 13},
+	&"fx_lightning_bolt": {"file": "fx_lightning_bolt.png", "frames": 10},
+	&"fx_fire_burst": {"file": "fx_fire_burst.png", "frames": 14},
+	&"fx_spark_ring": {"file": "fx_spark_ring.png", "frames": 7},
+}
+
+class SpriteFx:
+	extends RefCounted
+	var sheet_id: StringName
+	var pos: Vector2
+	var facing: int = 1
+	var angle: float = 0.0
+	var scale: Vector2 = Vector2.ONE
+	var age: float = 0.0
+	var duration: float = 0.22
+	var tint: Color = Color.WHITE
 
 class ActiveEffect:
 	extends RefCounted
@@ -64,6 +96,8 @@ class AdditiveCanvas:
 
 
 var _effects: Array[ActiveEffect] = []
+var _sprite_fx: Array[SpriteFx] = []
+var _vfx_sheets: Dictionary = {}
 var _sparks: Array[SparkParticle] = []
 var _debris: Array[DebrisChunk] = []
 var _delayed_cuts: Array[DelayedCut] = []
@@ -75,6 +109,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	z_index = 24
 	_rng.randomize()
+	_load_vfx_sheets()
 
 	_additive_layer = AdditiveCanvas.new()
 	_additive_layer.owner_vfx = self
@@ -102,6 +137,55 @@ func _ready() -> void:
 	CombatDirector.player_healed.connect(_on_player_healed)
 
 
+func _load_vfx_sheets() -> void:
+	_vfx_sheets.clear()
+	for sheet_id: StringName in VFX_SHEET_DEFS.keys():
+		var cfg: Dictionary = VFX_SHEET_DEFS[sheet_id]
+		var full_path := VFX_DIR + String(cfg["file"])
+		if ResourceLoader.exists(full_path):
+			var tex := ResourceLoader.load(full_path) as Texture2D
+			if tex != null:
+				_vfx_sheets[sheet_id] = {
+					"texture": tex,
+					"frames": int(cfg["frames"]),
+				}
+
+
+func get_vfx_audit() -> Dictionary:
+	var missing: Array[String] = []
+	for sheet_id: StringName in VFX_SHEET_DEFS.keys():
+		if not _vfx_sheets.has(sheet_id):
+			missing.append(String(VFX_SHEET_DEFS[sheet_id]["file"]))
+	return {
+		"expected": VFX_SHEET_DEFS.size(),
+		"loaded": _vfx_sheets.size(),
+		"missing": missing,
+	}
+
+
+func spawn_sprite_fx(
+	sheet_id: StringName,
+	world_pos: Vector2,
+	facing: int = 1,
+	scale_vec: Vector2 = Vector2.ONE,
+	angle_rad: float = 0.0,
+	dur: float = 0.22,
+	tint: Color = Color.WHITE
+) -> void:
+	if not _vfx_sheets.has(sheet_id):
+		return
+	var sfx := SpriteFx.new()
+	sfx.sheet_id = sheet_id
+	sfx.pos = world_pos
+	sfx.facing = 1 if facing >= 0 else -1
+	sfx.scale = scale_vec
+	sfx.angle = angle_rad
+	sfx.duration = maxf(0.06, dur)
+	sfx.tint = tint
+	_sprite_fx.append(sfx)
+	_redraw_both()
+
+
 func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName) -> void:
 	match kind:
 		&"iaido_beam":
@@ -110,6 +194,8 @@ func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName
 			spawn_cut_line(world_pos, 0.44 * float(facing), 210.0, Color(1.0, 0.94, 0.78), Color(1.0, 0.32, 0.16), 0.24)
 			spawn_shockwave(world_pos, 118.0, Color(1.0, 0.76, 0.28), 0.28)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 390.0, -165.0), 18, Color(1.0, 0.92, 0.56), Color(1.0, 0.42, 0.20))
+			spawn_sprite_fx(&"hit_star_explode", world_pos, facing, Vector2(1.45, 1.45), _rng.randf_range(-0.3, 0.3), 0.28, Color(1.0, 0.92, 0.64, 0.95))
+			spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -34.0), facing, Vector2(1.5, 1.45), 0.0, 0.26, Color(1.0, 0.88, 0.46, 0.90))
 			# Delayed anime Judgement-Cut secondary cross-slashing detonation
 			schedule_delayed_cut(world_pos + Vector2(float(facing) * 14.0, -10.0), -0.68 * float(facing), 240.0, Color(1.0, 0.98, 0.86), Color(1.0, 0.64, 0.18), facing, 0.065, 10)
 			schedule_delayed_cut(world_pos + Vector2(-float(facing) * 8.0, 6.0), 0.78 * float(facing), 215.0, Color(1.0, 0.96, 0.80), Color(1.0, 0.34, 0.16), facing, 0.115, 10)
@@ -118,50 +204,78 @@ func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName
 			spawn_cut_line(world_pos, -0.16 * float(facing), 310.0, Color(1.0, 1.0, 1.0), Color(0.22, 0.96, 1.0), 0.26)
 			spawn_shockwave(world_pos, 114.0, Color(0.45, 0.98, 1.0), 0.26)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 340.0, -130.0), 18, Color(0.75, 0.98, 1.0), Color(1.0, 1.0, 1.0))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.38, 1.38), 0.0, 0.26, Color(0.58, 0.98, 1.0, 0.96))
+			spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -32.0), facing, Vector2(1.45, 1.5), 0.0, 0.28, Color(0.55, 0.96, 1.0, 0.95))
 			# Delayed electric cyan cross-tears
 			schedule_delayed_cut(world_pos + Vector2(0.0, -10.0), 0.62 * float(facing), 235.0, Color(0.96, 1.0, 1.0), Color(0.20, 0.92, 1.0), facing, 0.065, 9)
 			schedule_delayed_cut(world_pos + Vector2(0.0, 8.0), -0.82 * float(facing), 205.0, Color(1.0, 1.0, 1.0), Color(0.36, 0.86, 1.0), facing, 0.115, 9)
+		&"phantom":
+			spawn_impact_star(world_pos, 78.0, Color(0.96, 0.86, 1.0), Color(0.70, 0.28, 1.0), 0.22)
+			spawn_cut_line(world_pos, -0.45 * float(facing), 255.0, Color(0.98, 0.92, 1.0), Color(0.72, 0.30, 1.0), 0.24)
+			spawn_shockwave(world_pos, 102.0, Color(0.74, 0.34, 1.0), 0.24)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 310.0, -155.0), 16, Color(0.92, 0.78, 1.0), Color(0.58, 0.22, 0.96))
+			spawn_sprite_fx(&"hit_star_explode", world_pos, facing, Vector2(1.25, 1.25), _rng.randf_range(-0.4, 0.4), 0.25, Color(0.84, 0.56, 1.0, 0.95))
+			schedule_delayed_cut(world_pos + Vector2(float(facing) * 8.0, -8.0), 0.68 * float(facing), 215.0, Color(0.98, 0.92, 1.0), Color(0.72, 0.32, 1.0), facing, 0.07, 9)
+		&"crimson_exec":
+			spawn_impact_star(world_pos, 92.0, Color(1.0, 0.92, 0.86), Color(1.0, 0.20, 0.28), 0.26)
+			spawn_cut_line(world_pos, -0.32 * float(facing), 330.0, Color(1.0, 0.96, 0.90), Color(1.0, 0.22, 0.28), 0.28)
+			spawn_shockwave(world_pos, 128.0, Color(1.0, 0.26, 0.28), 0.28)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 360.0, -190.0), 20, Color(1.0, 0.78, 0.42), Color(1.0, 0.22, 0.26))
+			spawn_sprite_fx(&"hit_crimson_splash", world_pos, facing, Vector2(1.35, 1.35), _rng.randf_range(-0.4, 0.4), 0.26, Color(1.0, 0.42, 0.38, 0.92))
+			spawn_sprite_fx(&"hit_star_explode", world_pos, facing, Vector2(1.32, 1.32), 0.15, 0.26, Color(1.0, 0.66, 0.36, 0.95))
+			spawn_sprite_fx(&"fx_fire_burst", world_pos + Vector2(0.0, -6.0), facing, Vector2(1.6, 1.6), 0.0, 0.30, Color(1.0, 0.64, 0.28, 0.86))
+			schedule_delayed_cut(world_pos + Vector2(0.0, -12.0), 0.76 * float(facing), 240.0, Color(1.0, 0.96, 0.88), Color(1.0, 0.24, 0.28), facing, 0.065, 10)
+			schedule_delayed_cut(world_pos + Vector2(0.0, 8.0), -0.68 * float(facing), 220.0, Color(1.0, 0.92, 0.76), Color(1.0, 0.56, 0.20), facing, 0.115, 10)
 		&"flurry":
 			spawn_impact_star(world_pos, 68.0, Color(1.0, 0.95, 0.80), Color(1.0, 0.36, 0.26), 0.19)
 			spawn_cut_line(world_pos, _rng.randf_range(-0.85, 0.85), 195.0, Color(1.0, 0.96, 0.84), Color(1.0, 0.38, 0.22), 0.21)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 260.0, -140.0), 12, Color(1.0, 0.86, 0.50), Color(1.0, 0.30, 0.24))
+			spawn_sprite_fx(&"hit_crimson_splash", world_pos, facing, Vector2(0.95, 0.95), _rng.randf_range(-0.5, 0.5), 0.20, Color(1.0, 0.52, 0.36, 0.85))
 			schedule_delayed_cut(world_pos, _rng.randf_range(-0.95, 0.95), 175.0, Color(1.0, 0.96, 0.84), Color(1.0, 0.42, 0.20), facing, 0.075, 8)
 		&"whirlwind":
 			spawn_impact_star(world_pos, 60.0, Color(0.94, 0.99, 1.0), Color(0.26, 0.90, 1.0), 0.18)
 			spawn_cut_line(world_pos, -0.35 * float(facing), 165.0, Color(0.96, 1.0, 1.0), Color(0.28, 0.88, 1.0), 0.19)
 			spawn_shockwave(world_pos, 78.0, Color(0.42, 0.92, 1.0), 0.20)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 240.0, -165.0), 12, Color(0.70, 0.98, 1.0), Color(1.0, 0.78, 0.34))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(0.92, 0.92), _rng.randf_range(-0.5, 0.5), 0.20, Color(0.62, 0.96, 1.0, 0.90))
 		&"slam":
 			spawn_impact_star(world_pos, 82.0, Color(1.0, 0.92, 0.62), Color(1.0, 0.32, 0.18), 0.22)
 			spawn_cut_line(world_pos, 0.95 * float(facing), 210.0, Color(1.0, 0.92, 0.65), Color(1.0, 0.30, 0.18), 0.24)
 			spawn_shockwave(world_pos, 106.0, Color(1.0, 0.65, 0.24), 0.26)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 200.0, 290.0), 16, Color(1.0, 0.78, 0.32), Color(1.0, 0.32, 0.20))
+			spawn_sprite_fx(&"hit_star_explode", world_pos, facing, Vector2(1.28, 1.28), 0.0, 0.25, Color(1.0, 0.76, 0.36, 0.94))
 		&"launcher":
 			spawn_impact_star(world_pos, 72.0, Color(1.0, 0.94, 0.68), Color(1.0, 0.45, 0.22), 0.20)
 			spawn_cut_line(world_pos, -1.14 * float(facing), 195.0, Color(1.0, 0.95, 0.70), Color(1.0, 0.42, 0.22), 0.22)
 			spawn_shockwave(world_pos, 92.0, Color(1.0, 0.76, 0.30), 0.22)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 120.0, -370.0), 14, Color(1.0, 0.84, 0.38), Color(1.0, 0.38, 0.22))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.08, 1.08), -0.35 * float(facing), 0.22, Color(1.0, 0.84, 0.46, 0.92))
 		&"heavy":
 			spawn_impact_star(world_pos, 68.0, Color(1.0, 0.90, 0.62), Color(1.0, 0.44, 0.22), 0.19)
 			spawn_cut_line(world_pos, 0.32 * float(facing), 175.0, Color(1.0, 0.92, 0.68), Color(1.0, 0.42, 0.22), 0.20)
 			spawn_shockwave(world_pos, 78.0, Color(1.0, 0.70, 0.28), 0.20)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 280.0, -145.0), 12, Color(1.0, 0.80, 0.34), Color(1.0, 0.38, 0.22))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.02, 1.02), _rng.randf_range(-0.4, 0.4), 0.21, Color(1.0, 0.80, 0.44, 0.92))
 		_:
 			spawn_impact_star(world_pos, 46.0, Color(0.95, 0.99, 1.0), Color(0.32, 0.92, 1.0), 0.14)
 			spawn_cut_line(world_pos, _rng.randf_range(-0.48, 0.48), 125.0, Color(0.96, 0.99, 1.0), Color(0.36, 0.92, 1.0), 0.16)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 220.0, -95.0), 9, Color(0.88, 0.98, 1.0), Color(0.35, 0.90, 1.0))
+			spawn_sprite_fx(&"fx_spark_ring", world_pos, facing, Vector2(2.0, 2.0), _rng.randf_range(-0.6, 0.6), 0.16, Color(0.68, 0.98, 1.0, 0.92))
 
 
 func _on_armor_clanged(_target: Node, world_pos: Vector2, _dmg: int) -> void:
 	spawn_impact_star(world_pos, 54.0, Color(1.0, 0.90, 0.52), Color(0.88, 0.62, 0.20), 0.16)
 	spawn_shockwave(world_pos, 58.0, Color(0.94, 0.74, 0.32), 0.18)
 	spawn_spark_burst(world_pos, Vector2(0.0, -150.0), 10, Color(1.0, 0.88, 0.50), Color(0.84, 0.60, 0.20))
+	spawn_sprite_fx(&"fx_spark_ring", world_pos, 1, Vector2(2.4, 2.4), 0.0, 0.18, Color(1.0, 0.86, 0.42, 0.95))
 
 
 func _on_poise_broken(_target: Node, world_pos: Vector2) -> void:
 	spawn_impact_star(world_pos, 132.0, Color(1.0, 0.96, 0.68), Color(1.0, 0.68, 0.16), 0.32)
 	spawn_shockwave(world_pos, 152.0, Color(1.0, 0.84, 0.26), 0.34)
 	spawn_spark_burst(world_pos, Vector2(0.0, -230.0), 24, Color(1.0, 0.92, 0.50), Color(1.0, 0.56, 0.16))
+	spawn_sprite_fx(&"hit_star_explode", world_pos, 1, Vector2(1.65, 1.65), 0.0, 0.32, Color(1.0, 0.88, 0.40, 0.98))
+	spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -40.0), 1, Vector2(1.5, 1.6), 0.0, 0.30, Color(1.0, 0.84, 0.36, 0.92))
 
 
 func _on_ground_bounced(_target: Node, world_pos: Vector2) -> void:
@@ -177,6 +291,7 @@ func _on_slam_impacted(_target: Node, world_pos: Vector2) -> void:
 	spawn_shockwave(world_pos + Vector2(0.0, -6.0), 178.0, Color(1.0, 0.52, 0.22), 0.34)
 	spawn_shockwave(world_pos + Vector2(0.0, -4.0), 115.0, Color(1.0, 0.90, 0.52), 0.24)
 	spawn_spark_burst(world_pos + Vector2(0.0, -10.0), Vector2(0.0, -320.0), 24, Color(1.0, 0.84, 0.38), Color(1.0, 0.34, 0.18))
+	spawn_sprite_fx(&"fx_fire_burst", world_pos + Vector2(0.0, -24.0), 1, Vector2(2.3, 2.0), 0.0, 0.34, Color(1.0, 0.76, 0.34, 0.90))
 
 
 func _on_wall_bounced(_target: Node, world_pos: Vector2, normal_x: float) -> void:
@@ -189,6 +304,8 @@ func _on_counter_break(_target: Node, world_pos: Vector2) -> void:
 	spawn_impact_star(world_pos, 122.0, Color(1.0, 0.92, 0.86), Color(1.0, 0.24, 0.22), 0.28)
 	spawn_shockwave(world_pos, 138.0, Color(1.0, 0.30, 0.26), 0.30)
 	spawn_spark_burst(world_pos, Vector2(0.0, -240.0), 20, Color(1.0, 0.42, 0.32), Color(1.0, 0.88, 0.48))
+	spawn_sprite_fx(&"hit_burst_ring", world_pos, 1, Vector2(1.45, 1.45), 0.0, 0.28, Color(1.0, 0.44, 0.34, 0.96))
+	spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -36.0), 1, Vector2(1.4, 1.5), 0.0, 0.26, Color(1.0, 0.46, 0.34, 0.94))
 
 
 func _on_back_break(_target: Node, world_pos: Vector2) -> void:
@@ -254,6 +371,7 @@ func _on_prop_shattered(prop: Node, world_pos: Vector2, hit_dir: int) -> void:
 		spawn_impact_star(world_pos, 76.0, Color(1.0, 0.94, 0.66), Color(1.0, 0.52, 0.14), 0.26)
 		spawn_shockwave(Vector2(world_pos.x, FLOOR_Y - 12.0), 132.0, Color(1.0, 0.56, 0.16), 0.30)
 		spawn_spark_burst(world_pos, Vector2(float(hit_dir) * 180.0, -280.0), 22, Color(1.0, 0.92, 0.52), Color(1.0, 0.46, 0.12))
+		spawn_sprite_fx(&"fx_fire_burst", Vector2(world_pos.x, FLOOR_Y - 34.0), hit_dir, Vector2(2.4, 2.4), 0.0, 0.42, Color(1.0, 0.86, 0.48, 0.96))
 		_spawn_custom_debris(world_pos, hit_dir, Color(0.24, 0.28, 0.30), Color(1.0, 0.66, 0.22), 10)
 		return
 	# Ground-hugging ember shockwave + rotating crimson-wood splinters & stone chunks (never clips below floor!)
@@ -357,7 +475,7 @@ func get_pending_delayed_count() -> int:
 
 
 func _process(delta: float) -> void:
-	if _effects.is_empty() and _sparks.is_empty() and _debris.is_empty() and _delayed_cuts.is_empty():
+	if _effects.is_empty() and _sprite_fx.is_empty() and _sparks.is_empty() and _debris.is_empty() and _delayed_cuts.is_empty():
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 
@@ -369,6 +487,7 @@ func _process(delta: float) -> void:
 				spawn_cut_line(dc.pos, dc.angle, dc.length, dc.core_color, dc.glow_color, 0.24)
 				spawn_impact_star(dc.pos, dc.length * 0.34, dc.core_color, dc.glow_color, 0.18)
 				spawn_spark_burst(dc.pos, Vector2(float(dc.facing) * 180.0, -120.0), dc.burst_sparks, dc.core_color, dc.glow_color)
+				spawn_sprite_fx(&"slash_crimson_pierce" if dc.glow_color.r > 0.8 else &"slash_cyan_pierce", dc.pos, dc.facing, Vector2(1.4, 0.95), dc.angle, 0.18, Color(dc.core_color.r, dc.core_color.g, dc.core_color.b, 0.88))
 			else:
 				remaining_delayed.append(dc)
 		_delayed_cuts = remaining_delayed
@@ -379,6 +498,13 @@ func _process(delta: float) -> void:
 		if fx.age < fx.duration:
 			alive_fx.append(fx)
 	_effects = alive_fx
+
+	var alive_sfx: Array[SpriteFx] = []
+	for sfx: SpriteFx in _sprite_fx:
+		sfx.age += real_delta
+		if sfx.age < sfx.duration:
+			alive_sfx.append(sfx)
+	_sprite_fx = alive_sfx
 
 	var alive_sparks: Array[SparkParticle] = []
 	for sp: SparkParticle in _sparks:
@@ -426,11 +552,13 @@ func spawn_slash(world_rect: Rect2, facing: int, tag: StringName) -> void:
 			fx.secondary_color = Color(1.0, 0.58, 0.16, 0.68)
 			fx.glow_color = Color(1.0, 0.24, 0.10, 0.30)
 			spawn_spark_burst(Vector2(fx.pos.x, minf(FLOOR_Y - 6.0, fx.pos.y + 32.0)), Vector2(float(fx.facing) * 90.0, -340.0), 10, Color(1.0, 0.88, 0.45), Color(1.0, 0.40, 0.16))
+			spawn_sprite_fx(&"slash_gold_burst", fx.pos + Vector2(0.0, -8.0), fx.facing, Vector2(1.45, 1.50), -0.45 * float(fx.facing), 0.24, Color(1.0, 0.96, 0.82, 0.95))
 		&"heavy", &"slam":
 			fx.duration = 0.27
 			fx.primary_color = Color(1.0, 0.94, 0.74, 0.95)
 			fx.secondary_color = Color(1.0, 0.46, 0.14, 0.68)
 			fx.glow_color = Color(1.0, 0.18, 0.08, 0.32)
+			spawn_sprite_fx(&"slash_gold_arc", fx.pos, fx.facing, Vector2(1.55, 1.45), 0.15 * float(fx.facing) if tag == &"slam" else -0.10 * float(fx.facing), 0.25, Color(1.0, 0.95, 0.85, 0.94))
 			if tag == &"heavy":
 				spawn_spark_burst(fx.pos, Vector2(float(fx.facing) * 260.0, -110.0), 10, Color(1.0, 0.84, 0.42), Color(1.0, 0.36, 0.14))
 		&"iaido_beam":
@@ -439,32 +567,64 @@ func spawn_slash(world_rect: Rect2, facing: int, tag: StringName) -> void:
 			fx.secondary_color = Color(1.0, 0.68, 0.16, 0.72)
 			fx.glow_color = Color(1.0, 0.32, 0.10, 0.32)
 			spawn_glint_star(Vector2(fx.rect.position.x if fx.facing > 0 else fx.rect.end.x, fx.pos.y), Color(1.0, 1.0, 0.92), Color(1.0, 0.74, 0.22), 82.0, 0.24)
+			spawn_sprite_fx(&"slash_gold_beam", fx.pos, fx.facing, Vector2(2.65, 1.35), -0.68 * float(fx.facing), 0.28, Color(1.0, 0.98, 0.88, 0.96))
+		&"phantom":
+			fx.duration = 0.26
+			fx.primary_color = Color(0.96, 0.90, 1.0, 0.96)
+			fx.secondary_color = Color(0.68, 0.28, 1.0, 0.72)
+			fx.glow_color = Color(0.45, 0.14, 0.92, 0.32)
+			spawn_sprite_fx(&"slash_phantom_arc", fx.pos, fx.facing, Vector2(1.60, 1.45), -0.18 * float(fx.facing), 0.24, Color(0.94, 0.82, 1.0, 0.95))
+			spawn_sprite_fx(&"slash_phantom_pierce", fx.pos + Vector2(float(fx.facing) * 16.0, -4.0), fx.facing, Vector2(1.55, 1.20), -0.55 * float(fx.facing), 0.22, Color(0.98, 0.90, 1.0, 0.92))
+		&"crimson_exec":
+			fx.duration = 0.28
+			fx.primary_color = Color(1.0, 0.94, 0.86, 0.98)
+			fx.secondary_color = Color(1.0, 0.24, 0.28, 0.76)
+			fx.glow_color = Color(0.92, 0.12, 0.18, 0.34)
+			spawn_sprite_fx(&"slash_crimson_arc", fx.pos, fx.facing, Vector2(1.75, 1.60), -0.12 * float(fx.facing), 0.26, Color(1.0, 0.92, 0.88, 0.96))
+			spawn_sprite_fx(&"slash_crimson_pierce", fx.pos, fx.facing, Vector2(1.85, 1.25), -0.62 * float(fx.facing), 0.24, Color(1.0, 0.96, 0.90, 0.92))
 		&"flurry":
 			fx.duration = 0.22
 			fx.primary_color = Color(1.0, 0.95, 0.82, 0.96)
 			fx.secondary_color = Color(1.0, 0.42, 0.20, 0.66)
 			fx.glow_color = Color(0.95, 0.18, 0.30, 0.28)
+			spawn_sprite_fx(&"slash_crimson_arc", fx.pos, fx.facing, Vector2(1.38, 1.28), _rng.randf_range(-0.45, 0.45), 0.20, Color(1.0, 0.90, 0.82, 0.92))
 		&"whirlwind":
 			fx.duration = 0.26
 			fx.primary_color = Color(0.94, 0.99, 1.0, 0.95)
 			fx.secondary_color = Color(0.24, 0.86, 1.0, 0.64)
 			fx.glow_color = Color(1.0, 0.62, 0.18, 0.26)
+			spawn_sprite_fx(&"slash_cyan_arc", fx.pos, fx.facing, Vector2(1.50, 1.45), 0.35 * float(fx.facing), 0.22, Color(0.84, 0.98, 1.0, 0.94))
 		&"otg_sweep":
 			fx.duration = 0.24
 			fx.primary_color = Color(1.0, 0.92, 0.72, 0.95)
 			fx.secondary_color = Color(1.0, 0.48, 0.18, 0.66)
 			fx.glow_color = Color(1.0, 0.22, 0.12, 0.28)
 			spawn_spark_burst(Vector2(fx.pos.x, FLOOR_Y - 4.0), Vector2(float(fx.facing) * 280.0, -210.0), 10, Color(1.0, 0.86, 0.44), Color(1.0, 0.38, 0.16))
+			spawn_sprite_fx(&"slash_gold_arc", Vector2(fx.pos.x, FLOOR_Y - 18.0), fx.facing, Vector2(1.45, 1.05), 0.55 * float(fx.facing), 0.22, Color(1.0, 0.94, 0.80, 0.92))
 		&"flash_counter":
 			fx.duration = 0.32
 			fx.primary_color = Color(1.0, 1.0, 1.0, 0.98)
 			fx.secondary_color = Color(0.20, 0.92, 1.0, 0.72)
 			fx.glow_color = Color(0.12, 0.68, 1.0, 0.32)
+			spawn_sprite_fx(&"slash_cyan_pierce", fx.pos, fx.facing, Vector2(2.40, 1.35), -0.68 * float(fx.facing), 0.26, Color(0.86, 1.0, 1.0, 0.98))
+		&"light_up":
+			fx.duration = 0.18
+			fx.primary_color = Color(0.94, 0.99, 1.0, 0.92)
+			fx.secondary_color = Color(0.22, 0.82, 1.0, 0.56)
+			fx.glow_color = Color(0.12, 0.58, 1.0, 0.24)
+			spawn_sprite_fx(&"slash_cyan_up", fx.pos, fx.facing, Vector2(1.22, 1.20), -0.20 * float(fx.facing), 0.18, Color(0.88, 0.98, 1.0, 0.90))
+		&"light_thrust":
+			fx.duration = 0.18
+			fx.primary_color = Color(0.94, 0.99, 1.0, 0.92)
+			fx.secondary_color = Color(0.22, 0.82, 1.0, 0.56)
+			fx.glow_color = Color(0.12, 0.58, 1.0, 0.24)
+			spawn_sprite_fx(&"slash_cyan_pierce", fx.pos, fx.facing, Vector2(1.45, 0.95), -0.72 * float(fx.facing), 0.17, Color(0.90, 0.99, 1.0, 0.90))
 		_:
 			fx.duration = 0.17
 			fx.primary_color = Color(0.94, 0.99, 1.0, 0.92)
 			fx.secondary_color = Color(0.22, 0.82, 1.0, 0.56)
 			fx.glow_color = Color(0.12, 0.58, 1.0, 0.24)
+			spawn_sprite_fx(&"slash_cyan_arc", fx.pos, fx.facing, Vector2(1.18, 1.12), _rng.randf_range(-0.22, 0.22), 0.17, Color(0.88, 0.98, 1.0, 0.88))
 	_effects.append(fx)
 	_redraw_both()
 
@@ -606,6 +766,7 @@ func spawn_telegraph_glint(world_pos: Vector2) -> void:
 
 func clear_all() -> void:
 	_effects.clear()
+	_sprite_fx.clear()
 	_sparks.clear()
 	_debris.clear()
 	_delayed_cuts.clear()
@@ -662,6 +823,25 @@ func _draw() -> void:
 
 ## Additive-blended pass (BLEND_MODE_ADD): radiant luminous blade trails, stars, beams, pillars & sparks!
 func _draw_additive(canvas: Node2D) -> void:
+	# 1. Draw real CC0 frame-by-frame animated VFX sprite strips in additive luminescence!
+	for sfx: SpriteFx in _sprite_fx:
+		var info: Dictionary = _vfx_sheets.get(sfx.sheet_id, {})
+		if info.is_empty():
+			continue
+		var tex: Texture2D = info["texture"]
+		var frames: int = int(info["frames"])
+		var t: float = clampf(sfx.age / sfx.duration, 0.0, 0.999)
+		var f_idx: int = clampi(int(floor(t * float(frames))), 0, frames - 1)
+		var cell_w := float(tex.get_width()) / float(frames)
+		var cell_h := float(tex.get_height())
+		var src := Rect2(float(f_idx) * cell_w, 0.0, cell_w, cell_h)
+		var fade := 1.0 if t < 0.72 else clampf((1.0 - t) / 0.28, 0.0, 1.0)
+		var pop := lerpf(0.88, 1.08, minf(1.0, t * 2.2))
+		var mod := Color(sfx.tint.r, sfx.tint.g, sfx.tint.b, sfx.tint.a * fade)
+		canvas.draw_set_transform(sfx.pos, sfx.angle, Vector2(float(sfx.facing) * sfx.scale.x * pop, sfx.scale.y * pop))
+		canvas.draw_texture_rect_region(tex, Rect2(-cell_w * 0.5, -cell_h * 0.5, cell_w, cell_h), src, mod)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	for fx: ActiveEffect in _effects:
 		var t: float = clampf(fx.age / fx.duration, 0.0, 1.0)
 		var alpha: float = 1.0 - t * t
