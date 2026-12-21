@@ -1,0 +1,68 @@
+# Project-01 Agent 协作与文档治理说明
+
+## 1. 项目定位与当前阶段
+
+Project-01 是一个基于 Godot 4 的 2D 横板高速动作游戏（ACT）。战斗体验以短促锐利的滞空小连段、高频攻防转换与高可读性打击反馈为核心，玩法机制参考《造梦西游》《艾希（ICEY）》与《忍者龙剑传》。
+
+当前工作区处于**方案落地与文档体系沉淀阶段**：
+
+- 优先完成文档治理体系、核心战斗系统规范、轻重连段与滞空规则、战斗测试场架构与美术分镜说明。
+- 当前阶段**不推进真实关卡设计**，也**不写入游戏业务代码与 Godot 工程脚手架**，待设计文档审阅确认后再进入实施计划与原型开发。
+
+## 2. 文档治理协议（2026-11-03-v3.6）
+
+本仓库文档体系参考 `medical_agentic_rag` 工程，遵循**文档治理协议（2026-11-03-v3.6）**建设与维护。全部工程文档统一存放在 `project-docs/` 下，机器可读全量索引位于 [`project-docs/_meta/doc-catalog.yaml`](project-docs/_meta/doc-catalog.yaml)，人类阅读入口位于 [`project-docs/README.md`](project-docs/README.md)。
+
+### 2.1 存盘决策树（新增 L1 或运维文档前必查）
+
+```text
+1 真炸过？(有现象 + 根因 + 规避 + 真实来源)      -> project-docs/fix-issue/
+2 是“为什么选 X 不选 Y”的取舍？                 -> project-docs/decisions/
+3 是“可复用技巧/模式/方法/排查思路”？            -> project-docs/learnings/
+4 是“构建/导出/环境/发版/运维”操作？             -> project-docs/deploy/
+5 是游戏业务概念或战斗规则（不依赖引擎实现）？    -> project-docs/domain/
+```
+
+### 2.2 目录层级与生命周期规则
+
+| 目录 | 层级 | 生命周期与合并规则 | 命名规范 | 索引与状态规则 |
+|---|---|---|---|---|
+| `project-docs/product/` | **L0 长生命单例** | 终态覆写，不留演进史；变更决策归 `decisions/`，过程归 `iterations/` | 无日期前缀 | 永远 `active`；全部写入 `doc-catalog.yaml` |
+| `project-docs/domain/` | **L1 持久知识** | 同主题跨时间合并，正文终态化 | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/decisions/` | **L1 持久知识** | 保留取舍背景；同主题合并，推翻仅走 G2 退役 | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/fix-issue/` | **L1 持久知识** | 严守四条件准入门槛；复发追加，推翻仅走 G2 退役 | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/learnings/` | **L1 持久知识** | 同主题跨时间合并；推翻仅走 G2 退役 | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/iterations/` | **L2 主题过程** | 按主题物理隔离冻结，禁止跨主题合并；完成不搬归档 | 主题目录免日期，内部文件必带 `YYYY-MM-DD-` | 按协议 §12.1 仅 `iteration-design` 入 catalog；实施计划（规则 A）与验收（规则 A2）跳过索引 |
+| `project-docs/deploy/` | **运维操作** | 同主题检索合并 | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/reports/` | **L3 时间序列** | Append-only，永不合并；同名碰撞追加 `-01`、`-02` | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/handoff/` | **L3 时间序列** | Append-only，永不合并；同名碰撞追加 `-01`、`-02` | `YYYY-MM-DD-中文主题.md` | 写入 `doc-catalog.yaml` |
+| `project-docs/archive/` | **归档区** | 承接 G1 彻底归档与 G2 退役归档 | 保留原名，保持源目录镜像路径 | G1 从 catalog 删除；G2 保留条目并置 `status: superseded`、`canonical: false` |
+
+### 2.3 状态枚举与准入 / 归档口径
+
+- **合法状态枚举**：`draft`、`approved`、`active`、`completed`、`superseded`。文档状态以 `project-docs/_meta/doc-catalog.yaml` 为准。
+- **`fix-issue/` 四条件准入门槛**：必须同时具备明确问题现象、明确根因分析、明确修复或规避准则、以及真实故障或失败测试来源。禁止编造假设性故障入库。
+- **G1 彻底归档**：仅限 `iterations/<主题>/` 同目录同 base 多版本过时稿。迁移至 `archive/iterations/<主题>/<文件名>` 并从 `doc-catalog.yaml` 删除条目。
+- **G2 退役归档**：适用于被后续文档正式取代或事实已下线的 `decisions/`、`fix-issue/`、`learnings/`、`iterations/<主题>/` 文档。迁移至 `archive/<源目录>/<文件名>`，保留 `doc-catalog.yaml` 条目并将 `status` 改为 `superseded`、`canonical` 改为 `false`、`path` 更新为归档路径，同时在旧新文档双向写入 `superseded_by` 与 `supersedes`。
+
+## 3. Agent 在本仓库的工作约束
+
+1. **先读单一事实源**：新增设计、评审方案或未来编写代码前，先读取 `project-docs/_meta/doc-catalog.yaml` 与对应 `project-docs/product/` L0 文档，禁止凭记忆改写已有契约。
+2. **一处事实、多处引用**：同一数值表、招式帧数据、数据结构或状态规则只在一个权威文档中定义，其他文档通过相对路径链接引用，不在多处复制粘贴导致漂移。
+3. **落盘同步索引**：新增、修订或退役任何受索引文档时，在同一批次内同步更新 `project-docs/_meta/doc-catalog.yaml`、`project-docs/README.md` 及对应子目录 `README.md`（若子目录维护索引清单）。
+4. **区分已定需求与默认提案**：凡用户明确指定的机制（如 `X -> Y` 挑空、滞空小连段、战斗测试场优先）记录为正式需求；Agent 补充的帧数、数值与技术默认项必须显式标明为“默认提案”，便于审阅调整。
+5. **写作口径**：文档使用明确数字、帧数（60Hz）、节点类名与状态名表达机制，不使用空泛修饰语。
+
+## 4. 当前核心文档导航
+
+- 文档体系总入口：[`project-docs/README.md`](project-docs/README.md)
+- 机器可读文档索引：[`project-docs/_meta/doc-catalog.yaml`](project-docs/_meta/doc-catalog.yaml)
+- 产品总体需求（L0）：[`project-docs/product/总体需求.md`](project-docs/product/总体需求.md)
+- 整体实施计划（L0）：[`project-docs/product/整体实施计划.md`](project-docs/product/整体实施计划.md)
+- 战斗核心数据结构（L0）：[`project-docs/product/数据字典/战斗核心数据结构.md`](project-docs/product/数据字典/战斗核心数据结构.md)
+- 战斗主循环与状态机（L0）：[`project-docs/product/流程图/战斗主循环与状态机.md`](project-docs/product/流程图/战斗主循环与状态机.md)
+- 战斗表现与分镜规范（L0）：[`project-docs/product/美术与分镜/战斗表现与分镜规范.md`](project-docs/product/美术与分镜/战斗表现与分镜规范.md)
+- 高速滞空连段战斗规则（L1 领域）：[`project-docs/domain/2026-12-21-高速滞空连段战斗规则.md`](project-docs/domain/2026-12-21-高速滞空连段战斗规则.md)
+- Godot 2D 战斗架构选型（L1 决策）：[`project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md`](project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md)
+- 战斗系统与测试场方案设计（L2 迭代）：[`project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md`](project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md)
+- 战斗机制与 Godot 4 生态调研（L3 报告）：[`project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md`](project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md)

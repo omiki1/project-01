@@ -1,0 +1,23 @@
+# Project-01
+
+基于 Godot 4 的 2D 横板高速动作游戏（ACT），主打轻重派生连段（`X -> Y` 挑空起手）、短促滞空小连段、高速闪避取消与极限一闪反击。
+
+当前仓库处于**文档体系与战斗方案沉淀阶段**：已落地遵循文档治理协议（`2026-11-03-v3.6`）的工程文档体系、首期战斗系统与演武测试场方案、核心动作美术分镜及 Godot 4 2D 技术生态调研；游戏工程代码与真实关卡设计将在方案确认后启动。
+
+## 文档入口
+
+- 协作与文档治理说明：[AGENT.md](AGENT.md)
+- 工程文档总览：[project-docs/README.md](project-docs/README.md)
+- 机器可读文档索引：[project-docs/_meta/doc-catalog.yaml](project-docs/_meta/doc-catalog.yaml)
+
+## 核心方案速览
+
+- **总体需求（L0）**：[project-docs/product/总体需求.md](project-docs/product/总体需求.md)
+- **整体实施计划（L0）**：[project-docs/product/整体实施计划.md](project-docs/product/整体实施计划.md)
+- **战斗核心数据结构（L0）**：[project-docs/product/数据字典/战斗核心数据结构.md](project-docs/product/数据字典/战斗核心数据结构.md)
+- **战斗主循环与状态机（L0）**：[project-docs/product/流程图/战斗主循环与状态机.md](project-docs/product/流程图/战斗主循环与状态机.md)
+- **战斗表现与分镜规范（L0）**：[project-docs/product/美术与分镜/战斗表现与分镜规范.md](project-docs/product/美术与分镜/战斗表现与分镜规范.md)
+- **高速滞空连段战斗规则（L1 领域）**：[project-docs/domain/2026-12-21-高速滞空连段战斗规则.md](project-docs/domain/2026-12-21-高速滞空连段战斗规则.md)
+- **Godot 2D 战斗架构与数据驱动选型（L1 决策）**：[project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md](project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md)
+- **战斗系统与场景架构设计（L2 活跃草案）**：[project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md](project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md)
+- **2D 高速 ACT 战斗机制与 Godot 4 技术生态调研（L3 调研）**：[project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md](project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md)

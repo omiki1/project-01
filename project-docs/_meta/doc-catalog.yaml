@@ -1,0 +1,155 @@
+protocol_version: "2026-11-03-v3.6"
+project: "Project-01"
+updated: "2026-12-21"
+status_enum:
+  - draft
+  - approved
+  - active
+  - completed
+  - superseded
+
+directories:
+  product:
+    path: project-docs/product
+    tier: L0
+    naming: exempt-no-date
+    merge: singleton-force
+    final_state: true
+  domain:
+    path: project-docs/domain
+    tier: L1
+    naming: date-prefix
+    merge: same-topic
+    final_state: true
+  decisions:
+    path: project-docs/decisions
+    tier: L1
+    naming: date-prefix
+    merge: same-topic
+    retire_mode: G2-only
+  fix-issue:
+    path: project-docs/fix-issue
+    tier: L1
+    naming: date-prefix
+    merge: same-topic
+    admission_gate: four-conditions
+    retire_mode: G2-only
+  learnings:
+    path: project-docs/learnings
+    tier: L1
+    naming: date-prefix
+    merge: same-topic
+    retire_mode: G2-only
+  iterations:
+    path: project-docs/iterations
+    tier: L2
+    naming: dir-exempt-files-dated
+    merge: intra-iteration-only
+    index_skip: [iteration-plan-rule-A, iteration-acceptance-rule-A2]
+  deploy:
+    path: project-docs/deploy
+    tier: ops
+    naming: date-prefix
+    merge: same-topic
+  reports:
+    path: project-docs/reports
+    tier: L3
+    naming: date-prefix
+    merge: never-append-only
+  handoff:
+    path: project-docs/handoff
+    tier: L3
+    naming: date-prefix
+    merge: never-append-only
+  archive:
+    path: project-docs/archive
+    tier: archive
+    naming: preserve-original
+    merge: never-append-only
+
+documents:
+  # ── L0: product/ 单一事实源 ──────────────────────────────────────────────
+  - id: product-overall-requirements
+    title: Project-01 总体需求
+    type: product
+    topic: product-requirements
+    path: project-docs/product/总体需求.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  - id: product-master-plan
+    title: Project-01 整体实施计划
+    type: product
+    topic: implementation-roadmap
+    path: project-docs/product/整体实施计划.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  - id: product-schema-combat-core
+    title: 战斗核心数据结构
+    type: product
+    topic: schema-combat-core
+    path: project-docs/product/数据字典/战斗核心数据结构.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  - id: product-flow-combat-loop
+    title: 战斗主循环与状态机
+    type: product
+    topic: flow-combat-loop
+    path: project-docs/product/流程图/战斗主循环与状态机.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  - id: product-art-combat-storyboard
+    title: 战斗表现与分镜规范
+    type: product
+    topic: art-combat-storyboard
+    path: project-docs/product/美术与分镜/战斗表现与分镜规范.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  # ── L1: domain/ 领域知识（终态化） ───────────────────────────────────────
+  - id: domain-aerial-combo-combat-rules
+    title: 高速滞空连段战斗规则
+    type: domain
+    topic: aerial-combo-combat-rules
+    path: project-docs/domain/2026-12-21-高速滞空连段战斗规则.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  # ── L1: decisions/ 架构与选型决策 ────────────────────────────────────────
+  - id: decision-godot2d-combat-architecture-20261221
+    title: Godot 2D 战斗架构与数据驱动选型
+    type: decision
+    topic: godot2d-combat-architecture
+    path: project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
+  # ── L2: iterations/ 主题设计主文档（计划/验收按 §12.1 规则 A/A2 跳过） ────
+  - id: iter-combat-system-and-arena-20261221
+    title: 战斗系统与场景架构设计
+    type: iteration-design
+    topic: combat-system-and-arena
+    path: project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md
+    status: draft
+    canonical: true
+    updated: "2026-12-21"
+
+  # ── L3: reports/ 时间序列调研与验收报告 ──────────────────────────────────
+  - id: report-act-combat-and-godot4-research-20261221
+    title: 2D 高速 ACT 战斗机制与 Godot 4 技术生态调研
+    type: report
+    topic: act-combat-and-godot4-research
+    path: project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"
