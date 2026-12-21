@@ -99,12 +99,13 @@ func _draw() -> void:
 		var tw := 0.35 + 0.65 * (0.5 + 0.5 * sin(_time * 1.8 + float(st["phase"])))
 		draw_circle(Vector2(float(st["x"]) + p0 * 0.08, float(st["y"])), float(st["size"]), Color(0.76, 0.84, 0.96, 0.36 * tw))
 
-	# Full moon with soft multi-step atmospheric glow + drifting cloud wisps
+	# Full moon with smooth 16-layer atmospheric halo (zero visible concentric banding) + drifting clouds
 	var moon_pos := Vector2(210.0 + cam_x * 0.84, 175.0)
-	for r_i in range(6, 0, -1):
-		var rad := 62.0 + float(r_i) * 22.0
-		var a := 0.045 * float(7 - r_i) / 6.0
-		draw_circle(moon_pos, rad, Color(0.38, 0.48, 0.66, a))
+	for r_i in range(16, 0, -1):
+		var frac := float(r_i) / 16.0
+		var rad := 62.0 + frac * 140.0
+		var a := 0.013 * pow(1.0 - frac * 0.88, 1.35)
+		draw_circle(moon_pos, rad, Color(0.42, 0.54, 0.72, a))
 	draw_circle(moon_pos, 60.0, Color(0.84, 0.88, 0.94, 0.34))
 	draw_circle(moon_pos + Vector2(-8.0, -6.0), 46.0, Color(0.92, 0.94, 0.98, 0.18))
 

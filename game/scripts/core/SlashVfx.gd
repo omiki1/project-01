@@ -14,7 +14,7 @@ class ActiveEffect:
 	var duration: float = 0.16
 	var primary_color: Color = Color.WHITE
 	var secondary_color: Color = Color.CYAN
-	var glow_color: Color = Color(0.2, 0.8, 1.0, 0.45)
+	var glow_color: Color = Color(0.2, 0.8, 1.0, 0.34)
 	var scale_factor: float = 1.0
 
 
@@ -29,6 +29,18 @@ class SparkParticle:
 	var gravity: float = 960.0
 
 
+class DelayedCut:
+	extends RefCounted
+	var delay: float = 0.08
+	var pos: Vector2
+	var angle: float = 0.0
+	var length: float = 220.0
+	var core_color: Color = Color.WHITE
+	var glow_color: Color = Color.CYAN
+	var facing: int = 1
+	var burst_sparks: int = 10
+
+
 class AdditiveCanvas:
 	extends Node2D
 	var owner_vfx: SlashVfx
@@ -39,6 +51,7 @@ class AdditiveCanvas:
 
 var _effects: Array[ActiveEffect] = []
 var _sparks: Array[SparkParticle] = []
+var _delayed_cuts: Array[DelayedCut] = []
 var _additive_layer: AdditiveCanvas
 var _rng := RandomNumberGenerator.new()
 
@@ -72,82 +85,99 @@ func _ready() -> void:
 func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName) -> void:
 	match kind:
 		&"iaido_beam":
-			spawn_impact_star(world_pos, 115.0, Color(1.0, 0.96, 0.72), Color(1.0, 0.62, 0.22), 0.26)
-			spawn_cut_line(world_pos, -0.08 * float(facing), 340.0, Color(1.0, 1.0, 0.90), Color(1.0, 0.72, 0.24), 0.30)
-			spawn_cut_line(world_pos, 0.42 * float(facing), 210.0, Color(1.0, 0.95, 0.80), Color(1.0, 0.32, 0.18), 0.26)
-			spawn_shockwave(world_pos, 150.0, Color(1.0, 0.82, 0.34), 0.32)
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 380.0, -160.0), 22, Color(1.0, 0.92, 0.56), Color(1.0, 0.42, 0.20))
+			spawn_impact_star(world_pos, 86.0, Color(1.0, 0.96, 0.78), Color(1.0, 0.58, 0.18), 0.24)
+			spawn_cut_line(world_pos, -0.06 * float(facing), 360.0, Color(1.0, 1.0, 0.90), Color(1.0, 0.70, 0.22), 0.28)
+			spawn_cut_line(world_pos, 0.44 * float(facing), 210.0, Color(1.0, 0.94, 0.78), Color(1.0, 0.32, 0.16), 0.24)
+			spawn_shockwave(world_pos, 118.0, Color(1.0, 0.76, 0.28), 0.28)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 390.0, -165.0), 18, Color(1.0, 0.92, 0.56), Color(1.0, 0.42, 0.20))
+			# Delayed anime Judgement-Cut secondary cross-slashing detonation
+			schedule_delayed_cut(world_pos + Vector2(float(facing) * 14.0, -10.0), -0.68 * float(facing), 240.0, Color(1.0, 0.98, 0.86), Color(1.0, 0.64, 0.18), facing, 0.065, 10)
+			schedule_delayed_cut(world_pos + Vector2(-float(facing) * 8.0, 6.0), 0.78 * float(facing), 215.0, Color(1.0, 0.96, 0.80), Color(1.0, 0.34, 0.16), facing, 0.115, 10)
 		&"flash_counter":
-			spawn_impact_star(world_pos, 110.0, Color(1.0, 1.0, 1.0), Color(0.24, 0.96, 1.0), 0.26)
-			spawn_cut_line(world_pos, -0.18 * float(facing), 300.0, Color(1.0, 1.0, 1.0), Color(0.22, 0.96, 1.0), 0.28)
-			spawn_shockwave(world_pos, 130.0, Color(0.45, 0.98, 1.0), 0.30)
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 340.0, -130.0), 20, Color(0.75, 0.98, 1.0), Color(1.0, 1.0, 1.0))
+			spawn_impact_star(world_pos, 88.0, Color(1.0, 1.0, 1.0), Color(0.24, 0.96, 1.0), 0.24)
+			spawn_cut_line(world_pos, -0.16 * float(facing), 310.0, Color(1.0, 1.0, 1.0), Color(0.22, 0.96, 1.0), 0.26)
+			spawn_shockwave(world_pos, 114.0, Color(0.45, 0.98, 1.0), 0.26)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 340.0, -130.0), 18, Color(0.75, 0.98, 1.0), Color(1.0, 1.0, 1.0))
+			# Delayed electric cyan cross-tears
+			schedule_delayed_cut(world_pos + Vector2(0.0, -10.0), 0.62 * float(facing), 235.0, Color(0.96, 1.0, 1.0), Color(0.20, 0.92, 1.0), facing, 0.065, 9)
+			schedule_delayed_cut(world_pos + Vector2(0.0, 8.0), -0.82 * float(facing), 205.0, Color(1.0, 1.0, 1.0), Color(0.36, 0.86, 1.0), facing, 0.115, 9)
+		&"flurry":
+			spawn_impact_star(world_pos, 68.0, Color(1.0, 0.95, 0.80), Color(1.0, 0.36, 0.26), 0.19)
+			spawn_cut_line(world_pos, _rng.randf_range(-0.85, 0.85), 195.0, Color(1.0, 0.96, 0.84), Color(1.0, 0.38, 0.22), 0.21)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 260.0, -140.0), 12, Color(1.0, 0.86, 0.50), Color(1.0, 0.30, 0.24))
+			schedule_delayed_cut(world_pos, _rng.randf_range(-0.95, 0.95), 175.0, Color(1.0, 0.96, 0.84), Color(1.0, 0.42, 0.20), facing, 0.075, 8)
+		&"whirlwind":
+			spawn_impact_star(world_pos, 60.0, Color(0.94, 0.99, 1.0), Color(0.26, 0.90, 1.0), 0.18)
+			spawn_cut_line(world_pos, -0.35 * float(facing), 165.0, Color(0.96, 1.0, 1.0), Color(0.28, 0.88, 1.0), 0.19)
+			spawn_shockwave(world_pos, 78.0, Color(0.42, 0.92, 1.0), 0.20)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 240.0, -165.0), 12, Color(0.70, 0.98, 1.0), Color(1.0, 0.78, 0.34))
 		&"slam":
-			spawn_impact_star(world_pos, 96.0, Color(1.0, 0.92, 0.62), Color(1.0, 0.32, 0.18), 0.24)
-			spawn_cut_line(world_pos, 0.95 * float(facing), 210.0, Color(1.0, 0.92, 0.65), Color(1.0, 0.30, 0.18), 0.25)
-			spawn_shockwave(world_pos, 118.0, Color(1.0, 0.65, 0.24), 0.28)
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 200.0, 290.0), 18, Color(1.0, 0.78, 0.32), Color(1.0, 0.32, 0.20))
+			spawn_impact_star(world_pos, 82.0, Color(1.0, 0.92, 0.62), Color(1.0, 0.32, 0.18), 0.22)
+			spawn_cut_line(world_pos, 0.95 * float(facing), 210.0, Color(1.0, 0.92, 0.65), Color(1.0, 0.30, 0.18), 0.24)
+			spawn_shockwave(world_pos, 106.0, Color(1.0, 0.65, 0.24), 0.26)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 200.0, 290.0), 16, Color(1.0, 0.78, 0.32), Color(1.0, 0.32, 0.20))
 		&"launcher":
-			spawn_impact_star(world_pos, 86.0, Color(1.0, 0.94, 0.68), Color(1.0, 0.45, 0.22), 0.22)
-			spawn_cut_line(world_pos, -1.14 * float(facing), 195.0, Color(1.0, 0.95, 0.70), Color(1.0, 0.42, 0.22), 0.24)
-			spawn_shockwave(world_pos, 102.0, Color(1.0, 0.76, 0.30), 0.24)
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 120.0, -370.0), 16, Color(1.0, 0.84, 0.38), Color(1.0, 0.38, 0.22))
+			spawn_impact_star(world_pos, 72.0, Color(1.0, 0.94, 0.68), Color(1.0, 0.45, 0.22), 0.20)
+			spawn_cut_line(world_pos, -1.14 * float(facing), 195.0, Color(1.0, 0.95, 0.70), Color(1.0, 0.42, 0.22), 0.22)
+			spawn_shockwave(world_pos, 92.0, Color(1.0, 0.76, 0.30), 0.22)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 120.0, -370.0), 14, Color(1.0, 0.84, 0.38), Color(1.0, 0.38, 0.22))
 		&"heavy":
-			spawn_impact_star(world_pos, 78.0, Color(1.0, 0.90, 0.62), Color(1.0, 0.44, 0.22), 0.20)
-			spawn_cut_line(world_pos, 0.32 * float(facing), 175.0, Color(1.0, 0.92, 0.68), Color(1.0, 0.42, 0.22), 0.21)
-			spawn_shockwave(world_pos, 84.0, Color(1.0, 0.70, 0.28), 0.22)
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 280.0, -145.0), 14, Color(1.0, 0.80, 0.34), Color(1.0, 0.38, 0.22))
+			spawn_impact_star(world_pos, 68.0, Color(1.0, 0.90, 0.62), Color(1.0, 0.44, 0.22), 0.19)
+			spawn_cut_line(world_pos, 0.32 * float(facing), 175.0, Color(1.0, 0.92, 0.68), Color(1.0, 0.42, 0.22), 0.20)
+			spawn_shockwave(world_pos, 78.0, Color(1.0, 0.70, 0.28), 0.20)
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 280.0, -145.0), 12, Color(1.0, 0.80, 0.34), Color(1.0, 0.38, 0.22))
 		_:
-			spawn_impact_star(world_pos, 48.0, Color(0.95, 0.99, 1.0), Color(0.32, 0.92, 1.0), 0.14)
+			spawn_impact_star(world_pos, 46.0, Color(0.95, 0.99, 1.0), Color(0.32, 0.92, 1.0), 0.14)
 			spawn_cut_line(world_pos, _rng.randf_range(-0.48, 0.48), 125.0, Color(0.96, 0.99, 1.0), Color(0.36, 0.92, 1.0), 0.16)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 220.0, -95.0), 9, Color(0.88, 0.98, 1.0), Color(0.35, 0.90, 1.0))
 
 
 func _on_armor_clanged(_target: Node, world_pos: Vector2, _dmg: int) -> void:
-	spawn_impact_star(world_pos, 52.0, Color(1.0, 0.90, 0.52), Color(0.88, 0.62, 0.20), 0.16)
-	spawn_shockwave(world_pos, 56.0, Color(0.94, 0.74, 0.32), 0.18)
+	spawn_impact_star(world_pos, 54.0, Color(1.0, 0.90, 0.52), Color(0.88, 0.62, 0.20), 0.16)
+	spawn_shockwave(world_pos, 58.0, Color(0.94, 0.74, 0.32), 0.18)
 	spawn_spark_burst(world_pos, Vector2(0.0, -150.0), 10, Color(1.0, 0.88, 0.50), Color(0.84, 0.60, 0.20))
 
 
 func _on_poise_broken(_target: Node, world_pos: Vector2) -> void:
-	spawn_impact_star(world_pos, 128.0, Color(1.0, 0.96, 0.68), Color(1.0, 0.68, 0.16), 0.32)
-	spawn_shockwave(world_pos, 148.0, Color(1.0, 0.84, 0.26), 0.34)
+	spawn_impact_star(world_pos, 132.0, Color(1.0, 0.96, 0.68), Color(1.0, 0.68, 0.16), 0.32)
+	spawn_shockwave(world_pos, 152.0, Color(1.0, 0.84, 0.26), 0.34)
 	spawn_spark_burst(world_pos, Vector2(0.0, -230.0), 24, Color(1.0, 0.92, 0.50), Color(1.0, 0.56, 0.16))
 
 
 func _on_ground_bounced(_target: Node, world_pos: Vector2) -> void:
 	spawn_dust_ring(world_pos, 1.5)
 	spawn_ground_crack(world_pos, 1.15)
-	spawn_shockwave(world_pos + Vector2(0.0, -8.0), 120.0, Color(1.0, 0.72, 0.30), 0.28)
+	spawn_shockwave(world_pos + Vector2(0.0, -8.0), 124.0, Color(1.0, 0.72, 0.30), 0.28)
 
 
 func _on_slam_impacted(_target: Node, world_pos: Vector2) -> void:
-	spawn_dust_ring(world_pos, 1.9)
-	spawn_ground_crack(world_pos, 1.55)
+	spawn_dust_ring(world_pos, 1.95)
+	spawn_ground_crack(world_pos, 1.60)
 	spawn_slam_pillar(world_pos)
-	spawn_shockwave(world_pos + Vector2(0.0, -6.0), 170.0, Color(1.0, 0.52, 0.22), 0.34)
-	spawn_spark_burst(world_pos + Vector2(0.0, -10.0), Vector2(0.0, -310.0), 22, Color(1.0, 0.84, 0.38), Color(1.0, 0.34, 0.18))
+	spawn_shockwave(world_pos + Vector2(0.0, -6.0), 178.0, Color(1.0, 0.52, 0.22), 0.34)
+	spawn_shockwave(world_pos + Vector2(0.0, -4.0), 115.0, Color(1.0, 0.90, 0.52), 0.24)
+	spawn_spark_burst(world_pos + Vector2(0.0, -10.0), Vector2(0.0, -320.0), 24, Color(1.0, 0.84, 0.38), Color(1.0, 0.34, 0.18))
 
 
 func _on_wall_bounced(_target: Node, world_pos: Vector2, normal_x: float) -> void:
-	spawn_impact_star(world_pos, 92.0, Color(1.0, 0.94, 0.74), Color(1.0, 0.56, 0.24), 0.24)
-	spawn_shockwave(world_pos, 108.0, Color(0.95, 0.78, 0.45), 0.26)
-	spawn_spark_burst(world_pos, Vector2(normal_x * 260.0, -160.0), 18, Color(1.0, 0.88, 0.56), Color(0.75, 0.82, 0.92))
+	spawn_impact_star(world_pos, 96.0, Color(1.0, 0.94, 0.74), Color(1.0, 0.56, 0.24), 0.24)
+	spawn_shockwave(world_pos, 112.0, Color(0.95, 0.78, 0.45), 0.26)
+	spawn_spark_burst(world_pos, Vector2(normal_x * 270.0, -165.0), 18, Color(1.0, 0.88, 0.56), Color(0.75, 0.82, 0.92))
 
 
 func _on_counter_break(_target: Node, world_pos: Vector2) -> void:
-	spawn_impact_star(world_pos, 118.0, Color(1.0, 0.92, 0.86), Color(1.0, 0.24, 0.22), 0.28)
-	spawn_shockwave(world_pos, 134.0, Color(1.0, 0.30, 0.26), 0.30)
+	spawn_impact_star(world_pos, 122.0, Color(1.0, 0.92, 0.86), Color(1.0, 0.24, 0.22), 0.28)
+	spawn_shockwave(world_pos, 138.0, Color(1.0, 0.30, 0.26), 0.30)
 	spawn_spark_burst(world_pos, Vector2(0.0, -240.0), 20, Color(1.0, 0.42, 0.32), Color(1.0, 0.88, 0.48))
 
 
 func _on_back_break(_target: Node, world_pos: Vector2) -> void:
-	spawn_impact_star(world_pos, 96.0, Color(1.0, 0.96, 0.76), Color(1.0, 0.76, 0.20), 0.24)
-	spawn_shockwave(world_pos, 98.0, Color(1.0, 0.82, 0.28), 0.24)
+	spawn_impact_star(world_pos, 98.0, Color(1.0, 0.96, 0.76), Color(1.0, 0.76, 0.20), 0.24)
+	spawn_shockwave(world_pos, 100.0, Color(1.0, 0.82, 0.28), 0.24)
 
 
 func _on_enemy_stepped(_player: Node, _target: Node, world_pos: Vector2) -> void:
-	spawn_shockwave(world_pos, 86.0, Color(0.36, 0.96, 1.0), 0.24)
+	spawn_shockwave(world_pos, 90.0, Color(0.36, 0.96, 1.0), 0.24)
 	spawn_spark_burst(world_pos, Vector2(0.0, 180.0), 14, Color(0.55, 0.98, 1.0), Color(1.0, 0.86, 0.36))
 
 
@@ -156,25 +186,64 @@ func _on_blink_chased(_player: Node, from_pos: Vector2, to_pos: Vector2) -> void
 	fx.kind = &"blink_warp"
 	fx.pos = from_pos
 	fx.rect = Rect2(to_pos, Vector2.ZERO)
-	fx.duration = 0.22
+	fx.duration = 0.24
 	fx.primary_color = Color(0.94, 0.99, 1.0, 0.95)
-	fx.secondary_color = Color(0.24, 0.92, 1.0, 0.72)
-	fx.glow_color = Color(0.14, 0.64, 1.0, 0.36)
+	fx.secondary_color = Color(0.24, 0.92, 1.0, 0.70)
+	fx.glow_color = Color(0.14, 0.64, 1.0, 0.32)
 	_effects.append(fx)
-	spawn_shockwave(to_pos + Vector2(0.0, -48.0), 64.0, Color(0.32, 0.96, 1.0), 0.20)
+	spawn_glint_star(from_pos + Vector2(0.0, -52.0), Color(0.96, 1.0, 1.0), Color(0.26, 0.92, 1.0), 56.0, 0.16)
+	spawn_shockwave(to_pos + Vector2(0.0, -48.0), 68.0, Color(0.32, 0.96, 1.0), 0.20)
 	_redraw_both()
 
 
 func _on_enemy_defeated(_enemy: Node, world_pos: Vector2) -> void:
-	spawn_impact_star(world_pos, 96.0, Color(1.0, 0.55, 0.58), Color(0.92, 0.22, 0.34), 0.32)
-	spawn_shockwave(world_pos, 110.0, Color(0.96, 0.34, 0.44), 0.36)
+	spawn_impact_star(world_pos, 98.0, Color(1.0, 0.55, 0.58), Color(0.92, 0.22, 0.34), 0.32)
+	spawn_shockwave(world_pos, 114.0, Color(0.96, 0.34, 0.44), 0.36)
 	spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 26, Color(1.0, 0.42, 0.50), Color(0.32, 0.24, 0.42))
 
 
+func schedule_delayed_cut(
+	world_pos: Vector2,
+	angle: float,
+	length: float,
+	core_col: Color,
+	glow_col: Color,
+	facing: int,
+	delay_sec: float,
+	sparks: int = 10
+) -> void:
+	var dc := DelayedCut.new()
+	dc.pos = world_pos
+	dc.angle = angle
+	dc.length = length
+	dc.core_color = core_col
+	dc.glow_color = glow_col
+	dc.facing = facing
+	dc.delay = delay_sec
+	dc.burst_sparks = sparks
+	_delayed_cuts.append(dc)
+
+
+func get_pending_delayed_count() -> int:
+	return _delayed_cuts.size()
+
+
 func _process(delta: float) -> void:
-	if _effects.is_empty() and _sparks.is_empty():
+	if _effects.is_empty() and _sparks.is_empty() and _delayed_cuts.is_empty():
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
+
+	if not _delayed_cuts.is_empty():
+		var remaining_delayed: Array[DelayedCut] = []
+		for dc: DelayedCut in _delayed_cuts:
+			dc.delay -= real_delta
+			if dc.delay <= 0.0:
+				spawn_cut_line(dc.pos, dc.angle, dc.length, dc.core_color, dc.glow_color, 0.24)
+				spawn_impact_star(dc.pos, dc.length * 0.34, dc.core_color, dc.glow_color, 0.18)
+				spawn_spark_burst(dc.pos, Vector2(float(dc.facing) * 180.0, -120.0), dc.burst_sparks, dc.core_color, dc.glow_color)
+			else:
+				remaining_delayed.append(dc)
+		_delayed_cuts = remaining_delayed
 
 	var alive_fx: Array[ActiveEffect] = []
 	for fx: ActiveEffect in _effects:
@@ -209,45 +278,62 @@ func spawn_slash(world_rect: Rect2, facing: int, tag: StringName) -> void:
 	fx.pos = world_rect.get_center()
 	match tag:
 		&"launcher":
-			fx.duration = 0.24
-			fx.primary_color = Color(1.0, 0.96, 0.78, 0.95)
+			fx.duration = 0.25
+			fx.primary_color = Color(1.0, 0.96, 0.80, 0.95)
 			fx.secondary_color = Color(1.0, 0.58, 0.16, 0.68)
 			fx.glow_color = Color(1.0, 0.24, 0.10, 0.30)
+			spawn_spark_burst(Vector2(fx.pos.x, minf(FLOOR_Y - 6.0, fx.pos.y + 32.0)), Vector2(float(fx.facing) * 90.0, -340.0), 10, Color(1.0, 0.88, 0.45), Color(1.0, 0.40, 0.16))
 		&"heavy", &"slam":
-			fx.duration = 0.26
+			fx.duration = 0.27
 			fx.primary_color = Color(1.0, 0.94, 0.74, 0.95)
 			fx.secondary_color = Color(1.0, 0.46, 0.14, 0.68)
 			fx.glow_color = Color(1.0, 0.18, 0.08, 0.32)
+			if tag == &"heavy":
+				spawn_spark_burst(fx.pos, Vector2(float(fx.facing) * 260.0, -110.0), 10, Color(1.0, 0.84, 0.42), Color(1.0, 0.36, 0.14))
 		&"iaido_beam":
-			fx.duration = 0.34
-			fx.primary_color = Color(1.0, 1.0, 0.88, 0.98)
-			fx.secondary_color = Color(1.0, 0.68, 0.16, 0.74)
-			fx.glow_color = Color(1.0, 0.34, 0.10, 0.34)
+			fx.duration = 0.36
+			fx.primary_color = Color(1.0, 1.0, 0.90, 0.98)
+			fx.secondary_color = Color(1.0, 0.68, 0.16, 0.72)
+			fx.glow_color = Color(1.0, 0.32, 0.10, 0.32)
+			spawn_glint_star(Vector2(fx.rect.position.x if fx.facing > 0 else fx.rect.end.x, fx.pos.y), Color(1.0, 1.0, 0.92), Color(1.0, 0.74, 0.22), 82.0, 0.24)
 		&"flurry":
-			fx.duration = 0.20
-			fx.primary_color = Color(1.0, 0.94, 0.80, 0.95)
-			fx.secondary_color = Color(1.0, 0.44, 0.22, 0.66)
-			fx.glow_color = Color(0.95, 0.18, 0.32, 0.28)
+			fx.duration = 0.22
+			fx.primary_color = Color(1.0, 0.95, 0.82, 0.96)
+			fx.secondary_color = Color(1.0, 0.42, 0.20, 0.66)
+			fx.glow_color = Color(0.95, 0.18, 0.30, 0.28)
 		&"whirlwind":
-			fx.duration = 0.24
+			fx.duration = 0.26
 			fx.primary_color = Color(0.94, 0.99, 1.0, 0.95)
 			fx.secondary_color = Color(0.24, 0.86, 1.0, 0.64)
 			fx.glow_color = Color(1.0, 0.62, 0.18, 0.26)
 		&"otg_sweep":
-			fx.duration = 0.22
+			fx.duration = 0.24
 			fx.primary_color = Color(1.0, 0.92, 0.72, 0.95)
 			fx.secondary_color = Color(1.0, 0.48, 0.18, 0.66)
 			fx.glow_color = Color(1.0, 0.22, 0.12, 0.28)
+			spawn_spark_burst(Vector2(fx.pos.x, FLOOR_Y - 4.0), Vector2(float(fx.facing) * 280.0, -210.0), 10, Color(1.0, 0.86, 0.44), Color(1.0, 0.38, 0.16))
 		&"flash_counter":
-			fx.duration = 0.30
+			fx.duration = 0.32
 			fx.primary_color = Color(1.0, 1.0, 1.0, 0.98)
 			fx.secondary_color = Color(0.20, 0.92, 1.0, 0.72)
 			fx.glow_color = Color(0.12, 0.68, 1.0, 0.32)
 		_:
-			fx.duration = 0.16
+			fx.duration = 0.17
 			fx.primary_color = Color(0.94, 0.99, 1.0, 0.92)
 			fx.secondary_color = Color(0.22, 0.82, 1.0, 0.56)
 			fx.glow_color = Color(0.12, 0.58, 1.0, 0.24)
+	_effects.append(fx)
+	_redraw_both()
+
+
+func spawn_glint_star(world_pos: Vector2, core_col: Color, glow_col: Color, size_px: float = 48.0, dur: float = 0.18) -> void:
+	var fx := ActiveEffect.new()
+	fx.kind = &"glint_star"
+	fx.pos = world_pos
+	fx.scale_factor = size_px
+	fx.primary_color = core_col
+	fx.secondary_color = glow_col
+	fx.duration = dur
 	_effects.append(fx)
 	_redraw_both()
 
@@ -269,9 +355,9 @@ func spawn_slam_pillar(world_pos: Vector2) -> void:
 	var fx := ActiveEffect.new()
 	fx.kind = &"slam_pillar"
 	fx.pos = Vector2(world_pos.x, FLOOR_Y)
-	fx.duration = 0.32
-	fx.primary_color = Color(1.0, 0.92, 0.66, 0.92)
-	fx.secondary_color = Color(1.0, 0.42, 0.18, 0.65)
+	fx.duration = 0.34
+	fx.primary_color = Color(1.0, 0.94, 0.70, 0.94)
+	fx.secondary_color = Color(1.0, 0.42, 0.18, 0.64)
 	_effects.append(fx)
 	_redraw_both()
 
@@ -280,12 +366,13 @@ func spawn_charge_pulse(world_pos: Vector2, fully_ready: bool) -> void:
 	var fx := ActiveEffect.new()
 	fx.kind = &"charge_ring"
 	fx.pos = world_pos
-	fx.scale_factor = 78.0 if fully_ready else 52.0
-	fx.duration = 0.22 if fully_ready else 0.14
+	fx.scale_factor = 84.0 if fully_ready else 58.0
+	fx.duration = 0.22 if fully_ready else 0.16
 	fx.primary_color = Color(1.0, 0.96, 0.74, 0.95) if fully_ready else Color(1.0, 0.72, 0.24, 0.65)
+	fx.secondary_color = Color(1.0, 0.56, 0.18, 0.58)
 	_effects.append(fx)
 	if fully_ready:
-		spawn_impact_star(world_pos, 72.0, Color(1.0, 1.0, 0.88), Color(1.0, 0.76, 0.24), 0.20)
+		spawn_glint_star(world_pos, Color(1.0, 1.0, 0.92), Color(1.0, 0.78, 0.22), 78.0, 0.24)
 	_redraw_both()
 
 
@@ -326,8 +413,14 @@ func spawn_ground_crack(world_pos: Vector2, scale_f: float) -> void:
 
 
 func spawn_spawn_smoke(world_pos: Vector2) -> void:
-	spawn_shockwave(world_pos + Vector2(0.0, -48.0), 68.0, Color(0.55, 0.72, 0.95), 0.28)
-	spawn_spark_burst(world_pos + Vector2(0.0, -42.0), Vector2(0.0, -120.0), 10, Color(0.72, 0.84, 0.98), Color(0.32, 0.45, 0.65))
+	var fx := ActiveEffect.new()
+	fx.kind = &"spawn_wisp"
+	fx.pos = Vector2(world_pos.x, FLOOR_Y)
+	fx.duration = 0.32
+	fx.primary_color = Color(0.42, 0.56, 0.78, 0.42)
+	_effects.append(fx)
+	spawn_spark_burst(world_pos + Vector2(0.0, -28.0), Vector2(0.0, -135.0), 6, Color(0.62, 0.78, 0.96), Color(0.28, 0.40, 0.62))
+	_redraw_both()
 
 
 func spawn_spark_burst(origin: Vector2, bias_vel: Vector2, count: int, col_a: Color, col_b: Color) -> void:
@@ -371,6 +464,7 @@ func spawn_telegraph_glint(world_pos: Vector2) -> void:
 func clear_all() -> void:
 	_effects.clear()
 	_sparks.clear()
+	_delayed_cuts.clear()
 	_redraw_both()
 
 
@@ -401,6 +495,11 @@ func _draw() -> void:
 			for side: int in [-1, 1]:
 				var puff_pos := fx.pos + Vector2(float(side) * rx * 0.72, -ry * 0.55)
 				draw_circle(puff_pos, lerpf(11.0, 24.0, t) * fx.scale_factor * (1.0 - t * 0.45), Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.45))
+		elif fx.kind == &"spawn_wisp":
+			var alpha := (1.0 - t) * fx.primary_color.a
+			for k in range(-1, 2):
+				var wp := fx.pos + Vector2(float(k) * 18.0 * (1.0 + t * 0.6), -lerpf(12.0, 74.0, t) - absf(float(k)) * 8.0)
+				draw_circle(wp, lerpf(18.0, 6.0, t), Color(fx.primary_color.r, fx.primary_color.g, fx.primary_color.b, alpha))
 
 
 ## Additive-blended pass (BLEND_MODE_ADD): radiant luminous blade trails, stars, beams, pillars & sparks!
@@ -418,46 +517,90 @@ func _draw_additive(canvas: Node2D) -> void:
 				if glow_a > 0.01:
 					var w := 62.0 * fx.scale_factor
 					canvas.draw_line(fx.pos + Vector2(-w, 0.0), fx.pos + Vector2(w, 0.0), Color(fx.secondary_color.r, fx.secondary_color.g, fx.secondary_color.b, glow_a), 6.0)
-			&"dust_ring":
+			&"dust_ring", &"spawn_wisp":
 				pass
+			&"glint_star":
+				var pulse := sin(t * PI)
+				var sz := fx.scale_factor * lerpf(0.25, 1.15, pulse)
+				var thick := maxf(1.2, lerpf(4.5, 1.0, t))
+				for k in range(2):
+					var a := float(k) * (PI * 0.5)
+					var d := Vector2(cos(a), sin(a)) * sz
+					var perp := Vector2(-d.y, d.x).normalized() * thick
+					canvas.draw_colored_polygon(PackedVector2Array([fx.pos + d, fx.pos + perp, fx.pos - d, fx.pos - perp]), s_col)
+					canvas.draw_colored_polygon(PackedVector2Array([fx.pos + d * 0.62, fx.pos + perp * 0.42, fx.pos - d * 0.62, fx.pos - perp * 0.42]), p_col)
+				var diag_sz := sz * 0.45
+				for k in range(2):
+					var a := PI * 0.25 + float(k) * (PI * 0.5)
+					var d := Vector2(cos(a), sin(a)) * diag_sz
+					canvas.draw_line(fx.pos - d, fx.pos + d, p_col, 1.6 * pulse + 0.5, true)
+				canvas.draw_circle(fx.pos, sz * 0.14, p_col)
 			&"impact_star":
-				var sz := fx.scale_factor * lerpf(1.25, 0.25, pow(t, 0.55))
-				var thick := lerpf(10.0, 1.5, t)
+				var sz := fx.scale_factor * lerpf(1.18, 0.25, pow(t, 0.55))
+				var thick := lerpf(7.5, 1.4, t)
+				var star_s := Color(s_col.r, s_col.g, s_col.b, s_col.a * 0.68)
+				var star_p := Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.85)
 				for k in range(2):
 					var a := fx.angle + float(k) * (PI * 0.5)
 					var d := Vector2(cos(a), sin(a)) * sz
 					var perp := Vector2(-d.y, d.x).normalized() * thick
 					var diamond := PackedVector2Array([fx.pos + d, fx.pos + perp, fx.pos - d, fx.pos - perp])
-					canvas.draw_colored_polygon(diamond, s_col)
-					var core_d := d * 0.65
-					var core_p := perp * 0.42
-					canvas.draw_colored_polygon(PackedVector2Array([fx.pos + core_d, fx.pos + core_p, fx.pos - core_d, fx.pos - core_p]), p_col)
-				canvas.draw_circle(fx.pos, sz * 0.22, Color(s_col.r, s_col.g, s_col.b, s_col.a * 0.45))
+					canvas.draw_colored_polygon(diamond, star_s)
+					var core_d := d * 0.60
+					var core_p := perp * 0.38
+					canvas.draw_colored_polygon(PackedVector2Array([fx.pos + core_d, fx.pos + core_p, fx.pos - core_d, fx.pos - core_p]), star_p)
+				canvas.draw_circle(fx.pos, sz * 0.16, Color(star_s.r, star_s.g, star_s.b, star_s.a * 0.36))
 			&"slam_pillar":
-				var h := lerpf(24.0, 260.0, pow(t, 0.4))
-				var w := lerpf(58.0, 10.0, t)
+				var h := lerpf(24.0, 275.0, pow(t, 0.38))
+				var w := lerpf(62.0, 10.0, t)
 				canvas.draw_rect(Rect2(fx.pos.x - w * 0.5, fx.pos.y - h, w, h), s_col, true)
-				canvas.draw_rect(Rect2(fx.pos.x - w * 0.22, fx.pos.y - h * 0.9, w * 0.44, h * 0.9), p_col, true)
+				canvas.draw_rect(Rect2(fx.pos.x - w * 0.22, fx.pos.y - h * 0.92, w * 0.44, h * 0.92), p_col, true)
+				# Helical ember wind wrapping the slam eruption pillar
+				for side: int in [-1, 1]:
+					var pts := PackedVector2Array()
+					for s in range(9):
+						var u := float(s) / 8.0
+						var sx := fx.pos.x + sin(u * PI * 2.2 + t * 8.0) * (w * 0.72) * float(side)
+						var sy := fx.pos.y - u * h
+						pts.append(Vector2(sx, sy))
+					canvas.draw_polyline(pts, p_col, 2.4 * alpha, true)
 			&"charge_ring":
 				var r := lerpf(fx.scale_factor, 10.0, pow(t, 0.7))
 				canvas.draw_arc(fx.pos, r, 0.0, TAU, 24, p_col, lerpf(3.5, 1.5, t), true)
+				# Inward-converging golden energy needles (charge vortex!)
+				for k in range(6):
+					var ang := (float(k) / 6.0) * TAU + t * 2.2
+					var outer := fx.pos + Vector2(cos(ang), sin(ang)) * (r + 22.0 * (1.0 - t))
+					var inner := fx.pos + Vector2(cos(ang), sin(ang)) * maxf(6.0, r - 6.0)
+					canvas.draw_line(outer, inner, s_col, 2.6 * alpha, true)
+					canvas.draw_line(outer * 0.5 + inner * 0.5, inner, p_col, 1.4 * alpha, true)
 			&"blink_warp":
 				var a := fx.pos + Vector2(0.0, -52.0)
 				var b := fx.rect.position + Vector2(0.0, -52.0)
-				canvas.draw_line(a, b, g_col, 24.0 * alpha, true)
-				canvas.draw_line(a, b, s_col, 10.0 * alpha, true)
-				canvas.draw_line(a, b, p_col, 3.5 * alpha, true)
+				canvas.draw_line(a, b, g_col, 26.0 * alpha, true)
+				canvas.draw_line(a, b, s_col, 10.5 * alpha, true)
+				canvas.draw_line(a, b, p_col, 3.6 * alpha, true)
+				# Speed tick accents perpendicular along the warp path
+				var dir := (b - a).normalized()
+				var perp := Vector2(-dir.y, dir.x)
+				for k in range(1, 4):
+					var mid := a.lerp(b, float(k) * 0.25)
+					canvas.draw_line(mid - perp * 16.0 * alpha, mid + perp * 16.0 * alpha, p_col, 1.8 * alpha, true)
 			&"shockwave":
 				var r := lerpf(14.0, fx.scale_factor, pow(t, 0.52))
-				canvas.draw_arc(fx.pos, r, 0.0, TAU, 32, p_col, lerpf(7.0, 1.0, t), true)
-				canvas.draw_arc(fx.pos, r * 0.78, 0.0, TAU, 24, Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.45), lerpf(3.5, 0.5, t), true)
+				var sw_col := Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.62)
+				canvas.draw_arc(fx.pos, r, 0.0, TAU, 32, sw_col, lerpf(5.0, 0.9, t), true)
+				canvas.draw_arc(fx.pos, r * 0.78, 0.0, TAU, 24, Color(sw_col.r, sw_col.g, sw_col.b, sw_col.a * 0.36), lerpf(2.4, 0.4, t), true)
 			&"cut_line":
-				var half_len := fx.scale_factor * 0.5 * lerpf(0.65, 1.20, pow(t, 0.35))
+				var half_len := fx.scale_factor * 0.5 * lerpf(0.65, 1.24, pow(t, 0.35))
 				var dir := Vector2(cos(fx.angle), sin(fx.angle))
+				var perp := Vector2(-dir.y, dir.x)
 				var a := fx.pos - dir * half_len
 				var b := fx.pos + dir * half_len
-				canvas.draw_line(a, b, s_col, lerpf(12.0, 1.5, t), true)
-				canvas.draw_line(a, b, p_col, lerpf(4.5, 0.6, t), true)
+				var thick := lerpf(8.5, 1.0, t)
+				# Tapered diamond blade scar (sharper than blunt line caps!)
+				canvas.draw_colored_polygon(PackedVector2Array([a, fx.pos + perp * thick, b, fx.pos - perp * thick]), s_col)
+				canvas.draw_colored_polygon(PackedVector2Array([a, fx.pos + perp * (thick * 0.36), b, fx.pos - perp * (thick * 0.36)]), p_col)
 			&"telegraph":
 				var pulse := sin(t * PI)
 				var sz := lerpf(12.0, 48.0, pulse)
@@ -466,57 +609,140 @@ func _draw_additive(canvas: Node2D) -> void:
 				canvas.draw_arc(fx.pos, sz * 0.55, 0.0, TAU, 24, p_col, 2.8, true)
 				canvas.draw_circle(fx.pos, sz * 0.24, s_col)
 			&"iaido_beam":
-				var lx := fx.rect.position.x - 45.0
-				var rx := fx.rect.end.x + 65.0
+				var lx := fx.rect.position.x - 52.0
+				var rx := fx.rect.end.x + 74.0
 				var my := fx.pos.y
-				canvas.draw_line(Vector2(lx, my), Vector2(rx, my), g_col, 48.0 * alpha)
-				canvas.draw_line(Vector2(lx, my), Vector2(rx, my), s_col, 20.0 * alpha)
-				canvas.draw_line(Vector2(lx, my), Vector2(rx, my), p_col, 7.0 * alpha)
-				# Speed shards streaking along the iaido cut
+				# Razor space-rending horizontal katana beam (kept tight so silhouettes read cleanly)
+				var mid_x := (lx + rx) * 0.5
+				var beam_h := 16.0 * alpha
+				canvas.draw_colored_polygon(PackedVector2Array([
+					Vector2(lx, my),
+					Vector2(mid_x, my - beam_h),
+					Vector2(rx, my),
+					Vector2(mid_x, my + beam_h),
+				]), g_col)
+				canvas.draw_colored_polygon(PackedVector2Array([
+					Vector2(lx + 10.0, my),
+					Vector2(mid_x, my - beam_h * 0.42),
+					Vector2(rx - 10.0, my),
+					Vector2(mid_x, my + beam_h * 0.42),
+				]), s_col)
+				canvas.draw_line(Vector2(lx, my), Vector2(rx, my), p_col, 4.6 * alpha, true)
 				for k in range(-2, 3):
 					var oy := float(k) * 14.0
-					canvas.draw_line(Vector2(lx + 30.0, my + oy), Vector2(rx - 20.0, my + oy * 0.4), Color(s_col.r, s_col.g, s_col.b, s_col.a * 0.4), 1.8)
+					var shift := float(k) * 24.0 * t * float(fx.facing)
+					canvas.draw_line(Vector2(lx + 24.0 + shift, my + oy), Vector2(rx - 18.0 + shift * 0.3, my + oy * 0.35), Color(s_col.r, s_col.g, s_col.b, s_col.a * 0.44), 1.8, true)
 			&"whirlwind":
-				var r := fx.rect.size.x * 0.48 * lerpf(0.75, 1.08, t)
-				var spin_off := t * TAU * 1.4 * float(fx.facing)
-				canvas.draw_arc(fx.pos, r, spin_off, spin_off + PI * 1.45, 22, g_col, 14.0 * alpha, true)
-				canvas.draw_arc(fx.pos, r * 0.88, spin_off + 0.4, spin_off + PI * 1.35, 22, s_col, 7.0 * alpha, true)
-				canvas.draw_arc(fx.pos, r * 0.84, spin_off + 0.6, spin_off + PI * 1.15, 20, p_col, 2.8 * alpha, true)
+				var r := fx.rect.size.x * 0.48 * lerpf(0.75, 1.12, t)
+				var spin_off := t * TAU * 1.5 * float(fx.facing)
+				# Counter-rotating dual cyan-gold cyclone rings
+				canvas.draw_arc(fx.pos, r, spin_off, spin_off + PI * 1.5, 24, g_col, 13.0 * alpha, true)
+				canvas.draw_arc(fx.pos, r * 0.88, spin_off + 0.35, spin_off + PI * 1.38, 22, s_col, 6.5 * alpha, true)
+				canvas.draw_arc(fx.pos, r * 0.64, -spin_off * 1.25, -spin_off * 1.25 + PI * 1.25, 20, Color(1.0, 0.84, 0.38, 0.56 * alpha), 4.2 * alpha, true)
+				# 3 orbiting curved crescent wind-blades
+				for b_idx in range(3):
+					var ba := spin_off + float(b_idx) * (TAU / 3.0)
+					canvas.draw_arc(fx.pos, r * 0.96, ba, ba + 0.68, 8, p_col, 3.2 * alpha, true)
 			&"flurry":
-				for k in range(3):
-					var ang := (-0.42 + float(k) * 0.42) * float(fx.facing)
-					var d := Vector2(cos(ang), sin(ang)) * (fx.rect.size.x * 0.62)
-					canvas.draw_line(fx.pos - d, fx.pos + d, g_col, 14.0 * alpha)
-					canvas.draw_line(fx.pos - d, fx.pos + d, s_col, 6.0 * alpha)
-					canvas.draw_line(fx.pos - d, fx.pos + d, p_col, 2.5 * alpha)
+				# Multi-angle suspended diamond slash scars (anime flurry Z-star!)
+				var angles: Array[float] = [-0.62, 0.08, 0.68, -0.26]
+				for k in range(angles.size()):
+					var ang := angles[k] * float(fx.facing)
+					var d := Vector2(cos(ang), sin(ang)) * (fx.rect.size.x * lerpf(0.54, 0.72, float(k % 2)))
+					var perp := Vector2(-d.y, d.x).normalized()
+					var offset := Vector2(float(k - 1.5) * 14.0 * float(fx.facing), float((k % 2) * 2 - 1) * 12.0)
+					var c_pos := fx.pos + offset
+					var thick := lerpf(9.5, 2.0, t)
+					canvas.draw_colored_polygon(PackedVector2Array([c_pos - d, c_pos + perp * thick, c_pos + d, c_pos - perp * thick]), g_col)
+					canvas.draw_colored_polygon(PackedVector2Array([c_pos - d * 0.9, c_pos + perp * (thick * 0.52), c_pos + d * 0.9, c_pos - perp * (thick * 0.52)]), s_col)
+					canvas.draw_line(c_pos - d * 0.85, c_pos + d * 0.85, p_col, 2.4 * alpha, true)
 			&"otg_sweep":
-				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, 0.08 * PI, 0.48 * PI, p_col, s_col, g_col, false, t)
+				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, 0.08 * PI, 0.50 * PI, p_col, s_col, g_col, false, t)
+				# Ground-hugging skimming molten wave line
+				var gx0 := fx.pos.x - fx.rect.size.x * 0.45 * float(fx.facing)
+				var gx1 := fx.pos.x + fx.rect.size.x * 0.68 * float(fx.facing)
+				canvas.draw_line(Vector2(gx0, FLOOR_Y - 3.0), Vector2(gx1, FLOOR_Y - 5.0), s_col, 8.0 * alpha, true)
+				canvas.draw_line(Vector2(gx0, FLOOR_Y - 3.0), Vector2(gx1, FLOOR_Y - 5.0), p_col, 3.0 * alpha, true)
 			&"launcher":
 				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, -0.58 * PI, 0.34 * PI, p_col, s_col, g_col, true, t)
+				# Lush tapered rising double-helix dragon flame + electric cyan wind ribbons spiraling skyward!
+				var base_y := minf(FLOOR_Y - 4.0, fx.pos.y + 72.0)
+				var rise_h := 255.0 * lerpf(0.75, 1.15, t)
+				for side: int in [-1, 1]:
+					var strand_col := Color(1.0, 0.56, 0.14, 0.76 * alpha) if side > 0 else Color(0.24, 0.94, 1.0, 0.74 * alpha)
+					var glow_s := Color(strand_col.r, strand_col.g, strand_col.b, strand_col.a * 0.36)
+					var prev_p := Vector2.ZERO
+					for s in range(17):
+						var u := float(s) / 16.0
+						var amp := lerpf(38.0, 12.0, u)
+						var cur_p := Vector2(fx.pos.x + sin(u * PI * 3.0 + t * 11.0) * amp * float(side), base_y - u * rise_h)
+						if s > 0:
+							var taper := lerpf(1.0, 0.18, u)
+							canvas.draw_line(prev_p, cur_p, glow_s, 17.0 * taper * alpha, true)
+							canvas.draw_line(prev_p, cur_p, strand_col, 7.6 * taper * alpha, true)
+							canvas.draw_line(prev_p, cur_p, p_col, 2.8 * taper * alpha, true)
+						prev_p = cur_p
+			&"heavy":
+				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, -0.42 * PI, 0.44 * PI, p_col, s_col, g_col, false, t)
+				# Secondary sweeping power wave + jagged energy spikes
+				var r := fx.rect.size.x * 0.72 * lerpf(0.82, 1.14, t)
+				var c := fx.pos - Vector2(fx.rect.size.x * 0.24 * float(fx.facing), 0.0)
+				for k in range(5):
+					var ang := lerpf(-0.34 * PI, 0.36 * PI, float(k) / 4.0)
+					var dir := Vector2(cos(ang) * float(fx.facing), sin(ang))
+					canvas.draw_line(c + dir * (r * 0.78), c + dir * (r * 1.16), p_col, 2.4 * alpha, true)
 			&"slam":
 				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, -0.48 * PI, 0.48 * PI, p_col, s_col, g_col, false, t)
-				for k in range(-1, 2):
-					var off := Vector2(float(k) * 20.0, -22.0)
-					canvas.draw_line(
-						fx.pos + off - Vector2(26.0 * float(fx.facing), 58.0),
-						fx.pos + off + Vector2(30.0 * float(fx.facing), 58.0),
-						s_col,
-						3.4 * alpha
-					)
+				# Helical corkscrew flame ribbons spiraling smoothly down the dive axis
+				for side: int in [-1, 1]:
+					var spiral := PackedVector2Array()
+					for s in range(25):
+						var u := float(s) / 24.0
+						var sx := fx.pos.x + sin(u * PI * 2.5 - t * 12.0) * 32.0 * float(side)
+						var sy := fx.pos.y - 76.0 + u * 150.0
+						spiral.append(Vector2(sx, sy))
+					canvas.draw_polyline(spiral, s_col, 4.0 * alpha, true)
+					canvas.draw_polyline(spiral, p_col, 1.6 * alpha, true)
 			&"flash_counter":
-				var left_x := fx.rect.position.x - 85.0
-				var right_x := fx.rect.end.x + 85.0
+				var left_x := fx.rect.position.x - 95.0
+				var right_x := fx.rect.end.x + 95.0
 				var mid_y := fx.pos.y
-				canvas.draw_line(Vector2(left_x, mid_y), Vector2(right_x, mid_y), g_col, 38.0 * alpha)
-				canvas.draw_line(Vector2(left_x, mid_y), Vector2(right_x, mid_y), s_col, 16.0 * alpha)
-				canvas.draw_line(Vector2(left_x, mid_y), Vector2(right_x, mid_y), p_col, 6.0 * alpha)
+				var mid_x := (left_x + right_x) * 0.5
+				var tear_h := 22.0 * alpha
+				canvas.draw_colored_polygon(PackedVector2Array([
+					Vector2(left_x, mid_y),
+					Vector2(mid_x, mid_y - tear_h),
+					Vector2(right_x, mid_y),
+					Vector2(mid_x, mid_y + tear_h),
+				]), g_col)
+				canvas.draw_line(Vector2(left_x, mid_y), Vector2(right_x, mid_y), s_col, 12.0 * alpha, true)
+				canvas.draw_line(Vector2(left_x, mid_y), Vector2(right_x, mid_y), p_col, 4.8 * alpha, true)
+				# Jagged electric cyan lightning arc weaving across the flash tear
+				var bolt := PackedVector2Array()
+				for s in range(9):
+					var u := float(s) / 8.0
+					var bx := lerpf(left_x + 20.0, right_x - 20.0, u)
+					var zig := (1.0 if s % 2 == 0 else -1.0) * (14.0 * sin(u * PI)) * (1.0 - t * 0.4)
+					bolt.append(Vector2(bx, mid_y + zig))
+				canvas.draw_polyline(bolt, p_col, 2.2 * alpha, true)
 			&"light_thrust":
-				var tip := fx.pos + Vector2(fx.rect.size.x * 0.62 * float(fx.facing), 0.0)
+				var tip := fx.pos + Vector2(fx.rect.size.x * 0.66 * float(fx.facing), 0.0)
 				var base := fx.pos - Vector2(fx.rect.size.x * 0.45 * float(fx.facing), 0.0)
-				var h := fx.rect.size.y * 0.36 * (1.0 - t * 0.4)
+				var h := fx.rect.size.y * 0.34 * (1.0 - t * 0.4)
 				canvas.draw_colored_polygon(PackedVector2Array([base + Vector2(0.0, -h * 1.4), tip, base + Vector2(0.0, h * 1.4)]), g_col)
 				canvas.draw_colored_polygon(PackedVector2Array([base + Vector2(0.0, -h), tip, base + Vector2(0.0, h)]), s_col)
-				canvas.draw_line(base, tip, p_col, 5.0 * alpha)
+				canvas.draw_line(base, tip, p_col, 4.8 * alpha, true)
+				# Twin sonic pressure cone rings perpendicular to thrust axis
+				for r_idx in range(2):
+					var frac := 0.32 + float(r_idx) * 0.32
+					var rc := base.lerp(tip, frac)
+					var ry := lerpf(18.0, 44.0, t) * (1.0 - float(r_idx) * 0.25)
+					var rx := ry * 0.34
+					var ring := PackedVector2Array()
+					for s in range(17):
+						var a := (float(s) / 16.0) * TAU
+						ring.append(rc + Vector2(cos(a) * rx, sin(a) * ry))
+					canvas.draw_polyline(ring, s_col if r_idx == 0 else p_col, 2.6 * alpha, true)
 			_:
 				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, -0.36 * PI, 0.36 * PI, p_col, s_col, g_col, fx.kind == &"light_up", t)
 

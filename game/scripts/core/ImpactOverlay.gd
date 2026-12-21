@@ -2,7 +2,8 @@ class_name ImpactOverlay
 extends Control
 
 ## Screen-space impact feedback layer:
-## - Brief 1-3 frame dramatic flash & radial anime speed lines on heavy/launcher/slam/flash-counter hits
+## - Smoothly fading anime cinema letterbox bars + razor diagonal screen-slash tear on signature hits
+## - Tapered screen-perimeter focus speed-lines (inner 65% of screen stays 100% clear)
 ## - Cyan edge vignette pulse on Perfect Dodge slow-mo
 
 var _flash_alpha: float = 0.0
@@ -11,6 +12,11 @@ var _speed_lines_alpha: float = 0.0
 var _speed_lines_color: Color = Color(1.0, 0.85, 0.45)
 var _vignette_alpha: float = 0.0
 var _line_seed: float = 0.0
+
+var _tear_alpha: float = 0.0
+var _tear_color: Color = Color(1.0, 0.94, 0.65)
+var _tear_angle: float = -0.14
+var _cinema_alpha: float = 0.0
 
 
 func _ready() -> void:
@@ -23,30 +29,41 @@ func _ready() -> void:
 
 
 func _on_impact_flash(intensity: float, color: Color, speed_lines: bool) -> void:
-	_flash_alpha = maxf(_flash_alpha, intensity * 0.34)
+	_flash_alpha = maxf(_flash_alpha, intensity * 0.24)
 	_flash_color = color
 	if speed_lines:
-		_speed_lines_alpha = maxf(_speed_lines_alpha, clampf(intensity * 1.45, 0.35, 0.85))
+		_speed_lines_alpha = maxf(_speed_lines_alpha, clampf(intensity * 1.25, 0.30, 0.72))
 		_speed_lines_color = color
 		_line_seed += 0.73
+	if intensity >= 0.48 and speed_lines:
+		_tear_alpha = maxf(_tear_alpha, clampf(intensity * 1.35, 0.74, 1.0))
+		_tear_color = color
+		_tear_angle = -0.12 if fmod(_line_seed, 2.0) < 1.0 else 0.16
+		_cinema_alpha = maxf(_cinema_alpha, 0.92)
 	queue_redraw()
 
 
 func _on_perfect_dodge(_p: Node, _e: Node) -> void:
 	_vignette_alpha = 0.62
-	_speed_lines_alpha = 0.75
+	_speed_lines_alpha = 0.72
 	_speed_lines_color = Color(0.28, 0.96, 1.0)
+	_tear_alpha = maxf(_tear_alpha, 0.84)
+	_tear_color = Color(0.45, 0.98, 1.0)
+	_tear_angle = -0.10
+	_cinema_alpha = maxf(_cinema_alpha, 0.82)
 	_line_seed += 1.17
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
-	if _flash_alpha <= 0.001 and _speed_lines_alpha <= 0.001 and _vignette_alpha <= 0.001:
+	if _flash_alpha <= 0.001 and _speed_lines_alpha <= 0.001 and _vignette_alpha <= 0.001 and _tear_alpha <= 0.001 and _cinema_alpha <= 0.001:
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 	_flash_alpha = maxf(0.0, _flash_alpha - real_delta * 3.8)
-	_speed_lines_alpha = maxf(0.0, _speed_lines_alpha - real_delta * 3.2)
+	_speed_lines_alpha = maxf(0.0, _speed_lines_alpha - real_delta * 3.4)
 	_vignette_alpha = maxf(0.0, _vignette_alpha - real_delta * 2.1)
+	_tear_alpha = maxf(0.0, _tear_alpha - real_delta * 3.0)
+	_cinema_alpha = maxf(0.0, _cinema_alpha - real_delta * 3.6)
 	queue_redraw()
 
 
@@ -55,23 +72,49 @@ func _draw() -> void:
 	if vp.x <= 1.0 or vp.y <= 1.0:
 		return
 
-	# Subtle screen-edge impact tint (never washes out the silhouettes)
-	if _flash_alpha > 0.005:
-		draw_rect(Rect2(Vector2.ZERO, vp), Color(_flash_color.r, _flash_color.g, _flash_color.b, _flash_alpha * 0.45), true)
+	# Crisp jet-black anime cinema letterbox bars with glowing accent hairline edge
+	if _cinema_alpha > 0.01:
+		var bar_h := vp.y * 0.072 * clampf(_cinema_alpha * 1.4, 0.0, 1.0)
+		var ink := Color(0.0, 0.0, 0.0, 0.96 * _cinema_alpha)
+		var rim := Color(_tear_color.r, _tear_color.g, _tear_color.b, 0.72 * _cinema_alpha)
+		draw_rect(Rect2(0.0, 0.0, vp.x, bar_h), ink, true)
+		draw_rect(Rect2(0.0, vp.y - bar_h, vp.x, bar_h), ink, true)
+		draw_line(Vector2(0.0, bar_h), Vector2(vp.x, bar_h), rim, 2.0)
+		draw_line(Vector2(0.0, vp.y - bar_h), Vector2(vp.x, vp.y - bar_h), rim, 2.0)
 
-	# Radial anime impact speed-lines around outer perimeter
+	# Subtle screen-edge impact tint (never washes out center silhouettes)
+	if _flash_alpha > 0.005:
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(_flash_color.r, _flash_color.g, _flash_color.b, _flash_alpha * 0.34), true)
+
+	# Tapered outer-perimeter anime focus wedges (keeps inner 65% crystal clear!)
 	if _speed_lines_alpha > 0.01:
 		var center := vp * Vector2(0.5, 0.52)
-		var outer_r := vp.length() * 0.62
-		var count := 28
+		var outer_r := vp.length() * 0.66
+		var count := 24
 		for i in range(count):
 			var ang := (float(i) / float(count)) * TAU + _line_seed
-			var inner_r := lerpf(vp.y * 0.38, vp.y * 0.54, fmod(absf(sin(ang * 7.3)), 1.0))
-			var p0 := center + Vector2(cos(ang), sin(ang)) * inner_r
-			var p1 := center + Vector2(cos(ang), sin(ang)) * outer_r
-			var w := 2.8 if i % 3 == 0 else 1.4
-			var col := Color(_speed_lines_color.r, _speed_lines_color.g, _speed_lines_color.b, _speed_lines_alpha * (0.75 if i % 2 == 0 else 0.45))
-			draw_line(p0, p1, col, w)
+			var inner_r := lerpf(vp.y * 0.56, vp.y * 0.68, fmod(absf(sin(ang * 7.3)), 1.0))
+			var dir := Vector2(cos(ang), sin(ang))
+			var perp := Vector2(-dir.y, dir.x)
+			var tip := center + dir * inner_r
+			var base := center + dir * outer_r
+			var half_w := 4.5 if i % 3 == 0 else 2.4
+			var col := Color(_speed_lines_color.r, _speed_lines_color.g, _speed_lines_color.b, _speed_lines_alpha * (0.48 if i % 2 == 0 else 0.28))
+			draw_colored_polygon(PackedVector2Array([tip, base + perp * half_w, base - perp * half_w]), col)
+
+	# Razor diagonal anime screen-slash tear with dark ink rim contrast
+	if _tear_alpha > 0.01:
+		var center := vp * Vector2(0.5, 0.54)
+		var dir := Vector2(cos(_tear_angle), sin(_tear_angle))
+		var perp := Vector2(-dir.y, dir.x)
+		var half_span := vp.length() * 0.56 * lerpf(0.76, 1.06, 1.0 - _tear_alpha)
+		var a := center - dir * half_span
+		var b := center + dir * half_span
+		var dark_w := 9.0 * _tear_alpha
+		draw_colored_polygon(PackedVector2Array([a, center + perp * dark_w, b, center - perp * dark_w]), Color(0.02, 0.02, 0.05, _tear_alpha * 0.52))
+		var mid_w := 4.2 * _tear_alpha
+		draw_colored_polygon(PackedVector2Array([a, center + perp * mid_w, b, center - perp * mid_w]), Color(_tear_color.r, _tear_color.g, _tear_color.b, _tear_alpha * 0.78))
+		draw_line(a, b, Color(1.0, 1.0, 0.96, _tear_alpha * 0.94), 1.6 * _tear_alpha, true)
 
 	# Perfect-dodge cyan edge vignette frame
 	if _vignette_alpha > 0.01:

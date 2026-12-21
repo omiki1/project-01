@@ -40,7 +40,7 @@ func _ready() -> void:
 	panel.position = Vector2(18.0, 14.0)
 	panel.custom_minimum_size = Vector2(360.0, 0.0)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.08, 0.12, 0.78)
+	style.bg_color = Color(0.05, 0.07, 0.11, 0.92)
 	style.border_color = Color(0.32, 0.44, 0.58, 0.65)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(6)
@@ -91,14 +91,16 @@ func _ready() -> void:
 
 	_build_combo_guide_panel()
 
-	# Stylized right-mid Combo Rank & Chain display (auto-hides at 0 combo)
+	# Stylized right-mid Combo Rank & Chain display (auto-hides at 0 combo; hard-pinned inside x <= 1256)
 	_combo_box = VBoxContainer.new()
 	_combo_box.anchor_left = 1.0
 	_combo_box.anchor_right = 1.0
-	_combo_box.offset_left = -280.0
+	_combo_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_combo_box.offset_left = -310.0
 	_combo_box.offset_right = -24.0
 	_combo_box.offset_top = 240.0
 	_combo_box.offset_bottom = 370.0
+	_combo_box.custom_minimum_size = Vector2(286.0, 0.0)
 	_combo_box.visible = false
 	_combo_box.add_theme_constant_override("separation", 3)
 	add_child(_combo_box)
@@ -137,6 +139,9 @@ func _ready() -> void:
 
 	_chain_label = Label.new()
 	_chain_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_chain_label.custom_minimum_size = Vector2(286.0, 0.0)
+	_chain_label.clip_text = true
+	_chain_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_chain_label.add_theme_font_size_override("font_size", 11)
 	_chain_label.add_theme_color_override("font_color", Color(0.84, 0.90, 0.98, 0.92))
 	_combo_box.add_child(_chain_label)
@@ -214,7 +219,7 @@ func _build_combo_guide_panel() -> void:
 	_guide_panel.custom_minimum_size = Vector2(360.0, 0.0)
 	_guide_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var g_style := StyleBoxFlat.new()
-	g_style.bg_color = Color(0.05, 0.07, 0.11, 0.74)
+	g_style.bg_color = Color(0.04, 0.06, 0.10, 0.92)
 	g_style.border_color = Color(0.28, 0.40, 0.54, 0.58)
 	g_style.set_border_width_all(1)
 	g_style.set_corner_radius_all(6)
@@ -340,7 +345,12 @@ func _on_combo_changed(count: int, last_move: String) -> void:
 	_rank_label.text = rank
 	_rank_label.add_theme_color_override("font_color", _rank_color(rank))
 	_combo_label.text = "%d HITS" % count
-	_chain_label.text = " -> ".join(CombatDirector.move_chain_history)
+	var recent := CombatDirector.move_chain_history.slice(maxi(0, CombatDirector.move_chain_history.size() - 3))
+	var compact_parts: Array[String] = []
+	for entry: String in recent:
+		var segs := entry.split("·")
+		compact_parts.append(segs[segs.size() - 1] if segs.size() > 1 else entry)
+	_chain_label.text = " -> ".join(compact_parts)
 	if last_move != "":
 		_move_label.text = "命中: %s" % last_move
 

@@ -36,7 +36,7 @@ const ENEMY_ANIMS: Dictionary = {
 	&"Jump": {"file": "Jump.png", "frames": 2, "fps": 10.0, "loop": false},
 	&"Fall": {"file": "Fall.png", "frames": 2, "fps": 10.0, "loop": false},
 	&"Attack1": {"file": "Attack1.png", "frames": 6, "fps": 14.0, "loop": false},
-	&"TakeHit": {"file": "TakeHit.png", "frames": 4, "fps": 14.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 4, "fps": 14.0, "loop": false, "skip_frames": [1]},
 	&"Death": {"file": "Death.png", "frames": 6, "fps": 10.0, "loop": false},
 }
 

@@ -183,15 +183,21 @@ func record_player_hit(
 	elif move_id == &"flash_counter":
 		kind = &"flash_counter"
 		impact_flash_requested.emit(0.60, Color(0.75, 0.98, 1.0), true)
+	elif move_id == &"ground_flurry_xxxy":
+		kind = &"flurry"
+		impact_flash_requested.emit(0.46 if effect.hitstop_frames >= 5 else 0.24, Color(1.0, 0.50, 0.26), effect.hitstop_frames >= 5)
+	elif move_id in [&"ground_x4", &"dash_cyclone_y", &"air_whirlwind_xy", &"air_x3"]:
+		kind = &"whirlwind"
+		impact_flash_requested.emit(0.28, Color(0.45, 0.94, 1.0), effect.hitstop_frames >= 4)
 	elif effect.is_ground_slam:
 		kind = &"slam"
-		impact_flash_requested.emit(0.45, Color(1.0, 0.65, 0.28), true)
+		impact_flash_requested.emit(0.48, Color(1.0, 0.65, 0.28), true)
 	elif launched or effect.is_launcher:
 		kind = &"launcher"
 		impact_flash_requested.emit(0.30, Color(1.0, 0.80, 0.38), true)
 	elif effect.hitstop_frames >= 5:
 		kind = &"heavy"
-		impact_flash_requested.emit(0.22, Color(1.0, 0.72, 0.35), false)
+		impact_flash_requested.emit(0.24, Color(1.0, 0.72, 0.35), false)
 
 	hit_visual_event.emit(hit_pos, actual_dmg, facing, kind)
 

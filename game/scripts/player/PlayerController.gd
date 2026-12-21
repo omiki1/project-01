@@ -52,6 +52,8 @@ var move_frame: int = 0
 var _move_hit_confirmed: bool = false
 var _move_launched_target: bool = false
 var _segment_vfx_fired: Dictionary = {}
+var _startup_glint_fired: bool = false
+var _sheath_glint_fired: bool = false
 
 var _state_frame: int = 0
 var _coyote_frames: int = 0
@@ -84,6 +86,7 @@ var _body_shape: CollisionShape2D
 var slash_vfx: SlashVfx = null
 var afterimage_pool: AfterimagePool = null
 var scarf_trail: ScarfTrail = null
+var weapon_trail: WeaponBladeTrail = null
 var enemy_container: Node = null
 
 
@@ -167,6 +170,10 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_move_hit_confirmed = false
 	_move_launched_target = false
 	_segment_vfx_fired.clear()
+	_startup_glint_fired = false
+	_sheath_glint_fired = false
+	if weapon_trail != null:
+		weapon_trail.break_chain()
 	if input_buffer != null:
 		input_buffer.clear()
 	if hitbox != null:
@@ -475,18 +482,26 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 			CombatDirector.swing_started.emit(self, current_move.vfx_arc_tag)
 			if slash_vfx != null:
 				slash_vfx.spawn_slash(hitbox.get_world_rect(), runtime.facing, current_move.vfx_arc_tag)
-			if afterimage_pool != null and current_move.category in [
-				MoveData.MoveCategory.LAUNCHER,
-				MoveData.MoveCategory.AIR_SLAM,
-				MoveData.MoveCategory.FLASH_COUNTER,
-				MoveData.MoveCategory.CHARGED_IAIDO,
-				MoveData.MoveCategory.AIR_HEAVY,
-			]:
-				var ghost_tint := Color(1.0, 0.72, 0.28, 0.72)
+			if afterimage_pool != null and (
+				current_move.category in [
+					MoveData.MoveCategory.LAUNCHER,
+					MoveData.MoveCategory.AIR_SLAM,
+					MoveData.MoveCategory.FLASH_COUNTER,
+					MoveData.MoveCategory.CHARGED_IAIDO,
+					MoveData.MoveCategory.AIR_HEAVY,
+					MoveData.MoveCategory.DASH_ATTACK,
+				]
+				or current_move.move_id in [&"ground_x4", &"ground_flurry_xxxy", &"ground_breaker_xxy"]
+			):
+				var ghost_tint := Color(1.0, 0.72, 0.28, 0.74)
 				if current_move.category == MoveData.MoveCategory.FLASH_COUNTER:
-					ghost_tint = Color(0.68, 0.98, 1.0, 0.92)
+					ghost_tint = Color(0.45, 0.96, 1.0, 0.92)
 				elif current_move.category == MoveData.MoveCategory.CHARGED_IAIDO:
-					ghost_tint = Color(1.0, 0.92, 0.45, 0.92)
+					ghost_tint = Color(1.0, 0.90, 0.36, 0.92)
+				elif current_move.move_id == &"ground_flurry_xxxy":
+					ghost_tint = Color(1.0, 0.36, 0.28, 0.80)
+				elif current_move.move_id in [&"ground_x4", &"dash_pierce_x", &"dash_cyclone_y", &"air_whirlwind_xy"]:
+					ghost_tint = Color(0.28, 0.92, 1.0, 0.76)
 				afterimage_pool.spawn_ghost(animator.sprite, ghost_tint, 0.24)
 	else:
 		hitbox.deactivate()
@@ -503,59 +518,169 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 
 
 func _apply_attack_choreography(m: MoveData, f: int) -> void:
-	var total_f := maxi(1, m.total_frames())
-	var progress := clampf(float(f) / float(total_f), 0.0, 0.99)
-	animator.set_normalized_frame(progress)
-
 	var in_startup := f < m.startup_frames
 	var in_active := f >= m.startup_frames and f < m.startup_frames + m.active_frames
 
 	if in_startup:
 		state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_STARTUP
+		# Non-linear ACT phrasing: hold coiled frame 0 tightly during startup wind-up
+		animator.set_frame_direct(0)
+		if not _startup_glint_fired and f >= 1 and slash_vfx != null and m.category in [
+			MoveData.MoveCategory.LAUNCHER,
+			MoveData.MoveCategory.GROUND_HEAVY,
+			MoveData.MoveCategory.AIR_SLAM,
+			MoveData.MoveCategory.CHARGED_IAIDO,
+			MoveData.MoveCategory.FLASH_COUNTER,
+		]:
+			_startup_glint_fired = true
+			var glint_off := Vector2(-12.0 * float(runtime.facing), -78.0 if m.category == MoveData.MoveCategory.AIR_SLAM else -56.0)
+			var g_col := Color(0.32, 0.96, 1.0) if m.category == MoveData.MoveCategory.FLASH_COUNTER else Color(1.0, 0.72, 0.22)
+			slash_vfx.spawn_glint_star(global_position + glint_off, Color(1.0, 1.0, 0.92), g_col, 48.0, 0.16)
 		match m.motion_style:
 			MoveData.MotionStyle.SLASH_UPWARD:
+				animator.set_squash_stretch(1.24, 0.74, runtime.facing)
+				animator.set_lean_angle(-0.20 * float(runtime.facing))
+			MoveData.MotionStyle.CORKSCREW_PLUNGE:
+				animator.set_squash_stretch(0.86, 1.22, runtime.facing)
+				animator.set_lean_angle(-0.36 * float(runtime.facing))
+			MoveData.MotionStyle.LOW_SLIDE:
+				animator.set_squash_stretch(1.28, 0.70, runtime.facing)
+				animator.set_lean_angle(0.26 * float(runtime.facing))
+			MoveData.MotionStyle.IAIDO_DASH:
 				animator.set_squash_stretch(1.22, 0.76, runtime.facing)
 				animator.set_lean_angle(-0.18 * float(runtime.facing))
-			MoveData.MotionStyle.CORKSCREW_PLUNGE:
-				animator.set_squash_stretch(0.88, 1.18, runtime.facing)
-				animator.set_lean_angle(-0.32 * float(runtime.facing))
-			MoveData.MotionStyle.LOW_SLIDE:
-				animator.set_squash_stretch(1.24, 0.72, runtime.facing)
-				animator.set_lean_angle(0.24 * float(runtime.facing))
 			_:
-				animator.set_squash_stretch(0.92, 1.08, runtime.facing)
-				animator.set_lean_angle(-0.14 * float(runtime.facing))
+				animator.set_squash_stretch(0.90, 1.10, runtime.facing)
+				animator.set_lean_angle(-0.16 * float(runtime.facing))
 	elif in_active:
 		state = State.FLASH_COUNTER if m.category == MoveData.MoveCategory.FLASH_COUNTER else State.ATTACK_ACTIVE
-		var active_t := clampf(float(f - m.startup_frames) / float(maxi(1, m.active_frames)), 0.0, 1.0)
+		var active_f := f - m.startup_frames
+		var active_t := clampf(float(active_f) / float(maxi(1, m.active_frames)), 0.0, 1.0)
+		# Explosive non-linear snap: frame 1 on launch edge, frame 2 at full blade extension!
+		if m.hitbox_segments.size() > 1:
+			animator.set_frame_direct(1 if (active_f % 3 == 0) else 2)
+		else:
+			animator.set_frame_direct(1 if active_t < 0.35 else 2)
+		if active_f == 0 and runtime.is_grounded and slash_vfx != null and m.move_id in [
+			&"ground_launcher_xy", &"ground_upper_up_y", &"ground_iaido_hold_y",
+			&"ground_low_sweep", &"dash_pierce_x", &"ground_flurry_xxxy",
+		]:
+			slash_vfx.spawn_dust_ring(global_position, 0.85)
 		match m.motion_style:
 			MoveData.MotionStyle.SPIN_360:
-				animator.set_squash_stretch(1.06, 0.96, runtime.facing)
+				animator.set_squash_stretch(1.08, 0.94, runtime.facing)
 				animator.set_spin_angle(active_t * TAU * float(runtime.facing))
 				if f % 2 == 0 and afterimage_pool != null:
-					afterimage_pool.spawn_ghost(animator.sprite, Color(0.45, 0.94, 1.0, 0.55), 0.16)
+					afterimage_pool.spawn_ghost(animator.sprite, Color(0.18, 0.96, 1.0, 0.88), 0.22)
 			MoveData.MotionStyle.CORKSCREW_PLUNGE:
-				animator.set_squash_stretch(0.86, 1.24, runtime.facing)
+				animator.set_squash_stretch(0.84, 1.26, runtime.facing)
 				animator.set_spin_angle(lerpf(0.35, TAU * 1.15, active_t) * float(runtime.facing))
-				if f % 2 == 0 and afterimage_pool != null:
-					afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.56, 0.20, 0.65), 0.18)
-			MoveData.MotionStyle.SLASH_UPWARD:
-				animator.set_squash_stretch(0.84, 1.24, runtime.facing)
-				animator.set_lean_angle(0.18 * float(runtime.facing))
-			MoveData.MotionStyle.IAIDO_DASH:
-				animator.set_squash_stretch(1.28, 0.82, runtime.facing)
-				animator.set_lean_angle(0.28 * float(runtime.facing))
 				if afterimage_pool != null:
-					afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.88, 0.42, 0.68), 0.22)
+					afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.44, 0.12, 0.88), 0.24)
+			MoveData.MotionStyle.SLASH_UPWARD:
+				animator.set_squash_stretch(0.82, 1.26, runtime.facing)
+				animator.set_lean_angle(0.20 * float(runtime.facing))
+			MoveData.MotionStyle.IAIDO_DASH:
+				animator.set_squash_stretch(1.30, 0.80, runtime.facing)
+				animator.set_lean_angle(0.30 * float(runtime.facing))
+				if afterimage_pool != null:
+					var g_col := Color(0.18, 0.96, 1.0, 0.90) if m.category == MoveData.MoveCategory.FLASH_COUNTER else (
+						Color(1.0, 0.20, 0.34, 0.86) if m.move_id == &"ground_flurry_xxxy" else Color(1.0, 0.84, 0.18, 0.90)
+					)
+					afterimage_pool.spawn_ghost(animator.sprite, g_col, 0.24)
 			MoveData.MotionStyle.LOW_SLIDE:
-				animator.set_squash_stretch(1.26, 0.74, runtime.facing)
-				animator.set_lean_angle(0.32 * float(runtime.facing))
+				animator.set_squash_stretch(1.28, 0.72, runtime.facing)
+				animator.set_lean_angle(0.34 * float(runtime.facing))
 			_:
-				animator.set_squash_stretch(1.16, 0.92, runtime.facing)
-				animator.set_lean_angle(0.22 * float(runtime.facing))
+				animator.set_squash_stretch(1.18, 0.90, runtime.facing)
+				animator.set_lean_angle(0.24 * float(runtime.facing))
 	else:
 		state = State.ATTACK_RECOVERY
+		var rec_f := f - (m.startup_frames + m.active_frames)
+		# Crisp follow-through hold (frame 2) -> sheathing settle (frame 3)
+		animator.set_frame_direct(2 if rec_f < 2 else 3)
 		animator.reset_transform_scale(runtime.facing)
+		if not _sheath_glint_fired and rec_f == 3 and slash_vfx != null and m.move_id in [
+			&"ground_x4", &"ground_flurry_xxxy", &"ground_iaido_hold_y", &"flash_counter", &"ground_breaker_xxy",
+		]:
+			_sheath_glint_fired = true
+			var scabbard_pos := global_position + Vector2(-10.0 * float(runtime.facing), -48.0)
+			var s_col := Color(0.36, 0.96, 1.0) if m.move_id == &"flash_counter" else Color(1.0, 0.86, 0.34)
+			slash_vfx.spawn_glint_star(scabbard_pos, Color(1.0, 1.0, 0.96), s_col, 42.0, 0.20)
+
+	_emit_blade_trail_sample(m, f)
+
+
+func _emit_blade_trail_sample(m: MoveData, f: int) -> void:
+	if weapon_trail == null:
+		return
+	var start_f := maxi(0, m.startup_frames - 2)
+	var end_f := m.startup_frames + m.active_frames + 2
+	if f < start_f or f > end_f:
+		return
+
+	var span := float(maxi(1, end_f - start_f))
+	var u := clampf(float(f - start_f) / span, 0.0, 1.0)
+	var f_sign := float(runtime.facing)
+	var origin := global_position + Vector2(0.0, -54.0)
+	var tip_local := Vector2.ZERO
+	var width := 10.5
+
+	match m.motion_style:
+		MoveData.MotionStyle.SLASH_FORWARD:
+			var ang := lerpf(-1.18, 0.92, u)
+			tip_local = Vector2(cos(ang) * 82.0 * f_sign, sin(ang) * 58.0)
+			width = 12.5 if m.category == MoveData.MoveCategory.GROUND_HEAVY else 9.5
+		MoveData.MotionStyle.SLASH_UPWARD:
+			var ang := lerpf(1.22, -1.48, u)
+			tip_local = Vector2(cos(ang) * 86.0 * f_sign, sin(ang) * 76.0 - 8.0)
+			width = 13.0 if m.category == MoveData.MoveCategory.LAUNCHER else 10.0
+		MoveData.MotionStyle.THRUST:
+			tip_local = Vector2(lerpf(18.0, 118.0, sin(u * PI * 0.85)) * f_sign, sin(u * PI * 3.0) * 6.0)
+			width = 8.5
+		MoveData.MotionStyle.SPIN_360:
+			var ang := u * TAU * 1.15 * f_sign - PI * 0.5
+			tip_local = Vector2(cos(ang) * 76.0, sin(ang) * 56.0)
+			width = 11.5
+		MoveData.MotionStyle.CORKSCREW_PLUNGE:
+			tip_local = Vector2(sin(u * TAU * 1.8) * 54.0 * f_sign, lerpf(-58.0, 32.0, u))
+			width = 13.5
+		MoveData.MotionStyle.IAIDO_DASH:
+			tip_local = Vector2(lerpf(-28.0, 138.0, pow(u, 0.65)) * f_sign, sin(u * PI) * -8.0)
+			width = 14.5
+		MoveData.MotionStyle.LOW_SLIDE:
+			tip_local = Vector2(lerpf(-12.0, 112.0, u) * f_sign, 36.0 - sin(u * PI) * 10.0)
+			width = 11.5
+
+	var core := Color(0.95, 0.99, 1.0, 0.95)
+	var mid := Color(0.24, 0.88, 1.0, 0.64)
+	var glow := Color(0.12, 0.58, 1.0, 0.28)
+	match m.vfx_arc_tag:
+		&"launcher", &"heavy", &"slam", &"otg_sweep":
+			core = Color(1.0, 0.96, 0.80, 0.96)
+			mid = Color(1.0, 0.52, 0.16, 0.66)
+			glow = Color(1.0, 0.22, 0.10, 0.30)
+		&"iaido_beam":
+			core = Color(1.0, 1.0, 0.90, 0.98)
+			mid = Color(1.0, 0.72, 0.18, 0.72)
+			glow = Color(1.0, 0.34, 0.10, 0.32)
+		&"flurry":
+			core = Color(1.0, 0.95, 0.84, 0.96)
+			mid = Color(1.0, 0.38, 0.24, 0.68)
+			glow = Color(0.96, 0.16, 0.32, 0.30)
+		&"flash_counter":
+			core = Color(1.0, 1.0, 1.0, 0.98)
+			mid = Color(0.24, 0.96, 1.0, 0.72)
+			glow = Color(0.12, 0.66, 1.0, 0.32)
+
+	var trail_life := 0.24 if m.category in [
+		MoveData.MoveCategory.LAUNCHER,
+		MoveData.MoveCategory.GROUND_HEAVY,
+		MoveData.MoveCategory.AIR_SLAM,
+		MoveData.MoveCategory.CHARGED_IAIDO,
+		MoveData.MoveCategory.FLASH_COUNTER,
+	] else 0.19
+	weapon_trail.push_tip(origin + tip_local, width, core, mid, glow, trail_life)
 
 
 func _tick_dash(delta: float) -> void:
@@ -650,6 +775,10 @@ func _start_move(move_id: StringName) -> void:
 	_move_hit_confirmed = false
 	_move_launched_target = false
 	_segment_vfx_fired.clear()
+	_startup_glint_fired = false
+	_sheath_glint_fired = false
+	if weapon_trail != null:
+		weapon_trail.break_chain()
 	var inst_id := runtime.next_attack_instance_id()
 	CombatDirector.hit_registry.prune_attacker_old_instances(get_instance_id(), inst_id)
 	hitbox.deactivate()
@@ -669,6 +798,10 @@ func _end_current_move() -> void:
 	current_move = null
 	move_frame = 0
 	_segment_vfx_fired.clear()
+	_startup_glint_fired = false
+	_sheath_glint_fired = false
+	if weapon_trail != null:
+		weapon_trail.break_chain()
 	hitbox.deactivate()
 	animator.reset_transform_scale(runtime.facing)
 
@@ -807,6 +940,8 @@ func _try_air_blink_chase() -> bool:
 
 	if afterimage_pool != null:
 		afterimage_pool.spawn_ghost(animator.sprite, Color(0.32, 0.96, 1.0, 0.90), 0.26)
+	if weapon_trail != null:
+		weapon_trail.break_chain()
 	global_position = Vector2(target_x, target_y)
 	velocity = Vector2(float(runtime.facing) * 90.0, -140.0)
 	reset_physics_interpolation()

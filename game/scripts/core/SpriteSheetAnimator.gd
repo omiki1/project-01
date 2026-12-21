@@ -68,6 +68,7 @@ func setup_sprite_set(
 			"frames": int(cfg["frames"]),
 			"fps": float(cfg.get("fps", 12.0)),
 			"loop": bool(cfg.get("loop", true)),
+			"skip_frames": cfg.get("skip_frames", []),
 		}
 
 	if sprite != null:
@@ -94,6 +95,8 @@ func play(anim_name: StringName, force_restart: bool = false) -> void:
 		sprite.hframes = int(info["frames"])
 		sprite.vframes = 1
 		sprite.frame = 0
+	if shader_mat != null:
+		shader_mat.set_shader_parameter("strip_smear", 1.0 if anim_name in [&"Attack1", &"Attack2"] else 0.0)
 
 
 func set_normalized_frame(progress: float) -> void:
@@ -101,6 +104,15 @@ func set_normalized_frame(progress: float) -> void:
 		return
 	var total: int = int(_animations[_current_anim]["frames"])
 	var idx: int = clampi(int(floor(progress * float(total))), 0, total - 1)
+	_frame_index = idx
+	sprite.frame = idx
+
+
+func set_frame_direct(frame_idx: int) -> void:
+	if not _animations.has(_current_anim) or sprite == null:
+		return
+	var total: int = int(_animations[_current_anim]["frames"])
+	var idx: int = clampi(frame_idx, 0, total - 1)
 	_frame_index = idx
 	sprite.frame = idx
 
@@ -209,6 +221,7 @@ func tick_visual(delta: float, frozen: bool, shake_offset: Vector2 = Vector2.ZER
 
 	var info: Dictionary = _animations[_current_anim]
 	var total: int = int(info["frames"])
+	var skips: Array = info.get("skip_frames", [])
 	if total <= 1:
 		return
 	_frame_timer += delta * _fps
@@ -218,4 +231,6 @@ func tick_visual(delta: float, frozen: bool, shake_offset: Vector2 = Vector2.ZER
 			_frame_index += 1
 		elif _loop:
 			_frame_index = 0
+		if skips.has(_frame_index) and _frame_index + 1 < total:
+			_frame_index += 1
 		sprite.frame = _frame_index

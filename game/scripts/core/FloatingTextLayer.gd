@@ -1,6 +1,9 @@
 class_name FloatingTextLayer
 extends Node2D
 
+## World-space floating damage numbers and technique callout banners.
+## Automatic spatial de-confliction prevents multi-hit damage numbers or callouts from piling onto each other.
+
 class PopText:
 	extends RefCounted
 	var text: String
@@ -11,12 +14,14 @@ class PopText:
 	var font_size: int
 	var age: float = 0.0
 	var duration: float = 0.62
+	var is_banner: bool = false
 
 
 var _items: Array[PopText] = []
 var _font: Font
 var _rng := RandomNumberGenerator.new()
 var _callout_cooldowns: Dictionary = {}
+var _stagger_sign: float = 1.0
 
 
 func _ready() -> void:
@@ -41,87 +46,112 @@ func _ready() -> void:
 
 
 func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringName) -> void:
-	var jitter := Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-16.0, -4.0))
-	var base_vel := Vector2(float(facing) * _rng.randf_range(28.0, 68.0), -115.0)
+	var jitter := Vector2(_rng.randf_range(-12.0, 12.0), _rng.randf_range(-18.0, -6.0))
+	var base_vel := Vector2(float(facing) * _rng.randf_range(34.0, 74.0), -110.0)
 	match kind:
 		&"iaido_beam":
-			spawn_text("%d!!" % damage, world_pos + jitter, base_vel * 1.25, Color(1.0, 0.92, 0.42), 30, 0.84)
-			_spawn_unique_callout("居合拔刀 IAIDO!", world_pos + Vector2(0.0, -40.0), Vector2(0.0, -78.0), Color(1.0, 0.98, 0.78), 19, 0.82)
+			spawn_text("%d!!" % damage, world_pos + jitter, base_vel * 1.2, Color(1.0, 0.92, 0.42), 28, 0.80)
+			_spawn_unique_callout("居合拔刀 IAIDO!", world_pos + Vector2(0.0, -118.0), Vector2(0.0, -56.0), Color(1.0, 0.98, 0.78), 19, 0.82)
 		&"flash_counter":
-			spawn_text("%d!" % damage, world_pos + jitter, base_vel * 1.2, Color(0.55, 0.98, 1.0), 28, 0.78)
-			_spawn_unique_callout("一闪 FLASH!", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -75.0), Color(1.0, 1.0, 1.0), 18, 0.75)
+			spawn_text("%d!" % damage, world_pos + jitter, base_vel * 1.15, Color(0.55, 0.98, 1.0), 26, 0.76)
+			_spawn_unique_callout("一闪 FLASH!", world_pos + Vector2(0.0, -114.0), Vector2(0.0, -56.0), Color(1.0, 1.0, 1.0), 18, 0.76)
+		&"flurry":
+			spawn_text("%d" % damage, world_pos + jitter, base_vel * 1.1, Color(1.0, 0.76, 0.46), 22, 0.64)
+		&"whirlwind":
+			spawn_text("%d" % damage, world_pos + jitter, base_vel * 1.08, Color(0.58, 0.96, 1.0), 21, 0.64)
 		&"slam":
-			spawn_text("%d!" % damage, world_pos + jitter, base_vel * 1.15, Color(1.0, 0.45, 0.24), 28, 0.78)
-			_spawn_unique_callout("坠地斩 SLAM!", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -68.0), Color(1.0, 0.82, 0.34), 17, 0.74)
+			spawn_text("%d!" % damage, world_pos + jitter, base_vel * 1.15, Color(1.0, 0.48, 0.26), 26, 0.76)
+			_spawn_unique_callout("坠地斩 SLAM!", world_pos + Vector2(0.0, -114.0), Vector2(0.0, -54.0), Color(1.0, 0.84, 0.36), 17, 0.74)
 		&"launcher":
-			spawn_text("%d" % damage, world_pos + jitter, Vector2(float(facing) * 35.0, -155.0), Color(1.0, 0.78, 0.30), 24, 0.72)
-			_spawn_unique_callout("挑空 LAUNCH!", world_pos + Vector2(0.0, -30.0), Vector2(0.0, -105.0), Color(1.0, 0.88, 0.46), 16, 0.72)
+			spawn_text("%d" % damage, world_pos + jitter, Vector2(float(facing) * 42.0, -135.0), Color(1.0, 0.80, 0.34), 23, 0.70)
+			_spawn_unique_callout("挑空 LAUNCH!", world_pos + Vector2(0.0, -110.0), Vector2(0.0, -78.0), Color(1.0, 0.90, 0.48), 17, 0.72)
 		&"heavy":
-			spawn_text("%d" % damage, world_pos + jitter, base_vel * 1.05, Color(1.0, 0.72, 0.32), 23, 0.68)
+			spawn_text("%d" % damage, world_pos + jitter, base_vel * 1.05, Color(1.0, 0.74, 0.34), 23, 0.66)
 		_:
 			spawn_text("%d" % damage, world_pos + jitter, base_vel, Color(0.94, 0.97, 1.0), 18, 0.56)
 
 
 func _on_armor_clanged(_target: Node, world_pos: Vector2, damage: int) -> void:
-	spawn_text("%d 霸体" % damage, world_pos + Vector2(0.0, -24.0), Vector2(_rng.randf_range(-30.0, 30.0), -85.0), Color(0.88, 0.74, 0.44), 16, 0.58)
+	spawn_text("%d 霸体" % damage, world_pos + Vector2(0.0, -28.0), Vector2(_rng.randf_range(-34.0, 34.0), -82.0), Color(0.92, 0.78, 0.48), 16, 0.58)
 
 
 func _on_poise_broken(_target: Node, world_pos: Vector2) -> void:
-	spawn_text("破韧 BREAK!", world_pos + Vector2(0.0, -48.0), Vector2(0.0, -90.0), Color(1.0, 0.86, 0.28), 22, 0.90)
+	_spawn_unique_callout("破韧 BREAK!", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -76.0), Color(1.0, 0.88, 0.30), 21, 0.88)
 
 
 func _on_wall_bounced(_target: Node, world_pos: Vector2, normal_x: float) -> void:
-	spawn_text("弹墙 WALL!", world_pos + Vector2(normal_x * 24.0, -24.0), Vector2(normal_x * 55.0, -95.0), Color(1.0, 0.78, 0.36), 19, 0.78)
+	_spawn_unique_callout("弹墙 WALL!", world_pos + Vector2(normal_x * 28.0, -72.0), Vector2(normal_x * 48.0, -72.0), Color(1.0, 0.80, 0.38), 18, 0.78)
 
 
 func _on_charge_ready(_actor: Node, world_pos: Vector2) -> void:
-	spawn_text("居合就绪! 松开 K/Y", world_pos + Vector2(0.0, -42.0), Vector2(0.0, -64.0), Color(1.0, 0.94, 0.48), 16, 0.72)
+	_spawn_unique_callout("居合就绪! 松开 K/Y", world_pos + Vector2(0.0, -76.0), Vector2(0.0, -54.0), Color(1.0, 0.94, 0.48), 16, 0.72)
 
 
 func _on_counter_break(_target: Node, world_pos: Vector2) -> void:
-	_spawn_unique_callout("破招 COUNTER! ×2.2破韧", world_pos + Vector2(0.0, -62.0), Vector2(0.0, -96.0), Color(1.0, 0.36, 0.30), 19, 0.86)
+	_spawn_unique_callout("破招 COUNTER! ×2.2破韧", world_pos + Vector2(0.0, -104.0), Vector2(0.0, -78.0), Color(1.0, 0.38, 0.32), 18, 0.84)
 
 
 func _on_back_break(_target: Node, world_pos: Vector2) -> void:
-	_spawn_unique_callout("穿背 BACK BREAK! ×2.0破韧", world_pos + Vector2(0.0, -56.0), Vector2(0.0, -88.0), Color(1.0, 0.84, 0.32), 18, 0.82)
+	_spawn_unique_callout("穿背 BACK BREAK! ×2.0破韧", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -72.0), Color(1.0, 0.86, 0.34), 17, 0.80)
 
 
 func _on_enemy_stepped(_player: Node, _target: Node, world_pos: Vector2) -> void:
-	_spawn_unique_callout("风路踩头 STOMP! -35韧性", world_pos + Vector2(0.0, -34.0), Vector2(0.0, -84.0), Color(0.45, 0.96, 1.0), 17, 0.78)
+	_spawn_unique_callout("风路踩头 STOMP! -35韧性", world_pos + Vector2(0.0, -68.0), Vector2(0.0, -70.0), Color(0.45, 0.96, 1.0), 17, 0.78)
 
 
 func _on_blink_chased(_player: Node, _from_pos: Vector2, to_pos: Vector2) -> void:
-	_spawn_unique_callout("瞬闪追击 BLINK!", to_pos + Vector2(0.0, -104.0), Vector2(0.0, -66.0), Color(0.38, 0.96, 1.0), 16, 0.65)
+	_spawn_unique_callout("瞬闪追击 BLINK!", to_pos + Vector2(0.0, -112.0), Vector2(0.0, -58.0), Color(0.38, 0.96, 1.0), 16, 0.65)
 
 
 func _on_perfect_dodge(player: Node, _enemy: Node) -> void:
 	if player is Node2D:
-		spawn_text("极限闪避!", (player as Node2D).global_position + Vector2(0.0, -116.0), Vector2(0.0, -65.0), Color(0.28, 0.96, 1.0), 20, 0.82)
+		_spawn_unique_callout("极限闪避!", (player as Node2D).global_position + Vector2(0.0, -118.0), Vector2(0.0, -58.0), Color(0.28, 0.96, 1.0), 20, 0.82)
 
 
 func _spawn_unique_callout(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float) -> void:
 	var now_ms := Time.get_ticks_msec()
-	if _callout_cooldowns.has(text) and now_ms - int(_callout_cooldowns[text]) < 160:
+	if _callout_cooldowns.has(text) and now_ms - int(_callout_cooldowns[text]) < 180:
 		return
 	_callout_cooldowns[text] = now_ms
-	spawn_text(text, pos, vel, color, font_size, duration)
+	spawn_text(text, pos, vel, color, font_size, duration, true)
 
 
-func spawn_text(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float = 0.62) -> void:
+func spawn_text(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float = 0.62, is_banner: bool = false) -> void:
+	var resolved_pos := pos
+	# Spatial de-confliction: nudge overlapping recent numbers/banners cleanly apart
+	for _pass in range(7):
+		var collided := false
+		for existing: PopText in _items:
+			if existing.age > 0.40:
+				continue
+			var min_dx := 136.0 if (is_banner or existing.is_banner) else 72.0
+			var min_dy := 32.0 if (is_banner or existing.is_banner) else 30.0
+			if absf(resolved_pos.x - existing.pos.x) < min_dx and absf(resolved_pos.y - existing.pos.y) < min_dy:
+				resolved_pos.y -= min_dy
+				if not is_banner:
+					resolved_pos.x += _stagger_sign * 28.0
+					_stagger_sign = -_stagger_sign
+				collided = true
+				break
+		if not collided:
+			break
+
 	var item := PopText.new()
 	item.text = text
-	item.pos = pos
+	item.pos = resolved_pos
 	item.vel = vel
 	item.color = color
-	item.outline_color = Color(0.05, 0.06, 0.09, 0.95)
+	item.outline_color = Color(0.03, 0.04, 0.07, 0.98)
 	item.font_size = font_size
 	item.duration = duration
+	item.is_banner = is_banner
 	_items.append(item)
 	queue_redraw()
 
 
 func clear_all() -> void:
 	_items.clear()
+	_callout_cooldowns.clear()
 	queue_redraw()
 
 
@@ -134,7 +164,7 @@ func _process(delta: float) -> void:
 		item.age += real_delta
 		if item.age < item.duration:
 			item.pos += item.vel * real_delta
-			item.vel.y += 240.0 * real_delta
+			item.vel.y += 220.0 * real_delta
 			item.vel.x = move_toward(item.vel.x, 0.0, 140.0 * real_delta)
 			alive.append(item)
 	_items = alive
@@ -147,11 +177,11 @@ func _draw() -> void:
 	for item: PopText in _items:
 		var t := clampf(item.age / item.duration, 0.0, 1.0)
 		var alpha := 1.0 if t < 0.65 else (1.0 - (t - 0.65) / 0.35)
-		var pop_scale := 1.38 - 0.38 * clampf(t / 0.16, 0.0, 1.0)
+		var pop_scale := 1.30 - 0.30 * clampf(t / 0.16, 0.0, 1.0)
 		var sz := maxi(10, int(round(float(item.font_size) * pop_scale)))
 		var col := Color(item.color.r, item.color.g, item.color.b, alpha)
-		var out_col := Color(item.outline_color.r, item.outline_color.g, item.outline_color.b, alpha * 0.92)
+		var out_col := Color(item.outline_color.r, item.outline_color.g, item.outline_color.b, alpha * 0.96)
 		var text_w := _font.get_string_size(item.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		var draw_pos := item.pos - Vector2(text_w * 0.5, 0.0)
-		draw_string_outline(_font, draw_pos, item.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 4, out_col)
+		draw_string_outline(_font, draw_pos, item.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, out_col)
 		draw_string(_font, draw_pos, item.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)

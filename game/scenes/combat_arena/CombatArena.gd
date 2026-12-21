@@ -11,6 +11,7 @@ var camera_rig: CameraRig
 var slash_vfx: SlashVfx
 var afterimage_pool: AfterimagePool
 var scarf_trail: ScarfTrail
+var weapon_trail: WeaponBladeTrail
 var floating_text: FloatingTextLayer
 var combat_audio: CombatAudio
 var impact_overlay: ImpactOverlay
@@ -38,6 +39,9 @@ func _ready() -> void:
 	scarf_trail = ScarfTrail.new()
 	add_child(scarf_trail)
 
+	weapon_trail = WeaponBladeTrail.new()
+	add_child(weapon_trail)
+
 	slash_vfx = SlashVfx.new()
 	add_child(slash_vfx)
 
@@ -56,6 +60,7 @@ func _ready() -> void:
 	player.slash_vfx = slash_vfx
 	player.afterimage_pool = afterimage_pool
 	player.scarf_trail = scarf_trail
+	player.weapon_trail = weapon_trail
 	player.enemy_container = enemy_container
 	add_child(player)
 	scarf_trail.anchor_node = player
@@ -72,13 +77,20 @@ func _ready() -> void:
 	camera_rig.snap_to_target()
 	arena_grid.camera_ref = camera_rig
 
-	var hud_layer := CanvasLayer.new()
-	hud_layer.name = "HUDLayer"
-	hud_layer.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(hud_layer)
+	var impact_layer := CanvasLayer.new()
+	impact_layer.name = "ImpactLayer"
+	impact_layer.layer = 1
+	impact_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(impact_layer)
 
 	impact_overlay = ImpactOverlay.new()
-	hud_layer.add_child(impact_overlay)
+	impact_layer.add_child(impact_overlay)
+
+	var hud_layer := CanvasLayer.new()
+	hud_layer.name = "HUDLayer"
+	hud_layer.layer = 5
+	hud_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(hud_layer)
 
 	combat_hud = CombatHUD.new()
 	combat_hud.player = player
@@ -299,6 +311,7 @@ func reset_arena() -> void:
 	CombatDirector.reset_arena_state()
 	slash_vfx.clear_all()
 	afterimage_pool.clear_all()
+	weapon_trail.clear_all()
 	floating_text.clear_all()
 	player.reset_to_spawn(PLAYER_SPAWN)
 	camera_rig.snap_to_target()
