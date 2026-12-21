@@ -183,9 +183,9 @@ func _draw() -> void:
 	var mist_shift2 := cos(_time * 0.28) * 52.0
 	draw_rect(Rect2(-ARENA_HALF_WIDTH + mist_shift2, FLOOR_Y - 22.0, ARENA_HALF_WIDTH * 2.0, 22.0), Color(0.32, 0.40, 0.54, 0.10), true)
 
-	# Elevated One-Way Wooden Dojo Balconies (x = ±340, y = 414, width = 210px)
+	# Elevated One-Way Wooden Dojo Balconies (x = ±340, y = 442, width = 210px — mathematically reachable by 1 single jump!)
 	for plat_x: float in [-340.0, 340.0]:
-		_draw_elevated_dojo_platform(plat_x, FLOOR_Y - 146.0, 210.0)
+		_draw_elevated_dojo_platform(plat_x, FLOOR_Y - 118.0, 210.0)
 
 	# === F1 Engineering Ruler Height Lines (1m..5m) ===
 	if CombatDirector.show_hitboxes:
@@ -349,7 +349,7 @@ func _draw_elevated_dojo_platform(cx: float, top_y: float, width: float) -> void
 
 func _draw_ground_shadow(actor_pos: Vector2, base_radius: float) -> void:
 	var surface_y := FLOOR_Y
-	var plat_y := FLOOR_Y - 146.0
+	var plat_y := FLOOR_Y - 118.0
 	if actor_pos.y <= plat_y + 6.0 and (absf(actor_pos.x + 340.0) <= 108.0 or absf(actor_pos.x - 340.0) <= 108.0):
 		surface_y = plat_y
 	var height := maxf(0.0, surface_y - actor_pos.y)

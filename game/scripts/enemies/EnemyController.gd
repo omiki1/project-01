@@ -438,7 +438,7 @@ func _tick_jump_telegraph(delta: float) -> void:
 			var dx := target_player.global_position.x - global_position.x
 			runtime.facing = 1 if dx >= 0.0 else -1
 			animator.set_facing(runtime.facing)
-		velocity = Vector2(float(runtime.facing) * 265.0, -640.0)
+		velocity = Vector2(float(runtime.facing) * 265.0, -685.0)
 		runtime.is_grounded = false
 		_jump_cooldown_frames = 75
 		if slash_vfx != null:

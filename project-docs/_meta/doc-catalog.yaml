@@ -200,3 +200,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-21"
+
+  - id: report-act-academic-papers-and-designer-essays-20261221
+    title: 动作游戏学术论文与专业设计师方法论深度调研
+    type: report
+    topic: act-academic-papers-and-designer-essays
+    path: project-docs/reports/2026-12-21-动作游戏学术论文与专业设计师方法论深度调研.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"

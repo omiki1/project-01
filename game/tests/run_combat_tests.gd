@@ -402,5 +402,21 @@ func _run_all() -> void:
 	CombatDirector.release_attack_token(9002)
 	_assert(tok1 and (not tok2_too_soon) and tok2_ok and (not tok3_capped) and CombatDirector.get_active_token_count() == 0, "Attack Token Director enforces stagger gap, 2-grunt cap, and clean release")
 
+	# T24: Tanagra/Launchpad Reachability Proof — player jumps from main FLOOR_Y and lands natively on elevated platform!
+	_arena.reset_arena()
+	_arena.spawn_wave(1)
+	_player.global_position = Vector2(340.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	await _step_frames(2)
+	_player.inject_test_input(&"jump")
+	var reached_from_floor := false
+	for _f in range(48):
+		await _step_frames(1)
+		if _player.runtime.is_grounded and absf(_player.global_position.y - CombatArena.PLATFORM_Y) <= 6.0:
+			reached_from_floor = true
+			break
+	_assert(reached_from_floor, "Tanagra reachability: single ground jump lands cleanly on elevated balcony (y=%.1f)" % _player.global_position.y)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

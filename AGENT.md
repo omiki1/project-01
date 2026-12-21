@@ -69,5 +69,6 @@ Project-01 是一个基于 Godot 4 的 2D 横板高速动作游戏（ACT）。�
 - 后续场景、美术、关卡与高阶 AI 演进规划（L2 迭代）：[`project-docs/iterations/场景关卡与高阶敌人规划/2026-12-21-后续场景美术关卡与AI演进规划.md`](project-docs/iterations/场景关卡与高阶敌人规划/2026-12-21-后续场景美术关卡与AI演进规划.md)
 - 战斗机制与 Godot 4 生态调研（L3 报告）：[`project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md`](project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md)
 - 高阶 2D 动作游戏关卡场景与敌人 AI 调研（L3 报告）：[`project-docs/reports/2026-12-21-高阶2D动作游戏关卡场景与敌人AI机制调研.md`](project-docs/reports/2026-12-21-高阶2D动作游戏关卡场景与敌人AI机制调研.md)
+- 动作游戏学术论文与专业设计师方法论调研（L3 报告）：[`project-docs/reports/2026-12-21-动作游戏学术论文与专业设计师方法论深度调研.md`](project-docs/reports/2026-12-21-动作游戏学术论文与专业设计师方法论深度调研.md)
 - 战斗最小原型与高速破韧验收报告（L3 报告）：[`project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md`](project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md)
 - Godot 4.8 本地开发与测试环境配置（运维）：[`project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md`](project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md)
