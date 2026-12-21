@@ -34,7 +34,7 @@ const ACTION_PRIORITY: Dictionary = {
 	&"attack_light": 10,
 }
 
-@export_range(4, 12) var default_ttl_frames: int = 8
+@export_range(4, 14) var default_ttl_frames: int = 10
 
 var _entries: Array[Entry] = []
 
@@ -50,6 +50,11 @@ func sample_live_input(current_frame: int, dir_snapshot: Vector2i) -> void:
 
 
 func push_action(action: StringName, dir_snapshot: Vector2i, current_frame: int) -> void:
+	for existing: Entry in _entries:
+		if not existing.consumed and existing.action == action and existing.pressed_frame == current_frame:
+			existing.direction_snapshot = dir_snapshot
+			existing.remaining_frames = default_ttl_frames
+			return
 	var entry := Entry.new(action, dir_snapshot, current_frame, default_ttl_frames)
 	_entries.append(entry)
 

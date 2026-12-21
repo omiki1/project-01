@@ -59,13 +59,11 @@ func _on_impact_flash(intensity: float, color: Color, speed_lines: bool) -> void
 
 
 func _on_perfect_dodge(_p: Node, _e: Node) -> void:
-	_vignette_alpha = 0.62
-	_speed_lines_alpha = 0.72
-	_speed_lines_color = Color(0.28, 0.96, 1.0)
-	_tear_alpha = maxf(_tear_alpha, 0.84)
-	_tear_color = Color(0.45, 0.98, 1.0)
-	_tear_angle = -0.10
-	_cinema_alpha = maxf(_cinema_alpha, 0.82)
+	_vignette_alpha = 0.88
+	_speed_lines_alpha = 0.46
+	_speed_lines_color = Color(0.30, 0.95, 1.0)
+	_flash_alpha = maxf(_flash_alpha, 0.16)
+	_flash_color = Color(0.24, 0.88, 1.0)
 	_line_seed += 1.17
 	queue_redraw()
 
@@ -126,7 +124,7 @@ func _process(delta: float) -> void:
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 	_flash_alpha = maxf(0.0, _flash_alpha - real_delta * 3.8)
 	_speed_lines_alpha = maxf(0.0, _speed_lines_alpha - real_delta * 2.8)
-	_vignette_alpha = maxf(0.0, _vignette_alpha - real_delta * 2.1)
+	_vignette_alpha = maxf(0.0, _vignette_alpha - real_delta * 1.45)
 	_tear_alpha = maxf(0.0, _tear_alpha - real_delta * 2.4)
 	_cinema_alpha = maxf(0.0, _cinema_alpha - real_delta * 2.6)
 	_exec_vignette_alpha = maxf(0.0, _exec_vignette_alpha - real_delta * 2.1)
@@ -182,10 +180,11 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([a, center + perp * mid_w, b, center - perp * mid_w]), Color(_tear_color.r, _tear_color.g, _tear_color.b, _tear_alpha * 0.78))
 		draw_line(a, b, Color(1.0, 1.0, 0.96, _tear_alpha * 0.94), 1.6 * _tear_alpha, true)
 
-	# Perfect-dodge cyan edge vignette frame
+	# Perfect-dodge bullet-time cool atmospheric veil + crisp cyan perimeter glow
 	if _vignette_alpha > 0.01:
-		var edge_w := 22.0
-		var col := Color(0.18, 0.92, 1.0, _vignette_alpha * 0.55)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.04, 0.14, 0.24, _vignette_alpha * 0.22), true)
+		var edge_w := 24.0
+		var col := Color(0.20, 0.92, 1.0, _vignette_alpha * 0.48)
 		draw_rect(Rect2(0.0, 0.0, vp.x, edge_w), col, true)
 		draw_rect(Rect2(0.0, vp.y - edge_w, vp.x, edge_w), col, true)
 		draw_rect(Rect2(0.0, edge_w, edge_w, vp.y - edge_w * 2.0), col, true)

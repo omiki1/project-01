@@ -62,6 +62,10 @@ var auto_chase_enabled: bool = true
 var _perfect_dodge_slowmo_active: bool = false
 var _execution_slowmo_active: bool = false
 var last_execution_bullet_time_sec: float = 0.0
+var last_perfect_dodge_bullet_time_sec: float = 0.0
+var _dodge_slowmo_elapsed: float = 0.0
+var _dodge_slowmo_duration: float = 0.56
+var _dodge_slowmo_scale: float = 0.18
 var _slowmo_token: int = 0
 var _active_attack_tokens: Dictionary = {}
 var _last_token_grant_frame: int = -999
@@ -71,6 +75,26 @@ var _last_ranged_grant_frame: int = -999
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+
+
+func _process(delta: float) -> void:
+	if not _perfect_dodge_slowmo_active or _execution_slowmo_active:
+		return
+	var real_dt := delta / maxf(Engine.time_scale, 0.05)
+	_dodge_slowmo_elapsed += real_dt
+	var base_ts: float = TIME_SCALES[time_scale_index]
+	var restore_ts := 1.0 if base_ts == 0.0 else base_ts
+	if _dodge_slowmo_elapsed >= _dodge_slowmo_duration:
+		_perfect_dodge_slowmo_active = false
+		_dodge_slowmo_elapsed = 0.0
+		Engine.time_scale = restore_ts
+	else:
+		var hold_end := _dodge_slowmo_duration * 0.72
+		if _dodge_slowmo_elapsed <= hold_end:
+			Engine.time_scale = _dodge_slowmo_scale
+		else:
+			var ramp_t := clampf((_dodge_slowmo_elapsed - hold_end) / maxf(0.01, _dodge_slowmo_duration - hold_end), 0.0, 1.0)
+			Engine.time_scale = lerpf(_dodge_slowmo_scale, restore_ts, smoothstep(0.0, 1.0, ramp_t))
 
 
 func _physics_process(_delta: float) -> void:
@@ -249,24 +273,28 @@ func reset_combo() -> void:
 	combo_changed.emit(0, "")
 
 
-func trigger_perfect_dodge_slowmo(player: Node, enemy: Node, duration_sec: float = 0.167, scale_factor: float = 0.20) -> void:
+func trigger_perfect_dodge_slowmo(player: Node, enemy: Node, duration_sec: float = 0.56, scale_factor: float = 0.18) -> void:
 	_slowmo_token += 1
-	var my_token := _slowmo_token
 	_perfect_dodge_slowmo_active = true
-	Engine.time_scale = scale_factor
+	_dodge_slowmo_elapsed = 0.0
+	_dodge_slowmo_duration = duration_sec
+	_dodge_slowmo_scale = scale_factor
+	last_perfect_dodge_bullet_time_sec = duration_sec
+	if not _execution_slowmo_active:
+		Engine.time_scale = scale_factor
 	perfect_dodge_triggered.emit(player, enemy)
-	camera_impulse_requested.emit(0.38, 0.06, 0.0, Vector2.ZERO)
-	impact_flash_requested.emit(0.35, Color(0.25, 0.95, 1.0), true)
+	camera_impulse_requested.emit(0.24, 0.035, 0.0, Vector2.ZERO)
+	impact_flash_requested.emit(0.24, Color(0.24, 0.92, 1.0), false)
 
-	if is_inside_tree():
-		var timer := get_tree().create_timer(duration_sec, false, false, true)
-		timer.timeout.connect(func() -> void:
-			if my_token != _slowmo_token:
-				return
-			_perfect_dodge_slowmo_active = false
-			var base_ts: float = TIME_SCALES[time_scale_index]
-			Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
-		)
+
+func end_perfect_dodge_slowmo() -> void:
+	if not _perfect_dodge_slowmo_active:
+		return
+	_perfect_dodge_slowmo_active = false
+	_dodge_slowmo_elapsed = 0.0
+	if not _execution_slowmo_active:
+		var base_ts: float = TIME_SCALES[time_scale_index]
+		Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
 
 
 func request_attack_token(enemy_id: int, is_elite: bool = false) -> bool:
@@ -381,6 +409,7 @@ func end_slowmo() -> void:
 	_slowmo_token += 1
 	_perfect_dodge_slowmo_active = false
 	_execution_slowmo_active = false
+	_dodge_slowmo_elapsed = 0.0
 	var base_ts := TIME_SCALES[time_scale_index]
 	Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
 

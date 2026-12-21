@@ -20,6 +20,7 @@ var _phase := 0.0
 var _focus_time := -1.0
 var _strike_time := -1.0
 var _exec_time := -1.0
+var _dodge_time := -1.0
 var _impact := Vector2.ZERO
 var _look_dir := 1
 var _turn_frames := 0
@@ -44,6 +45,17 @@ func _ready() -> void:
 	CombatDirector.hit_resolved.connect(_on_hit)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
+	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
+
+
+func _on_perfect_dodge(player: Node, enemy: Node) -> void:
+	if _focus_time >= 0 or _exec_time >= 0:
+		return
+	_dodge_time = 0.0
+	if player is Node2D and enemy is Node2D:
+		_impact = ((player as Node2D).global_position + (enemy as Node2D).global_position) * 0.5 + Vector2(0.0, -52.0)
+	elif player is Node2D:
+		_impact = (player as Node2D).global_position + Vector2(0.0, -52.0)
 
 
 func _on_elite_executed(_enemy: Node, world_pos: Vector2, _facing: int, is_elite: bool = true) -> void:
@@ -114,6 +126,7 @@ func snap_to_target() -> void:
 	_focus_time = -1.0
 	_strike_time = -1.0
 	_exec_time = -1.0
+	_dodge_time = -1.0
 	_look_dir = 1
 	_turn_frames = 0
 	_smoothed_lookahead = lookahead_x
@@ -176,6 +189,14 @@ func _physics_process(delta: float) -> void:
 		desired = desired.lerp(_impact, 0.26 * ew)
 		if _exec_time >= 0.48:
 			_exec_time = -1.0
+	elif _dodge_time >= 0.0:
+		# Clean bullet-time focus breath on Perfect Dodge (no distracting text needed!)
+		_dodge_time += real_delta
+		var dw := smoothstep(0.0, 0.08, _dodge_time) * (1.0 - smoothstep(0.36, 0.58, _dodge_time))
+		focus_zoom += 0.11 * dw
+		desired = desired.lerp(_impact, 0.14 * dw)
+		if _dodge_time >= 0.58:
+			_dodge_time = -1.0
 	elif _strike_time >= 0.0:
 		# Brief accent for a combo finisher while other opponents still need to be visible.
 		_strike_time += real_delta

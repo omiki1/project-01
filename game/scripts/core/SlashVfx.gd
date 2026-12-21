@@ -150,6 +150,7 @@ func _ready() -> void:
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
+	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 
 
 func _load_vfx_sheets() -> void:
@@ -334,6 +335,16 @@ func _on_back_break(_target: Node, world_pos: Vector2) -> void:
 func _on_enemy_stepped(_player: Node, _target: Node, world_pos: Vector2) -> void:
 	spawn_shockwave(world_pos, 90.0, Color(0.36, 0.96, 1.0), 0.24)
 	spawn_spark_burst(world_pos, Vector2(0.0, 180.0), 14, Color(0.55, 0.98, 1.0), Color(1.0, 0.86, 0.36))
+
+
+func _on_perfect_dodge(player: Node, _enemy: Node) -> void:
+	if not (player is Node2D):
+		return
+	var center := (player as Node2D).global_position + Vector2(0.0, -52.0)
+	spawn_shockwave(center, 142.0, Color(0.28, 0.96, 1.0), 0.34)
+	spawn_shockwave(center, 74.0, Color(0.92, 0.99, 1.0), 0.22)
+	spawn_glint_star(center + Vector2(0.0, -8.0), Color(1.0, 1.0, 1.0), Color(0.26, 0.96, 1.0), 66.0, 0.28)
+	spawn_sprite_fx(&"fx_spark_ring", center, 1, Vector2(2.6, 2.6), 0.0, 0.24, Color(0.45, 0.98, 1.0, 0.95))
 
 
 func _on_blink_chased(_player: Node, from_pos: Vector2, to_pos: Vector2) -> void:

@@ -269,9 +269,6 @@ func _draw_controls(pad: bool) -> void:
 	var shortcuts := PAD_SHORTCUTS if pad else SHORTCUTS
 	for i in range(shortcuts.size() - 1, -1, -1):
 		x -= _key_hint(x, y, shortcuts[i], true)
-	if player.state == PlayerController.State.PERFECT_DODGE_WINDOW:
-		var prompt := "极限闪避   X / Y  一闪反击" if pad else "极限闪避   J / K  一闪反击"
-		_text(Vector2(size.x * 0.5, 112), prompt, 21, CYAN, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _key_hint(x: float, y: float, item: Array, right: bool) -> float:

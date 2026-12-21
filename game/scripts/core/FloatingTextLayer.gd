@@ -47,7 +47,6 @@ func _ready() -> void:
 	CombatDirector.blink_chased.connect(_on_blink_chased)
 	CombatDirector.enemy_evaded.connect(_on_enemy_evaded)
 	CombatDirector.anti_air_triggered.connect(_on_anti_air)
-	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 	CombatDirector.player_healed.connect(_on_player_healed)
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
@@ -120,11 +119,6 @@ func _on_enemy_evaded(_enemy: Node, from_pos: Vector2, _to_pos: Vector2) -> void
 
 func _on_anti_air(_target: Node, world_pos: Vector2) -> void:
 	_spawn_unique_callout("空斩拦截  +15 破韧", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -78.0), Color(0.42, 0.96, 1.0), 17, 0.78)
-
-
-func _on_perfect_dodge(player: Node, _enemy: Node) -> void:
-	if player is Node2D:
-		_spawn_unique_callout("极限闪避!", (player as Node2D).global_position + Vector2(0.0, -118.0), Vector2(0.0, -58.0), Color(0.28, 0.96, 1.0), 20, 0.82)
 
 
 func _on_player_healed(amount: int, world_pos: Vector2) -> void:

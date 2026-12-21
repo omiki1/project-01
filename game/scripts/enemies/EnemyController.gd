@@ -894,6 +894,11 @@ func is_elite() -> bool:
 	return archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
 
 
+func get_upcoming_attack_rect() -> Rect2:
+	var center := global_position + Vector2(attack_box_offset.x * float(runtime.facing), attack_box_offset.y)
+	return Rect2(center - attack_box_size * 0.5, attack_box_size)
+
+
 func has_super_armor_poise() -> bool:
 	# Elites (ArmoredGuard, ShadowRonin) & hovering SkyTengu resist hitstun while poise holds;
 	# Light ground mobs (StrikerGrunt, BowAshigaru) carry a breakable Posture bar without super-armor!

@@ -1097,5 +1097,43 @@ func _run_all() -> void:
 		]
 	)
 
+	# T53 (Game Feel: Late-Telegraph Perfect Dodge -> 0.56s Bullet-Time without Banner Text + Instant Counter Release + Startup Feint Dash-Cancel):
+	_arena.reset_arena(2)
+	await _step_frames(2)
+	var g_pd := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	g_pd.global_position = Vector2(68.0, CombatArena.FLOOR_Y)
+	g_pd.runtime.facing = -1
+	_player.reset_physics_interpolation()
+	g_pd.reset_physics_interpolation()
+	_arena.floating_text.clear_all()
+	g_pd._start_enemy_attack()
+	g_pd._state_frame = g_pd.telegraph_frames - 2
+	CombatDirector.last_perfect_dodge_bullet_time_sec = 0.0
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(2)
+	var pd_entered := _player.state == PlayerController.State.PERFECT_DODGE_WINDOW \
+		and CombatDirector.last_perfect_dodge_bullet_time_sec >= 0.50 \
+		and Engine.time_scale <= 0.20 \
+		and _arena.floating_text._items.is_empty()
+	_player.inject_test_input(&"attack_light")
+	await _step_frames(2)
+	var pd_counter_snapped := _player.current_move != null and _player.current_move.move_id == &"flash_counter" and is_equal_approx(Engine.time_scale, 1.0)
+	# Also verify Startup Feint Dash-Cancel: pressing Dash on frame 2 of heavy startup cancels cleanly into DASH!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	_player.inject_test_input(&"attack_heavy", Vector2i(1, 0))
+	await _step_frames(2)
+	var in_heavy_startup := _player.state == PlayerController.State.ATTACK_STARTUP
+	_player.inject_test_input(&"dash", Vector2i(-1, 0))
+	await _step_frames(2)
+	var feint_dashed := in_heavy_startup and _player.state == PlayerController.State.DASH
+	_assert(
+		pd_entered and pd_counter_snapped and feint_dashed,
+		"Perfect Dodge triggers 0.56s bullet-time with zero text banner, counter snaps time back, and early startup feint-dash works (pd=%s, snap=%s, feint=%s)" % [
+			pd_entered, pd_counter_snapped, feint_dashed
+		]
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

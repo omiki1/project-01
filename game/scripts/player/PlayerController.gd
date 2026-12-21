@@ -19,15 +19,15 @@ enum State {
 const GRAVITY := 1650.0
 const MAX_FALL_SPEED := 980.0
 const RUN_SPEED := 385.0
-const GROUND_ACCEL := 3100.0
-const AIR_ACCEL := 2000.0
+const GROUND_ACCEL := 4600.0
+const AIR_ACCEL := 2800.0
 const JUMP_VELOCITY := -655.0
 const LAUNCH_CHASE_VELOCITY := -625.0
 const DASH_SPEED := 820.0
 const DASH_TOTAL_FRAMES := 12
-const DASH_INVULN_FRAMES := 8
-const DASH_PERFECT_WINDOW_FRAMES := 6
-const PERFECT_DODGE_COUNTER_WINDOW := 12
+const DASH_INVULN_FRAMES := 10
+const DASH_PERFECT_WINDOW_FRAMES := 8
+const PERFECT_DODGE_COUNTER_WINDOW := 18
 const COYOTE_MAX_FRAMES := 6
 const IAIDO_CHARGE_THRESHOLD := 18
 const IAIDO_COMBO_CHARGE_THRESHOLD := 12
@@ -80,6 +80,7 @@ var _state_frame: int = 0
 var _coyote_frames: int = 0
 var _dash_cooldown_frames: int = 0
 var _perfect_counter_frames: int = 0
+var _perfect_dodge_target: Node2D = null
 var _dash_dir: int = 1
 var _hold_heavy_frames: int = 0
 var _iaido_charge_frames: int = 0
@@ -223,6 +224,7 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_run_dust_frames = 0
 	collision_mask = (1 << 0) | (1 << 8)
 	_perfect_counter_frames = 0
+	_perfect_dodge_target = null
 	_hold_heavy_frames = 0
 	_iaido_charge_frames = 0
 	_iaido_charge_ready_fired = false
@@ -266,6 +268,23 @@ func set_test_axes(move_x: float, dir: Vector2i = Vector2i.ZERO, hold_heavy: boo
 	_test_move_x = move_x
 	_test_aim_dir = dir
 	_test_hold_heavy = hold_heavy
+
+
+func _input(event: InputEvent) -> void:
+	if test_mode or controls_locked or ignore_menu_press or get_tree().paused:
+		return
+	if Engine.time_scale >= 0.65:
+		return
+	var move_vec := Input.get_vector("move_left", "move_right", "aim_up", "aim_down", 0.18)
+	var dir_snap := Vector2i(
+		1 if move_vec.x > 0.25 else (-1 if move_vec.x < -0.25 else 0),
+		1 if move_vec.y > 0.35 else (-1 if move_vec.y < -0.35 else 0)
+	)
+	for action: StringName in InputBuffer.TRACKED_ACTIONS:
+		if event.is_action_pressed(action, false):
+			input_buffer.push_action(action, dir_snap, CombatDirector.physics_frame)
+			if state == State.PERFECT_DODGE_WINDOW and action in [&"attack_light", &"attack_heavy", &"skill_i", &"skill_o", &"jump"]:
+				CombatDirector.end_perfect_dodge_slowmo()
 
 
 func _physics_process(delta: float) -> void:
@@ -542,8 +561,12 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		_return_to_locomotion()
 		return
 
-	# Priority 1: Dash Cancel (supports Air Blink Chase onto launched/wall-bounced targets!)
-	var can_dash_cancel := current_move.dash_cancel_start >= 0 and move_frame >= current_move.dash_cancel_start and _can_dash()
+	# Priority 1: Dash Cancel (normal cancel window, instant hit-confirm escape, or 4f startup feint-cancel into Perfect Dodge!)
+	var can_dash_cancel := _can_dash() and (
+		(current_move.dash_cancel_start >= 0 and move_frame >= current_move.dash_cancel_start)
+		or _move_hit_confirmed
+		or (move_frame <= 4 and current_move.category != MoveData.MoveCategory.FLASH_COUNTER)
+	)
 	if can_dash_cancel and input_buffer.has_action(&"dash"):
 		var dash_entry := input_buffer.consume_action(&"dash")
 		_end_current_move()
@@ -905,18 +928,48 @@ func _tick_dash(delta: float) -> void:
 
 
 func _tick_perfect_dodge_window(delta: float, move_vec: Vector2) -> void:
-	velocity.x = move_toward(velocity.x, move_vec.x * 220.0, 1500.0 * delta)
+	velocity.x = move_toward(velocity.x, move_vec.x * 240.0, 1800.0 * delta)
 	if not runtime.is_grounded:
 		velocity.y = minf(velocity.y + GRAVITY * 0.35 * delta, MAX_FALL_SPEED)
+
+	if _try_cast_buffered_skill(true):
+		_perfect_counter_frames = 0
+		_perfect_dodge_target = null
+		CombatDirector.end_perfect_dodge_slowmo()
+		return
 
 	var counter_entry := input_buffer.peek_highest_priority([&"attack_heavy", &"attack_light"])
 	if counter_entry != null:
 		input_buffer.consume_entry(counter_entry)
 		_perfect_counter_frames = 0
+		if _perfect_dodge_target != null and is_instance_valid(_perfect_dodge_target):
+			var dx := _perfect_dodge_target.global_position.x - global_position.x
+			if absf(dx) > 6.0:
+				runtime.facing = 1 if dx >= 0.0 else -1
+				animator.set_facing(runtime.facing)
+		_perfect_dodge_target = null
+		CombatDirector.end_perfect_dodge_slowmo()
 		_start_move(&"flash_counter")
 		return
 
+	if input_buffer.has_action(&"jump"):
+		if _can_jump():
+			input_buffer.consume_action(&"jump")
+			_perfect_counter_frames = 0
+			_perfect_dodge_target = null
+			CombatDirector.end_perfect_dodge_slowmo()
+			_start_jump()
+			return
+		if not runtime.is_grounded and runtime.air_jumps_remaining > 0:
+			input_buffer.consume_action(&"jump")
+			_perfect_counter_frames = 0
+			_perfect_dodge_target = null
+			CombatDirector.end_perfect_dodge_slowmo()
+			_start_double_jump()
+			return
+
 	if _perfect_counter_frames <= 0:
+		_perfect_dodge_target = null
 		_return_to_locomotion()
 
 
@@ -1318,7 +1371,7 @@ func _start_dash(input_dir_x: int) -> void:
 	_dash_dir = runtime.facing
 	_dash_start_x = global_position.x
 	_dash_exposed_ids.clear()
-	_dash_cooldown_frames = 16
+	_dash_cooldown_frames = 12
 	runtime.invuln_frames = DASH_INVULN_FRAMES
 	runtime.perfect_dodge_window_frames = DASH_PERFECT_WINDOW_FRAMES
 	state = State.DASH
@@ -1525,28 +1578,38 @@ func _resolve_active_hitbox() -> void:
 func _resolve_perfect_dodge_sensor() -> void:
 	if runtime.perfect_dodge_window_frames <= 0 or enemy_container == null:
 		return
-	var sensor_rect := Rect2(global_position + _dodge_shape.position - Vector2(39.0, 55.0), Vector2(78.0, 110.0))
+	var sensor_rect := Rect2(global_position + _dodge_shape.position - Vector2(44.0, 56.0), Vector2(88.0, 112.0))
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
 		var enemy := child as EnemyController
-		if not enemy.hitbox.active:
+		if enemy.state == EnemyController.State.DEAD:
 			continue
-		if not sensor_rect.intersects(enemy.hitbox.get_world_rect()):
+		var threat_rect := Rect2()
+		var can_dodge_swing := false
+		if enemy.hitbox.active:
+			threat_rect = enemy.hitbox.get_world_rect()
+			can_dodge_swing = true
+		elif enemy.state == EnemyController.State.ATTACK_TELEGRAPH and not enemy._ranged_shot_queued and enemy._state_frame >= maxi(1, enemy.telegraph_frames - 4):
+			threat_rect = enemy.get_upcoming_attack_rect()
+			can_dodge_swing = true
+		if not can_dodge_swing or not sensor_rect.intersects(threat_rect):
 			continue
-		if not CombatDirector.hit_registry.register_perfect_dodge(enemy.get_instance_id(), enemy.hitbox.attack_instance_id):
+		var swing_id := enemy.hitbox.attack_instance_id if enemy.hitbox.active else enemy.runtime.active_attack_instance_id
+		if not CombatDirector.hit_registry.register_perfect_dodge(enemy.get_instance_id(), swing_id):
 			continue
 		runtime.perfect_dodge_window_frames = 0
-		runtime.invuln_frames = maxi(runtime.invuln_frames, 14)
+		runtime.invuln_frames = maxi(runtime.invuln_frames, 16)
 		_perfect_counter_frames = PERFECT_DODGE_COUNTER_WINDOW
+		_perfect_dodge_target = enemy
 		state = State.PERFECT_DODGE_WINDOW
 		_state_frame = 0
 		if afterimage_pool != null:
-			afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.95), 0.28, Vector2(-float(runtime.facing) * 70.0, 0.0))
+			afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.95), 0.34, Vector2(-float(runtime.facing) * 70.0, 0.0))
 		if animator != null:
-			animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.36)
+			animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.56)
 		CombatDirector.trigger_perfect_dodge_slowmo(self, enemy)
-		CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.075)
+		CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.095)
 		return
 
 	# Also allow Perfect Dodge against enemy Projectiles (BowAshigaru arrows & SkyTengu feather darts)!
@@ -1566,17 +1629,18 @@ func trigger_perfect_dodge_from_projectile(proj: Projectile) -> void:
 		return
 	proj.dodged_by_player = true
 	runtime.perfect_dodge_window_frames = 0
-	runtime.invuln_frames = maxi(runtime.invuln_frames, 14)
+	runtime.invuln_frames = maxi(runtime.invuln_frames, 16)
 	_perfect_counter_frames = PERFECT_DODGE_COUNTER_WINDOW
+	var source: Node = proj.owner_enemy if is_instance_valid(proj.owner_enemy) else proj
+	_perfect_dodge_target = source as Node2D if source is Node2D else null
 	state = State.PERFECT_DODGE_WINDOW
 	_state_frame = 0
 	if afterimage_pool != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.95), 0.28, Vector2(-float(runtime.facing) * 70.0, 0.0))
+		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.95), 0.34, Vector2(-float(runtime.facing) * 70.0, 0.0))
 	if animator != null:
-		animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.36)
-	var source: Node = proj.owner_enemy if is_instance_valid(proj.owner_enemy) else proj
+		animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.56)
 	CombatDirector.trigger_perfect_dodge_slowmo(self, source)
-	CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.075)
+	CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.095)
 
 
 ## M1 Thorson Ledge Corner Correction: if player apex grazes within <= 12px below a one-way

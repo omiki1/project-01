@@ -76,7 +76,7 @@ func _ready() -> void:
 	add_child(_deck_b)
 
 	CombatDirector.elite_executed.connect(_on_bullet_duck_event)
-	CombatDirector.perfect_dodge_triggered.connect(func(_p: Node, _e: Node) -> void: _bullet_duck_timer = maxf(_bullet_duck_timer, 0.34))
+	CombatDirector.perfect_dodge_triggered.connect(func(_p: Node, _e: Node) -> void: _bullet_duck_timer = maxf(_bullet_duck_timer, 0.62))
 
 
 func _ensure_bgm_bus() -> void:
