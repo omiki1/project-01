@@ -290,7 +290,7 @@ func _draw() -> void:
 		var centered := page not in [Page.TITLE, Page.MODES]
 		_text(hint, 640 if centered else 109, 655, 16, Color("c3cfe2"), _body, centered)
 	if bgm_ref != null and page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.RESULT]:
-		var bgm_caption := "♪ 配乐静音   [M 恢复]" if bgm_ref.is_muted else ("♪ %s   [N 切歌 · M 静音]" % bgm_ref.get_track_label())
+		var bgm_caption := "♪ 配乐静音   [F7 恢复]" if bgm_ref.is_muted else ("♪ %s   [F6 切歌 · F7 静音]" % bgm_ref.get_track_label())
 		var bw := _body.get_string_size(bgm_caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var bx := 1184.0 - bw
 		var by := 690.0 if page in [Page.PAUSE, Page.RESULT] else 655.0

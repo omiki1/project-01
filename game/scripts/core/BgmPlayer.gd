@@ -11,8 +11,8 @@ extends Node
 
 const BGM_DIR := "res://assets/audio/bgm/"
 const BGM_BUS_NAME := "BGM"
-const CROSSFADE_SEC := 1.10
-const BASE_BGM_DB := -9.5
+const CROSSFADE_SEC := 1.80
+const BASE_BGM_DB := -6.8
 
 const TRACK_ORDER: Array[StringName] = [
 	&"title_bamboo",
@@ -196,39 +196,28 @@ func set_muffled(muffled: bool) -> void:
 	_muffled = muffled
 
 
-func play_for_wave(wave_id: int, gauntlet_stage: int = 1) -> void:
+func play_for_wave(wave_id: int, _gauntlet_stage: int = 1) -> void:
 	match wave_id:
 		1, 2:
 			play_track(&"practice_suzhou")
-		3, 4, 8:
+		3, 4, 5, 8:
+			# Three-Wave Gauntlet (wave 5) keeps ONE steady battle theme across all 3 waves with zero jarring cutoffs!
 			play_track(&"duel_ink")
-		5:
-			if gauntlet_stage >= 3:
-				play_track(&"boss_bloom")
-			elif gauntlet_stage == 2:
-				play_track(&"duel_ink")
-			else:
-				play_track(&"practice_suzhou")
 		6, 7:
 			play_track(&"sky_ribbon")
 
 
 func play_for_chapter_room(room_idx: int) -> void:
-	match room_idx:
-		0, 3: # R0 序·月湖残桥 & C1 茶亭断桥
-			play_track(&"title_bamboo")
-		1: # R1 临湖演武庭
-			play_track(&"practice_suzhou")
-		2: # R2 竹影回廊院
-			play_track(&"duel_ink")
-		4: # R3 垂檐登塔亭
-			play_track(&"sky_ribbon")
-		_: # R4 月湖残亭 · 影武终决 (Chapter 1 Boss!)
-			play_track(&"boss_bloom")
+	# Keep ONE steady exploration/combat theme through R0..R4 so rooms never cut off BGM mid-song;
+	# transition cleanly ONLY once when entering the Chapter 1 Final Boss arena (R5)!
+	if room_idx >= 5:
+		play_track(&"boss_bloom")
+	else:
+		play_track(&"practice_suzhou")
 
 
 func _on_bullet_duck_event(_e: Node, _p: Vector2, _f: int, is_elite: bool = true) -> void:
-	_bullet_duck_timer = maxf(_bullet_duck_timer, 0.48 if is_elite else 0.28)
+	_bullet_duck_timer = maxf(_bullet_duck_timer, 0.42 if is_elite else 0.22)
 
 
 func _process(delta: float) -> void:
@@ -240,9 +229,11 @@ func _process(delta: float) -> void:
 		_bullet_duck_timer = maxf(0.0, _bullet_duck_timer - real_delta)
 
 	var in_bullet := _bullet_duck_timer > 0.0 or Engine.time_scale < 0.55
-	var target_cutoff := 1050.0 if in_bullet else (1550.0 if _muffled else 20500.0)
-	var target_duck := -5.5 if in_bullet else (-4.2 if _muffled else 0.0)
-	var rate := 14.0 if in_bullet else 7.5
+	# Keep combat BGM crystal clear (no underwater filter or detuned pitch bend during dodges/executions!);
+	# apply warm low-pass only in pause/workshop menus and a subtle volume duck during bullet-time.
+	var target_cutoff := 2800.0 if _muffled else 20500.0
+	var target_duck := -3.5 if _muffled else (-2.2 if in_bullet else 0.0)
+	var rate := 8.0
 	_cur_cutoff = lerpf(_cur_cutoff, target_cutoff, minf(1.0, real_delta * rate))
 	_cur_duck_db = lerpf(_cur_duck_db, target_duck, minf(1.0, real_delta * rate))
 	if _lpf != null:
@@ -263,4 +254,4 @@ func _process(delta: float) -> void:
 	elif active_deck.playing:
 		active_deck.volume_db = _active_base_db + _cur_duck_db
 	if active_deck.playing:
-		active_deck.pitch_scale = lerpf(active_deck.pitch_scale, 0.94 if in_bullet else 1.0, minf(1.0, real_delta * 10.0))
+		active_deck.pitch_scale = 1.0

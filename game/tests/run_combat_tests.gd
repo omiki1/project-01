@@ -1070,14 +1070,18 @@ func _run_all() -> void:
 	bgm.clear_manual_override()
 	bgm.play_for_wave(1)
 	var bgm_w1 := bgm.current_track_id
-	bgm.play_for_wave(3)
-	var bgm_w3 := bgm.current_track_id
+	bgm.play_for_wave(5, 1)
+	var bgm_g1 := bgm.current_track_id
+	bgm.play_for_wave(5, 2)
+	var bgm_g2 := bgm.current_track_id
 	bgm.play_for_wave(5, 3)
 	var bgm_g3 := bgm.current_track_id
 	bgm.play_for_wave(6)
 	var bgm_w6 := bgm.current_track_id
 	bgm.play_for_chapter_room(0)
 	var bgm_r0 := bgm.current_track_id
+	bgm.play_for_chapter_room(2)
+	var bgm_r2 := bgm.current_track_id
 	bgm.play_for_chapter_room(5)
 	var bgm_r5 := bgm.current_track_id
 	var cycled_id := bgm.cycle_track(1)
@@ -1088,11 +1092,12 @@ func _run_all() -> void:
 	var muted_on := bgm.toggle_mute()
 	var muted_off := not bgm.toggle_mute()
 	_assert(
-		bgm_loaded_ok and bgm_w1 == &"practice_suzhou" and bgm_w3 == &"duel_ink"
-		and bgm_g3 == &"boss_bloom" and bgm_w6 == &"sky_ribbon"
-		and bgm_r0 == &"title_bamboo" and bgm_r5 == &"boss_bloom"
+		bgm_loaded_ok and bgm_w1 == &"practice_suzhou"
+		and bgm_g1 == &"duel_ink" and bgm_g2 == &"duel_ink" and bgm_g3 == &"duel_ink"
+		and bgm_w6 == &"sky_ribbon"
+		and bgm_r0 == &"practice_suzhou" and bgm_r2 == &"practice_suzhou" and bgm_r5 == &"boss_bloom"
 		and locked_by_manual and respected_override and muted_on and muted_off,
-		"7-track dynamic BGM loads 7/7 OGGs, routes waves/rooms cleanly, and honors N cycle & M mute (loaded=%s/%s)" % [
+		"7-track steady BGM loads 7/7 OGGs, keeps gauntlet/chapter rooms uninterrupted, and locks manual choice (loaded=%s/%s)" % [
 			bgm_audit.get("loaded", 0), bgm_audit.get("expected", 0)
 		]
 	)

@@ -56,12 +56,10 @@ func _open(page: int, index := 0) -> void:
 	menu.open(page, index, wave)
 	if arena.bgm_player != null:
 		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP])
-		if page == Page.TITLE:
-			arena.bgm_player.clear_manual_override()
+		# Only route Title BGM when returning to Main Menu (and never hijack a manually selected track,
+		# and never cut/restart BGM on Result/Retry!).
+		if page == Page.TITLE and not arena.bgm_player.manual_override:
 			arena.bgm_player.play_track(&"title_bamboo")
-		elif page == Page.RESULT:
-			arena.bgm_player.clear_manual_override()
-			arena.bgm_player.play_track(&"result_spring")
 
 
 func _change(page: int, mode := 0) -> void:
@@ -343,22 +341,23 @@ func _input(event: InputEvent) -> void:
 			String(CustomComboManager.HERO_PACK_LABELS.get(next_pack, "")),
 			Color(0.36, 0.94, 1.0)
 		)
-	elif key == KEY_N and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
-		var next_bgm := arena.bgm_player.cycle_track(1)
+	elif key in [KEY_F6, KEY_BRACKETRIGHT, KEY_BRACKETLEFT] and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
+		var delta_dir := -1 if key == KEY_BRACKETLEFT else 1
+		var next_bgm := arena.bgm_player.cycle_track(delta_dir)
 		menu.queue_redraw()
 		if is_fighting():
 			CombatDirector.wave_status_changed.emit(
-				"♪ 切换配乐",
+				"♪ 切换配乐（已锁定）",
 				arena.bgm_player.get_track_label(next_bgm),
 				Color(0.95, 0.84, 0.50)
 			)
-	elif key == KEY_M and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
+	elif key == KEY_F7 and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
 		var muted := arena.bgm_player.toggle_mute()
 		menu.queue_redraw()
 		if is_fighting():
 			CombatDirector.wave_status_changed.emit(
 				"♪ 配乐已静音" if muted else "♪ 配乐已恢复",
-				"按 M 随时开关 · 按 N 切换 7 首配乐",
+				"按 F7 随时开关 · 按 F6 / [ ] 切换 7 首配乐",
 				Color(0.75, 0.84, 0.94) if muted else Color(0.95, 0.84, 0.50)
 			)
 	elif key >= KEY_1 and key <= KEY_9 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
