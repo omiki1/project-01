@@ -163,6 +163,15 @@ documents:
     canonical: true
     updated: "2026-12-21"
 
+  - id: iter-phase4-focused-modules-and-assets-20261221
+    title: 阶段 4 集中开发模块设计与支撑材料清单
+    type: iteration-design
+    topic: phase4-focused-modules-and-assets
+    path: project-docs/iterations/阶段4集中开发模块方案/2026-12-21-阶段4集中开发模块设计与支撑材料.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
   # ── deploy/ 运维与环境配置 ───────────────────────────────────────────────
   - id: deploy-godot4-local-dev-env-20261221
     title: Godot 4.8 本地开发与测试环境配置
