@@ -218,3 +218,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-21"
+
+  - id: report-godot4-applicable-tech-stack-20261221
+    title: Godot 4.8 适用技术栈与工程化选型调研报告
+    type: report
+    topic: godot4-applicable-tech-stack
+    path: project-docs/reports/2026-12-21-Godot4适用技术栈与工程化选型调研.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"
