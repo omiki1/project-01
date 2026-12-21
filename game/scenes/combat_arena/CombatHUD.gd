@@ -19,7 +19,7 @@ const GUIDE = [
 	{"moves": [&"ground_upper_up_y"], "name": "直挑升龙", "kb": "W + K", "pad": "↑ + Y", "note": "自带升空直切空战"},
 	{"moves": [&"ground_breaker_xxy", &"ground_breaker_y2"], "name": "破甲交织追斩", "kb": "J·J·K·K·J / K·J·K·J", "pad": "X·X·Y·Y·X / Y·X·Y·X", "note": "高削韧升龙直切空连"},
 	{"moves": [&"ground_flurry_xxxy", &"ground_flurry_y2"], "name": "乱舞→血月终结", "kb": "J·J·J·K → K", "pad": "X·X·X·Y → Y", "note": "4段连斩爆发处决"},
-	{"moves": [&"ground_iaido_hold_y", &"iaido_aftershock"], "name": "蓄力拔刀→追闪", "kb": "长按K松开 → K", "pad": "长按Y松开 → Y", "note": "340px贯穿接残月挑"},
+	{"moves": [&"ground_iaido_hold_y", &"iaido_aftershock"], "name": "连段蓄力拔刀", "kb": "JJ/JJJ+长按K → 短按K", "pad": "XX/XXX+长按Y → 短按Y", "note": "连段蓄力拔刀接残月追闪"},
 	{"moves": [&"ground_low_sweep"], "name": "扫地逆浪", "kb": "S + K", "pad": "↓ + Y", "note": "倒地追击再挑起"},
 	{"moves": [&"dash_pierce_x", &"dash_pierce_x2", &"dash_cyclone_y"], "name": "瞬步双刺 / 旋斩", "kb": "L → J·J / K", "pad": "B → X·X / Y", "note": "双连穿影直切连段"},
 	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy", &"air_cyclone_lift"], "name": "滞空风车→回风", "kb": "空 J→K→J", "pad": "空 X→Y→X", "note": "磁吸双旋接再浮空"},

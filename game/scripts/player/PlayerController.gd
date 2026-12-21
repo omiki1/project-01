@@ -30,6 +30,7 @@ const DASH_PERFECT_WINDOW_FRAMES := 6
 const PERFECT_DODGE_COUNTER_WINDOW := 12
 const COYOTE_MAX_FRAMES := 6
 const IAIDO_CHARGE_THRESHOLD := 18
+const IAIDO_COMBO_CHARGE_THRESHOLD := 12
 
 const PLAYER_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 4, "fps": 10.0, "loop": true},
@@ -83,6 +84,7 @@ var _dash_dir: int = 1
 var _hold_heavy_frames: int = 0
 var _iaido_charge_frames: int = 0
 var _iaido_charge_ready_fired: bool = false
+var _pending_iaido_release: bool = false
 var _prev_move_dir_x: int = 0
 var _hit_shake_sign: float = 1.0
 var _dash_start_x: float = 0.0
@@ -224,6 +226,7 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_hold_heavy_frames = 0
 	_iaido_charge_frames = 0
 	_iaido_charge_ready_fired = false
+	_pending_iaido_release = false
 	_prev_holding_heavy = false
 	_move_hit_confirmed = false
 	_move_launched_target = false
@@ -295,8 +298,20 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	else:
 		_hold_heavy_frames = 0
 
-	# Hitstop freeze — keeps InputBuffer alive without decrementing TTL.
+	# Hitstop freeze — keeps InputBuffer & Hold-K charging alive in real time so multi-hit hitstop never slows charge!
 	if runtime.hitstop_frames > 0:
+		if holding_heavy and runtime.is_grounded and not (current_move != null and current_move.move_id == &"ground_iaido_hold_y"):
+			_iaido_charge_frames += 1
+			var hs_ratio := clampf(float(_iaido_charge_frames - 3) / float(maxi(1, IAIDO_COMBO_CHARGE_THRESHOLD - 3)), 0.0, 1.0)
+			if animator != null:
+				animator.set_charge_glow(hs_ratio)
+			if _iaido_charge_frames >= IAIDO_COMBO_CHARGE_THRESHOLD and not _iaido_charge_ready_fired:
+				_iaido_charge_ready_fired = true
+				CombatDirector.charge_ready.emit(self, global_position + Vector2(0.0, -52.0))
+				if slash_vfx != null:
+					slash_vfx.spawn_charge_pulse(global_position + Vector2(0.0, -52.0), true)
+		if heavy_just_released and (_iaido_charge_ready_fired or _iaido_charge_frames >= IAIDO_COMBO_CHARGE_THRESHOLD):
+			_pending_iaido_release = true
 		runtime.hitstop_frames -= 1
 		input_buffer.tick(true)
 		_hit_shake_sign = -_hit_shake_sign
@@ -384,29 +399,40 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 
 
 func _update_iaido_charge(holding_heavy: bool, heavy_just_released: bool) -> void:
-	var can_charge := runtime.is_grounded and state in [State.IDLE, State.RUN, State.ATTACK_RECOVERY]
+	# Allow continuous Hold-K charging seamlessly across IDLE, RUN, and ANY grounded attack!
+	# Mid-combo charging accelerates to 12 frames (0.20s) so JJ+HoldK+TapK and JJJ+HoldK feel razor-snappy.
+	var already_iaido := current_move != null and current_move.move_id == &"ground_iaido_hold_y"
+	var in_attack := state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.ATTACK_RECOVERY]
+	var can_charge := runtime.is_grounded and not already_iaido and state in [
+		State.IDLE, State.RUN, State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.ATTACK_RECOVERY
+	]
+	var threshold := IAIDO_COMBO_CHARGE_THRESHOLD if in_attack else IAIDO_CHARGE_THRESHOLD
+	var release_now := heavy_just_released or _pending_iaido_release
 	if holding_heavy and can_charge:
+		_pending_iaido_release = false
 		_iaido_charge_frames += 1
-		var ratio := clampf(float(_iaido_charge_frames - 4) / float(IAIDO_CHARGE_THRESHOLD - 4), 0.0, 1.0)
+		var ratio := clampf(float(_iaido_charge_frames - 3) / float(maxi(1, threshold - 3)), 0.0, 1.0)
 		animator.set_charge_glow(ratio)
-		if _iaido_charge_frames == 8 or _iaido_charge_frames == 13:
+		if _iaido_charge_frames == 6 or _iaido_charge_frames == 10:
 			if slash_vfx != null:
 				slash_vfx.spawn_charge_pulse(global_position + Vector2(0.0, -52.0), false)
-		if _iaido_charge_frames >= IAIDO_CHARGE_THRESHOLD and not _iaido_charge_ready_fired:
+		if _iaido_charge_frames >= threshold and not _iaido_charge_ready_fired:
 			_iaido_charge_ready_fired = true
 			animator.trigger_hit_flash(3, Color(1.0, 0.94, 0.56))
 			CombatDirector.charge_ready.emit(self, global_position + Vector2(0.0, -52.0))
 			if slash_vfx != null:
 				slash_vfx.spawn_charge_pulse(global_position + Vector2(0.0, -52.0), true)
-	elif heavy_just_released and _iaido_charge_frames >= IAIDO_CHARGE_THRESHOLD and can_charge:
+	elif release_now and (_iaido_charge_frames >= threshold or _iaido_charge_ready_fired) and can_charge:
 		_iaido_charge_frames = 0
 		_iaido_charge_ready_fired = false
+		_pending_iaido_release = false
 		animator.set_charge_glow(0.0)
 		_end_current_move()
 		_start_move(&"ground_iaido_hold_y")
 	elif not holding_heavy:
 		_iaido_charge_frames = 0
 		_iaido_charge_ready_fired = false
+		_pending_iaido_release = false
 		animator.set_charge_glow(0.0)
 
 
@@ -1617,6 +1643,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	_end_current_move()
 	_iaido_charge_frames = 0
 	_iaido_charge_ready_fired = false
+	_pending_iaido_release = false
 	animator.set_charge_glow(0.0)
 	runtime.hp = maxi(0, runtime.hp - effect.damage)
 	runtime.hitstun_frames = effect.hitstun_frames

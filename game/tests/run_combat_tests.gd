@@ -1003,5 +1003,60 @@ func _run_all() -> void:
 		]
 	)
 
+	# T51 (Mid-Combo Hold-K Charge Chains: JJ + Hold K -> Tap K & JJJ + Hold K):
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var d_chg := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	d_chg.global_position = Vector2(85.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	d_chg.reset_physics_interpolation()
+	# Execute J -> J -> Hold K (14f mid-combo accelerated charge!) -> Release K -> Tap K!
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(6)
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(6)
+	_player.inject_test_input(&"attack_heavy", Vector2i(1, 0), 0.0, true)
+	await _step_frames(14)
+	_player.set_test_axes(0.0, Vector2i(1, 0), false)
+	var saw_mid_iaido := false
+	var saw_aftershock := false
+	for cf in range(28):
+		await _step_frames(1)
+		if _player.current_move != null and _player.current_move.move_id == &"ground_iaido_hold_y":
+			saw_mid_iaido = true
+			if _player.move_frame == 10:
+				_player.inject_test_input(&"attack_heavy", Vector2i(1, 0))
+		if _player.current_move != null and _player.current_move.move_id == &"iaido_aftershock":
+			saw_aftershock = true
+	_assert(
+		saw_mid_iaido and saw_aftershock,
+		"Mid-combo JJ + Hold K -> Tap K smoothly chains Charged Iaido -> Aftershock (iaido=%s, aftershock=%s)" % [
+			saw_mid_iaido, saw_aftershock
+		]
+	)
+
+	# Also verify J -> J -> J -> Hold K -> Release triggers Charged Iaido mid-flurry!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(6)
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(6)
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(6)
+	_player.inject_test_input(&"attack_heavy", Vector2i(1, 0), 0.0, true)
+	await _step_frames(14)
+	_player.set_test_axes(0.0, Vector2i(1, 0), false)
+	var saw_jjj_iaido := false
+	for _cf in range(12):
+		await _step_frames(1)
+		if _player.current_move != null and _player.current_move.move_id == &"ground_iaido_hold_y":
+			saw_jjj_iaido = true
+			break
+	_assert(saw_jjj_iaido, "Mid-combo JJJ + Hold K -> Release unleashes Charged Iaido cleanly")
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

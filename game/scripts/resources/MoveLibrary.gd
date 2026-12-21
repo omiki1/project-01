@@ -339,8 +339,8 @@ static func build_default_moves() -> Dictionary:
 	m.startup_frames = 4
 	m.active_frames = 6
 	m.recovery_frames = 14
-	m.cancel_window_start = 10
-	m.cancel_window_end = 18
+	m.cancel_window_start = 9
+	m.cancel_window_end = 22
 	m.dash_cancel_start = 9
 	m.invuln_during_active = true
 	m.allow_whiff_chain = true
@@ -925,11 +925,11 @@ static func build_default_moves() -> Dictionary:
 	m.active_frames = 6
 	m.recovery_frames = 14
 	m.cancel_window_start = 11
-	m.cancel_window_end = 19
+	m.cancel_window_end = 22
 	m.dash_cancel_start = 9
 	m.invuln_during_active = true
 	m.jump_cancel_on_hit = true
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(360.0, -80.0)
 	m.animation_name = &"Attack3"
 	m.vfx_arc_tag = &"iaido_beam"
@@ -1315,6 +1315,9 @@ static func build_default_combo_graph() -> ComboGraphData:
 		_edge(&"ground_low_sweep", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
 		_edge(&"ground_iaido_hold_y", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
 		_edge(&"ground_iaido_hold_y", &"attack_heavy", &"iaido_aftershock", G, ANY, false, false, 10),
+		_edge(&"iaido_aftershock", &"attack_heavy", &"ground_flurry_y2", G, ANY, false, false, 10),
+		_edge(&"iaido_aftershock", &"attack_light", &"ground_x5", G, ANY, false, false, 5),
+		_edge(&"iaido_aftershock", &"attack_light", &"air_x1", A, ANY, false, false, 5),
 		_edge(&"flash_counter", &"attack_heavy", &"ground_launcher_xy", G, ANY, false, false, 10),
 		_edge(&"flash_counter", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
 
