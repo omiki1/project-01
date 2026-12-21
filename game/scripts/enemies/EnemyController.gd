@@ -731,7 +731,7 @@ func _fire_projectile() -> void:
 	proj.arena_half_width = arena_half_width
 	proj.global_position = global_position + Vector2(float(runtime.facing) * 24.0, -56.0)
 	projectile_container.add_child(proj)
-	CombatDirector.swing_started.emit(self, &"light")
+	CombatDirector.swing_started.emit(self, &"feather_dart" if archetype == Archetype.SKY_TENGU else &"arrow")
 	if slash_vfx != null:
 		slash_vfx.spawn_spark_burst(proj.global_position, _aim_dir * 180.0, 7, Color(1.0, 0.92, 0.78), Color(1.0, 0.28, 0.34))
 

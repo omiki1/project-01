@@ -1029,6 +1029,7 @@ func _start_dash(input_dir_x: int) -> void:
 		afterimage_pool.spawn_ghost(animator.sprite, Color(0.24, 0.96, 1.0, 0.80), 0.22)
 	if runtime.is_grounded and slash_vfx != null:
 		slash_vfx.spawn_dust_ring(global_position, 0.65)
+	CombatDirector.swing_started.emit(self, &"dash")
 
 
 func _return_to_locomotion() -> void:
@@ -1261,6 +1262,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.35, 0.35, 1.0))
 	animator.impulse_squash(0.84, 1.18)
 	CombatDirector.reset_combo()
+	CombatDirector.player_damaged.emit(self, effect.damage)
 
 	if runtime.hp <= 0:
 		state = State.DEAD

@@ -177,7 +177,7 @@ func _tick_finish(dt: float) -> void:
 		if _finish_elapsed >= 0.38 and actor.runtime.is_grounded and actor.state == PlayerController.State.IDLE:
 			_sheath_elapsed = 0
 			CombatDirector.play_cinematic_slowmo(0.74, 0.42)
-			arena.combat_audio.play_clip(&"whoosh_light", -12, 0.65)
+			arena.combat_audio.play_clip(&"sword_draw", -9.0, 0.78)
 		elif _finish_elapsed > 2.5:
 			_change(Page.RESULT)
 		return
@@ -187,7 +187,7 @@ func _tick_finish(dt: float) -> void:
 	if previous < 0.65 and _sheath_elapsed >= 0.65:
 		var guard := actor.global_position + Vector2(10 * actor.get_facing(), -52)
 		arena.slash_vfx.spawn_glint_star(guard, Color.WHITE, Color("ffcf78"), 48, 0.22)
-		arena.combat_audio.play_clip(&"hit_armor", -6, 1.38)
+		arena.combat_audio.play_clip(&"sword_sheath", -2.5, 1.02)
 	if _sheath_elapsed >= 1.02:
 		_change(Page.RESULT)
 

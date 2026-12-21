@@ -646,5 +646,17 @@ func _run_all() -> void:
 	var counter_guard_dmg := g_hp1 - g_counter.runtime.hp
 	_assert(counter_guard_dmg >= int(round(float(maxi(1, light_guard_dmg)) * 1.35)), "M4 CounterBot significantly outperforms LightSpamBot on ArmoredGuard (%d vs %d dmg)" % [counter_guard_dmg, light_guard_dmg])
 
+	# T37 (Audio): Verify all 27 CombatAudio banks & 38 real CC0 WAV clips load cleanly with zero missing assets!
+	var audio_audit := _arena.combat_audio.get_bank_audit()
+	_assert(
+		audio_audit["bank_count"] == audio_audit["expected_banks"]
+		and audio_audit["loaded_files"] == audio_audit["expected_files"]
+		and audio_audit["loaded_files"] == 38
+		and (audio_audit["missing"] as Array).is_empty(),
+		"Audio Bank loads all %d/%d CC0 WAV foley clips across %d banks (missing=%s)" % [
+			audio_audit["loaded_files"], audio_audit["expected_files"], audio_audit["bank_count"], str(audio_audit["missing"])
+		]
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

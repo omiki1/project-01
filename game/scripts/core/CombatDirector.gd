@@ -30,6 +30,7 @@ signal hazard_zone_spawned(world_pos: Vector2, width: float, duration: float)
 signal player_healed(amount: int, world_pos: Vector2)
 signal bamboo_sprung(actor: Node, world_pos: Vector2)
 signal room_gate_changed(locked: bool)
+signal player_damaged(player: Node, damage: int)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const MAX_MELEE_TOKENS := 2

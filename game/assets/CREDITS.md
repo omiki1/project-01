@@ -7,6 +7,24 @@ The two external character sprite packs use **CC0 1.0 Universal (Public Domain)*
 | `sprites/player_ninja/` | Martial Hero 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-2](https://luizmelo.itch.io/martial-hero-2) | Playable high-speed swordsman (`Idle`, `Run`, `Jump`, `Fall`, `Attack1`, `Attack2`, `TakeHit`, `Death`) |
 | `sprites/enemy_samurai/` | Martial Hero | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero](https://luizmelo.itch.io/martial-hero) | Arena test enemies (`TrainingDummy`, `StrikerGrunt`, `ArmoredGuard`, `ShadowRonin` with shader palette/aura) |
 
+## Combat Foley & Katana Audio (`audio/sfx/`)
+
+All 38 mastered combat WAVs in `audio/sfx/` (44.1kHz 16-bit PCM mono, `<1.3ms` onset trimmed & layered) are derived exclusively from **CC0 1.0 Universal (Public Domain)** real-foley recordings:
+
+| Asset Pack | Original Author | License | Official Page | Usage in `audio/sfx/` |
+|---|---|---|---|---|
+| 20 Sword Sound Effects (Attacks and Clashes) | StarNinjas (via MedicineStorm) | CC0 1.0 (Public Domain) | [https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes](https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes) | Steel slash edge transients, armor clashes, poise shatter, counter break, Iaido cleave |
+| RPG Sound Pack | artisticdude | CC0 1.0 (Public Domain) | [https://opengameart.org/content/rpg-sound-pack](https://opengameart.org/content/rpg-sound-pack) | Katana unsheath draws, tsuba scabbard lock, light swings, ninja cloth dash snaps |
+| Swishes Sound Pack | artisticdude | CC0 1.0 (Public Domain) | [https://opengameart.org/content/swishes-sound-pack](https://opengameart.org/content/swishes-sound-pack) | High-speed light katana air swishes (`swing_light_1..3`) & arrow flight whip |
+| Swish - Bamboo Stick / Weapon Swoshes | Iwan 'qubodup' Gabovitch | CC0 1.0 (Public Domain) | [https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes](https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes) | Heavy katana swings, launcher upward wind, vacuum dodge whoosh, bamboo spring burst |
+| Impact | Iwan 'qubodup' Gabovitch | CC0 1.0 (Public Domain) | [https://opengameart.org/content/impact](https://opengameart.org/content/impact) | Organic blade flesh-cut bite, metal deflect body, stone slam & wood wall impacts |
+| Punch | Iwan 'qubodup' Gabovitch | CC0 1.0 (Public Domain) | [https://opengameart.org/content/punch](https://opengameart.org/content/punch) | 96kHz visceral chest/sub-impact weight layered under light/heavy/slam/poise-break hits |
+| 100 CC0 SFX | Rubberduck | CC0 1.0 (Public Domain) | [https://opengameart.org/content/100-cc0-sfx](https://opengameart.org/content/100-cc0-sfx) | Shoji paper rip, heavy ground slams, timber seal gate slams, tea shrine ceramic crack |
+| 75 CC0 Breaking / Falling / Hit SFX | Rubberduck | CC0 1.0 (Public Domain) | [https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | Heavy iron plate hits, lantern wood/stone shatter, hollow bamboo clack, enemy stomp |
+| 80 CC0 RPG SFX | Rubberduck | CC0 1.0 (Public Domain) | [https://opengameart.org/content/80-cc0-rpg-sfx](https://opengameart.org/content/80-cc0-rpg-sfx) | Razor blade glint/backstab scrape, oil brazier flame burst, iron gate bolt, soft heal breath |
+| 35 wooden cracks/hits/destructions | Independent.nu (via Pompei2) | CC0 1.0 (Public Domain) | [https://opengameart.org/content/35-wooden-crackshitsdestructions](https://opengameart.org/content/35-wooden-crackshitsdestructions) | Lantern pillar timber shatter & poise armor crack layer |
+| Battle Sound Effects | remaxim | CC0 1.0 (Public Domain) | [https://opengameart.org/content/battle-sound-effects](https://opengameart.org/content/battle-sound-effects) | BowAshigaru bowstring arrow release (`arrow_fire`) & heavy battle swishes |
+
 The seven PNGs in `arena/` (`moonlake`, `pavilion`, `deck`, `lantern`, `portrait`, `title`, `scroll`) were generated for this project with OpenAI image generation. Additional Chapter 1 《月湖残亭》 ink-wash assets (`bamboo_spring.png`, `tea_shrine.png`, `oil_brazier.png`, `shoji_screen.png`, `seal_gate.png`, `bamboo_mid.png`, `torii_landmark.png`, `eaves_fg.png`) were generated/authored specifically for this repository to match the moonlit sumi-e palette and unified `#10131F` outline / `#bfddff` moon-rim standard. The sprite pack licenses above apply only to the character sheets.
 
 Godot draws the parallax layers, animated water, lighting, falling leaves, debug rulers, combat HUD and combat effects procedurally.
