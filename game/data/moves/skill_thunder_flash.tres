@@ -1,0 +1,67 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_ene66"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_dr0kg"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_rfsps"]
+
+[sub_resource type="Resource" id="Resource_y5ote"]
+script = ExtResource("2_dr0kg")
+damage = 14
+poise_damage = 30
+hitstun_frames = 24
+hitstop_frames = 3
+ground_knockback = Vector2(75, 0)
+air_knockback = Vector2(75, -210)
+camera_shake_trauma = 0.42
+camera_punch_px = 14.0
+camera_zoom_punch = 0.04
+
+[sub_resource type="Resource" id="Resource_2kk2d"]
+script = ExtResource("1_ene66")
+start_frame = 3
+end_frame = 5
+box_offset = Vector2(120, -54)
+box_size = Vector2(260, 84)
+effect = SubResource("Resource_y5ote")
+
+[sub_resource type="Resource" id="Resource_ni81f"]
+script = ExtResource("2_dr0kg")
+damage = 18
+poise_damage = 28
+hitstun_frames = 26
+hitstop_frames = 7
+ground_knockback = Vector2(190, -90)
+air_knockback = Vector2(180, -260)
+camera_shake_trauma = 0.68
+camera_punch_px = 18.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.06
+
+[sub_resource type="Resource" id="Resource_3nl18"]
+script = ExtResource("1_ene66")
+segment_index = 1
+start_frame = 6
+end_frame = 9
+box_offset = Vector2(138, -56)
+box_size = Vector2(280, 90)
+effect = SubResource("Resource_ni81f")
+
+[resource]
+script = ExtResource("3_rfsps")
+move_id = &"skill_thunder_flash"
+display_name = "雷切·瞬影斩"
+category = 10
+required_air_state = 2
+motion_style = 5
+startup_frames = 3
+active_frames = 7
+recovery_frames = 11
+cancel_window_start = 8
+cancel_window_end = 18
+dash_cancel_start = 7
+invuln_during_active = true
+self_impulse = Vector2(620, -40)
+self_gravity_scale = 0.12
+hitbox_segments = Array[ExtResource("1_ene66")]([SubResource("Resource_2kk2d"), SubResource("Resource_3nl18")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"flash_counter"

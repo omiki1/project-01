@@ -46,9 +46,58 @@ const AIR_MOVE_POOL: Array[StringName] = [
 	&"air_whirlwind_xy", &"air_cyclone_lift", &"air_slam_y", &"air_helm_y", &"flash_counter",
 ]
 
+## 8 Equipable I / O Active Skills (freely mix & match in Workshop or via presets!)
+const SKILL_ORDER: Array[StringName] = [
+	&"skill_thunder_flash",
+	&"skill_dragon_ascend",
+	&"skill_moon_vortex",
+	&"skill_phantom_barrage",
+	&"skill_crimson_cleave",
+	&"skill_meteor_drop",
+	&"skill_iaido_judgement",
+	&"skill_blade_tempest",
+]
+
+const SKILL_META: Dictionary = {
+	&"skill_thunder_flash": {
+		"name": "雷切·瞬影斩", "short": "雷切瞬影", "cd": 3.5,
+		"color": Color("46e8ff"), "tag": "雷电突进·破招", "desc": "无敌雷闪贯穿300px，58破韧",
+	},
+	&"skill_dragon_ascend": {
+		"name": "烈焰·升龙破", "short": "烈焰升龙", "cd": 4.0,
+		"color": Color("ff9e3d"), "tag": "霸体挑空·升空", "desc": "三段烈焰带飞敌群直切空战",
+	},
+	&"skill_moon_vortex": {
+		"name": "寒月·旋风吸影", "short": "寒月吸影", "cd": 4.5,
+		"color": Color("7ce7ff"), "tag": "260px聚怪·四连", "desc": "吸附周围敌人并四连滞空控制",
+	},
+	&"skill_phantom_barrage": {
+		"name": "绝影·八方瞬斩", "short": "绝影八斩", "cd": 5.5,
+		"color": Color("c774ff"), "tag": "五段暗影·弹墙", "desc": "高速五段紫影乱舞+弹墙终结",
+	},
+	&"skill_crimson_cleave": {
+		"name": "血月·断岳斩", "short": "血月断岳", "cd": 5.0,
+		"color": Color("ff474d"), "tag": "85韧一刀破甲", "desc": "无敌重斩一刀碎重甲并挑飞",
+	},
+	&"skill_meteor_drop": {
+		"name": "天降·陨星裂地", "short": "陨星裂地", "cd": 4.5,
+		"color": Color("ff7630"), "tag": "320px烈焰砸地", "desc": "跃起/空中下砸触发大范围弹地",
+	},
+	&"skill_iaido_judgement": {
+		"name": "居合·空间裂断", "short": "空间裂断", "cd": 6.0,
+		"color": Color("ffd866"), "tag": "380px瞬发居合", "desc": "免蓄力全屏双段拔刀+延迟斩",
+	},
+	&"skill_blade_tempest": {
+		"name": "疾风·护体刀阵", "short": "护体刀阵", "cd": 5.0,
+		"color": Color("54f0a8"), "tag": "360°无敌+回15血", "desc": "震飞敌群挑空并回复15血/刷空冲",
+	},
+}
+
 static var _loaded: bool = false
 static var preset_id: StringName = &"default"
 static var hero_pack_id: StringName = &"ronin_mh3"
+static var skill_i_id: StringName = &"skill_thunder_flash"
+static var skill_o_id: StringName = &"skill_crimson_cleave"
 static var custom_chains: Dictionary = {}
 
 
@@ -66,6 +115,8 @@ static func reset_for_tests() -> void:
 	_loaded = true
 	preset_id = &"default"
 	hero_pack_id = &"ronin_mh3"
+	skill_i_id = &"skill_thunder_flash"
+	skill_o_id = &"skill_crimson_cleave"
 	custom_chains = _default_custom_chains()
 
 
@@ -163,8 +214,68 @@ static func set_preset(new_preset: StringName, persist: bool = true) -> void:
 	ensure_loaded()
 	if new_preset in PRESET_ORDER:
 		preset_id = new_preset
+		match new_preset:
+			&"sky_dancer":
+				skill_i_id = &"skill_dragon_ascend"
+				skill_o_id = &"skill_meteor_drop"
+			&"armor_crusher":
+				skill_i_id = &"skill_moon_vortex"
+				skill_o_id = &"skill_crimson_cleave"
+			&"default":
+				skill_i_id = &"skill_thunder_flash"
+				skill_o_id = &"skill_crimson_cleave"
 		if persist:
 			save_to_disk()
+
+
+static func get_skill_for_slot(slot: StringName) -> StringName:
+	ensure_loaded()
+	return skill_i_id if slot == &"i" else skill_o_id
+
+
+static func set_skill_slot(slot: StringName, skill_id: StringName, persist: bool = true) -> void:
+	ensure_loaded()
+	if not (skill_id in SKILL_ORDER):
+		return
+	if slot == &"i":
+		skill_i_id = skill_id
+	else:
+		skill_o_id = skill_id
+	if persist:
+		save_to_disk()
+
+
+static func cycle_skill_slot(slot: StringName, delta: int = 1) -> StringName:
+	ensure_loaded()
+	var cur := get_skill_for_slot(slot)
+	var idx := SKILL_ORDER.find(cur)
+	if idx < 0:
+		idx = 0
+	var next_id := SKILL_ORDER[posmod(idx + delta, SKILL_ORDER.size())]
+	set_skill_slot(slot, next_id)
+	return next_id
+
+
+static func get_skill_meta(skill_id: StringName) -> Dictionary:
+	return SKILL_META.get(skill_id, SKILL_META[&"skill_thunder_flash"])
+
+
+static func get_skill_synergy_label() -> String:
+	ensure_loaded()
+	var pair := [skill_i_id, skill_o_id]
+	if &"skill_dragon_ascend" in pair and &"skill_meteor_drop" in pair:
+		return "连携推荐【龙陨天坠】：I 升龙带飞 → 空连 → O 陨星裂地弹起"
+	if &"skill_moon_vortex" in pair and &"skill_crimson_cleave" in pair:
+		return "连携推荐【聚怪血月处决】：I 寒月聚怪 → O 85韧一刀破甲处决"
+	if &"skill_thunder_flash" in pair and &"skill_phantom_barrage" in pair:
+		return "连携推荐【雷影极速乱舞】：I 雷闪突进破招 → O 五段紫影瞬上S评"
+	if &"skill_iaido_judgement" in pair and &"skill_blade_tempest" in pair:
+		return "连携推荐【居合攻守全能】：I 全屏裂断压制 → O 护体回血反打"
+	if &"skill_moon_vortex" in pair and &"skill_iaido_judgement" in pair:
+		return "连携推荐【吸影空间斩】：I 旋风聚拢敌群 → O 380px 贯穿全清"
+	if skill_i_id == skill_o_id:
+		return "双槽同技【双重连发】：可连续释放两轮 %s（I→O 互相取消减CD）" % String(get_skill_meta(skill_i_id)["short"])
+	return "自由双技连携：任意招式命中均可接 I / O 取消，I→O 互连额外返还 0.6s 冷却"
 
 
 static func cycle_preset(delta: int) -> void:
@@ -394,6 +505,8 @@ static func save_to_disk() -> void:
 	var payload := {
 		"preset_id": String(preset_id),
 		"hero_pack_id": String(hero_pack_id),
+		"skill_i_id": String(skill_i_id),
+		"skill_o_id": String(skill_o_id),
 		"custom_chains": {},
 	}
 	for cid: StringName in CHAIN_ORDER:
@@ -423,6 +536,12 @@ static func load_from_disk() -> void:
 	var hpid := StringName(parsed.get("hero_pack_id", "ronin_mh3"))
 	if hpid in HERO_PACK_ORDER:
 		hero_pack_id = hpid
+	var si := StringName(parsed.get("skill_i_id", "skill_thunder_flash"))
+	if si in SKILL_ORDER:
+		skill_i_id = si
+	var so := StringName(parsed.get("skill_o_id", "skill_crimson_cleave"))
+	if so in SKILL_ORDER:
+		skill_o_id = so
 	var saved_chains = parsed.get("custom_chains", {})
 	if saved_chains is Dictionary:
 		for cid: StringName in CHAIN_ORDER:

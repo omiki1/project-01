@@ -50,6 +50,7 @@ func _ready() -> void:
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 	CombatDirector.player_healed.connect(_on_player_healed)
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
+	CombatDirector.skill_casted.connect(_on_skill_casted)
 
 
 func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringName) -> void:
@@ -129,6 +130,19 @@ func _on_player_healed(amount: int, world_pos: Vector2) -> void:
 
 func _on_bamboo_sprung(_actor: Node, world_pos: Vector2) -> void:
 	_spawn_unique_callout("翠竹腾空!", world_pos + Vector2(0.0, -74.0), Vector2(0.0, -74.0), Color(0.46, 0.96, 0.72), 16, 0.65)
+
+
+func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
+	if not (actor is Node2D):
+		return
+	var meta := CustomComboManager.get_skill_meta(skill_id)
+	var title := String(meta.get("name", String(skill_id)))
+	var col: Color = meta.get("color", Color(1.0, 0.88, 0.36))
+	var pos := (actor as Node2D).global_position + Vector2(0.0, -124.0)
+	if is_synergy:
+		_spawn_unique_callout("双技连携 · " + title + "  -0.6s", pos, Vector2(0.0, -64.0), Color(1.0, 0.92, 0.42), 20, 0.92)
+	else:
+		_spawn_unique_callout("奥义 · " + title, pos, Vector2(0.0, -60.0), col, 18, 0.82)
 
 
 func _spawn_unique_callout(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float) -> void:

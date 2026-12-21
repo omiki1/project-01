@@ -160,11 +160,23 @@ func _run() -> void:
 	actor.global_position = Vector2(arena.current_room.exit_x + 16.0, CombatArena.FLOOR_Y)
 	await _frames(36)
 	_check(arena.session.is_fighting() and arena.chapter_room_index == 1 and menu.room_banner_title == "壹 · 临湖演武庭", "Ink-wipe transitions cleanly from R0 into R1")
-	# Custom Combo Workshop open/cycle/close & live hero pack swap check
+	# Custom Combo Workshop & I/O Skill Loadout open/cycle/close check
 	_key(KEY_C)
 	_check(menu.page == Page.WORKSHOP and tree.paused, "C key opens Custom Combo Workshop and pauses combat")
 	_key(KEY_RIGHT)
 	_check(CustomComboManager.preset_id != &"default", "Workshop cycles combat preset cleanly")
+	_key(KEY_DOWN)
+	_key(KEY_DOWN)
+	var prev_i := CustomComboManager.skill_i_id
+	var prev_o := CustomComboManager.skill_o_id
+	_key(KEY_ENTER)
+	_check(menu.ws_row == 2 and CustomComboManager.skill_i_id != prev_i, "Workshop Row 2 cycles I active skill slot")
+	_key(KEY_RIGHT)
+	_key(KEY_ENTER)
+	_check(menu.ws_col == 1 and CustomComboManager.skill_o_id != prev_o, "Workshop Row 2 switches to O slot and cycles O active skill")
+	var prev_i2 := CustomComboManager.skill_i_id
+	_key(KEY_I)
+	_check(CustomComboManager.skill_i_id != prev_i2, "I key quick-cycles I skill inside Workshop")
 	_key(KEY_C)
 	_check(arena.session.is_fighting() and not tree.paused, "C key closes Workshop directly back into combat")
 	CustomComboManager.reset_for_tests()

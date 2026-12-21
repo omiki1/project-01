@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_huuyl"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_6ex2h"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_m3h1t"]
+
+[sub_resource type="Resource" id="Resource_sgu8s"]
+script = ExtResource("2_6ex2h")
+damage = 24
+poise_damage = 35
+hitstun_frames = 26
+hitstop_frames = 4
+ground_knockback = Vector2(120, -80)
+air_knockback = Vector2(120, -210)
+camera_shake_trauma = 0.56
+camera_punch_px = 16.0
+camera_zoom_punch = 0.05
+
+[sub_resource type="Resource" id="Resource_j4x67"]
+script = ExtResource("1_huuyl")
+end_frame = 7
+box_offset = Vector2(168, -56)
+box_size = Vector2(380, 92)
+effect = SubResource("Resource_sgu8s")
+
+[sub_resource type="Resource" id="Resource_wivdn"]
+script = ExtResource("2_6ex2h")
+damage = 28
+poise_damage = 30
+hitstun_frames = 28
+hitstop_frames = 9
+ground_knockback = Vector2(420, -165)
+air_knockback = Vector2(420, -220)
+causes_wall_bounce = true
+camera_shake_trauma = 0.84
+camera_punch_px = 24.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.08
+
+[sub_resource type="Resource" id="Resource_bl4k3"]
+script = ExtResource("1_huuyl")
+segment_index = 1
+start_frame = 8
+end_frame = 11
+box_offset = Vector2(174, -58)
+box_size = Vector2(380, 98)
+effect = SubResource("Resource_wivdn")
+
+[resource]
+script = ExtResource("3_m3h1t")
+move_id = &"skill_iaido_judgement"
+display_name = "居合·空间裂断"
+category = 10
+required_air_state = 2
+motion_style = 5
+active_frames = 8
+recovery_frames = 13
+cancel_window_start = 10
+cancel_window_end = 21
+dash_cancel_start = 9
+invuln_during_active = true
+self_impulse = Vector2(540, 0)
+self_gravity_scale = 0.1
+hitbox_segments = Array[ExtResource("1_huuyl")]([SubResource("Resource_j4x67"), SubResource("Resource_bl4k3")])
+vfx_arc_tag = &"iaido_beam"

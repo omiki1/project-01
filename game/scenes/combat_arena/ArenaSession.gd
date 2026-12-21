@@ -359,13 +359,26 @@ func _handle_workshop_key(key: Key) -> void:
 	if key in [KEY_ESCAPE, KEY_C]:
 		_back()
 		return
+	# Quick-cycle I / O skill slots directly from anywhere in the Workshop!
+	if key == KEY_I:
+		menu.ws_row = 2
+		menu.ws_col = 0
+		CustomComboManager.cycle_skill_slot(&"i", 1)
+		menu.queue_redraw()
+		return
+	if key == KEY_O:
+		menu.ws_row = 2
+		menu.ws_col = 1
+		CustomComboManager.cycle_skill_slot(&"o", 1)
+		menu.queue_redraw()
+		return
 	if key in [KEY_UP, KEY_W]:
-		menu.ws_row = posmod(menu.ws_row - 1, 5)
+		menu.ws_row = posmod(menu.ws_row - 1, 6)
 		menu.ws_col = 0
 		menu.queue_redraw()
 		return
 	if key in [KEY_DOWN, KEY_S]:
-		menu.ws_row = posmod(menu.ws_row + 1, 5)
+		menu.ws_row = posmod(menu.ws_row + 1, 6)
 		menu.ws_col = 0
 		menu.queue_redraw()
 		return
@@ -380,8 +393,22 @@ func _handle_workshop_key(key: Key) -> void:
 			arena.player.apply_hero_pack(CustomComboManager.hero_pack_id, false)
 			menu.queue_redraw()
 		return
+	if menu.ws_row == 2:
+		var slot_key: StringName = &"i" if menu.ws_col == 0 else &"o"
+		match key:
+			KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
+				menu.ws_col = 1 - clampi(menu.ws_col, 0, 1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_J, KEY_SPACE:
+				CustomComboManager.cycle_skill_slot(slot_key, 1)
+			KEY_K, KEY_BACKSPACE:
+				CustomComboManager.cycle_skill_slot(slot_key, -1)
+			KEY_R:
+				CustomComboManager.set_skill_slot(&"i", &"skill_thunder_flash")
+				CustomComboManager.set_skill_slot(&"o", &"skill_crimson_cleave")
+		menu.queue_redraw()
+		return
 
-	var ci := clampi(menu.ws_row - 2, 0, 2)
+	var ci := clampi(menu.ws_row - 3, 0, 2)
 	var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 	var chain := CustomComboManager.get_editable_chain(cid)
 	var max_col := mini(chain.size(), CustomComboManager.MAX_CHAIN_STEPS - 1)

@@ -7,9 +7,9 @@ const PAPER := Color("fff2d7")
 const GOLD := Color("edc888")
 const MUTED := Color("b3c4d8")
 const CYAN := Color("88eefb")
-const KEYBOARD := [["A D", "移动"], ["Space", "跳跃"], ["J", "轻击"], ["K", "重击"], ["L", "瞬步"], ["S + Space", "下落"]]
-const GAMEPAD := [["摇杆", "移动"], ["A", "跳跃"], ["X", "轻击"], ["Y", "重击"], ["B", "瞬步"], ["↓ + A", "下落"]]
-const SHORTCUTS := [["C", "自创连段"], ["V", "换动作"], ["Tab", "卷轴"], ["H", "简表"], ["R", "重置"], ["Esc", "暂停"]]
+const KEYBOARD := [["A D", "移动"], ["Space", "跳跃"], ["J", "轻击"], ["K", "重击"], ["I O", "双技"], ["L", "瞬步"], ["S+Space", "下落"]]
+const GAMEPAD := [["摇杆", "移动"], ["A", "跳跃"], ["X", "轻击"], ["Y", "重击"], ["LB RB", "双技"], ["B", "瞬步"], ["↓+A", "下落"]]
+const SHORTCUTS := [["C", "工坊"], ["V", "动作"], ["Tab", "卷轴"], ["H", "简表"], ["R", "重置"], ["Esc", "暂停"]]
 const PAD_SHORTCUTS := [["View", "招式卷轴"], ["Start", "暂停"]]
 
 const GUIDE = [
@@ -98,6 +98,7 @@ func _draw() -> void:
 	var pad := CombatDirector.last_input_device == &"gamepad"
 	_fade(0.0, 130, Color("040a1bd6"), Color("040a1b00"))
 	_draw_status()
+	_draw_skill_slots(pad)
 	if not CombatDirector.show_debug_hud:
 		_draw_wave()
 	if CombatDirector.combo_count > 0:
@@ -161,6 +162,49 @@ func _draw_status() -> void:
 	_text(Vector2(114, 96), "%s  ·  %s" % [pack_short, style_short], 13, badge_col)
 
 
+func _draw_skill_slots(pad: bool) -> void:
+	CustomComboManager.ensure_loaded()
+	var slots := [
+		{"key": "LB" if pad else "I", "id": CustomComboManager.skill_i_id, "cd": player.skill_i_cd, "max_cd": player.skill_i_max_cd},
+		{"key": "RB" if pad else "O", "id": CustomComboManager.skill_o_id, "cd": player.skill_o_cd, "max_cd": player.skill_o_max_cd},
+	]
+	var cur_mid: StringName = player.current_move.move_id if player.current_move != null else &""
+	for i in range(2):
+		var s: Dictionary = slots[i]
+		var sk_id: StringName = s["id"]
+		var meta: Dictionary = CustomComboManager.get_skill_meta(sk_id)
+		var col: Color = meta.get("color", CYAN)
+		var cd_rem: float = float(s["cd"])
+		var cd_max: float = maxf(0.1, float(s["max_cd"]))
+		var ready: bool = cd_rem <= 0.0
+		var active: bool = cur_mid == sk_id
+		var x := 398.0 + float(i) * 158.0
+		var card := Rect2(x, 30.0, 148.0, 44.0)
+
+		draw_rect(card, Color("091224e6"))
+		if not ready:
+			var frac := clampf(1.0 - cd_rem / cd_max, 0.0, 1.0)
+			draw_rect(Rect2(card.position.x + 1.0, card.position.y + 1.0, (card.size.x - 2.0) * frac, card.size.y - 2.0), Color(col.r, col.g, col.b, 0.16))
+		elif active:
+			draw_rect(card.grow(2.0), Color(col.r, col.g, col.b, 0.28))
+		var border_col := Color(col.r, col.g, col.b, 0.95 if (ready or active) else 0.34)
+		draw_rect(card, border_col, false, 2.0 if active else (1.5 if ready else 1.0))
+
+		# Key cap on left
+		var cap := Rect2(x + 5.0, 35.0, 32.0, 34.0)
+		draw_rect(cap, Color("131f36f2"))
+		draw_rect(cap, border_col, false, 1.2)
+		_text(Vector2(cap.position.x + 16.0, cap.position.y + 23.0), String(s["key"]), 15, col if ready else MUTED, HORIZONTAL_ALIGNMENT_CENTER, _title)
+
+		# Skill name + status / countdown
+		var short_name := String(meta.get("short", String(sk_id)))
+		_text(Vector2(x + 44.0, 50.0), short_name, 14, PAPER if ready else MUTED)
+		if ready:
+			_text(Vector2(x + 44.0, 67.0), "就绪  ·  可取消", 11, col)
+		else:
+			_text(Vector2(x + 44.0, 67.0), "冷却  %.1fs" % cd_rem, 11, GOLD)
+
+
 func _draw_wave() -> void:
 	var right := size.x - 36
 	_text(Vector2(right, 48), _wave, 25, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, _title)
@@ -218,20 +262,20 @@ func _draw_controls(pad: bool) -> void:
 		x -= _key_hint(x, y, shortcuts[i], true)
 	if player.state == PlayerController.State.PERFECT_DODGE_WINDOW:
 		var prompt := "极限闪避   X / Y  一闪反击" if pad else "极限闪避   J / K  一闪反击"
-		_text(Vector2(size.x * 0.5, 82), prompt, 21, CYAN, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(size.x * 0.5, 112), prompt, 21, CYAN, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _key_hint(x: float, y: float, item: Array, right: bool) -> float:
-	var key_width := maxf(26, _body.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16)
-	var width := key_width + 10 + _body.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var key_width := maxf(26, _body.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14)
+	var width := key_width + 8 + _body.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	if right:
 		x -= width
 	var rect := Rect2(x, y - 13, key_width, 26)
 	draw_rect(rect, Color("10192cf5"))
 	draw_rect(rect, Color("c59e6a") if right else Color("78879a"), false, 1)
-	_text(Vector2(x + key_width / 2, y + 5), item[0], 14, GOLD if right else PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(x + key_width + 10, y + 5), item[1], 15, PAPER)
-	return width + 25
+	_text(Vector2(x + key_width / 2, y + 5), item[0], 13, GOLD if right else PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(x + key_width + 8, y + 5), item[1], 14, PAPER)
+	return width + 18
 
 
 func _draw_guide(pad: bool) -> void:

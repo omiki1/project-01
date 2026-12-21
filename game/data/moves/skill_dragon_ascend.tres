@@ -1,0 +1,91 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_uhypq"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_ts5vo"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_wfeg2"]
+
+[sub_resource type="Resource" id="Resource_0malp"]
+script = ExtResource("2_ts5vo")
+damage = 12
+poise_damage = 16
+hitstun_frames = 20
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(50, -320)
+pull_inward = true
+camera_shake_trauma = 0.26
+camera_punch_px = 8.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_ng3hn"]
+script = ExtResource("1_uhypq")
+box_offset = Vector2(60, -64)
+box_size = Vector2(138, 118)
+effect = SubResource("Resource_0malp")
+
+[sub_resource type="Resource" id="Resource_wqp4j"]
+script = ExtResource("2_ts5vo")
+damage = 14
+poise_damage = 16
+hitstun_frames = 22
+hitstop_frames = 3
+ground_knockback = Vector2(60, 0)
+air_knockback = Vector2(55, -360)
+pull_inward = true
+camera_shake_trauma = 0.34
+camera_punch_px = 10.0
+
+[sub_resource type="Resource" id="Resource_xt204"]
+script = ExtResource("1_uhypq")
+segment_index = 1
+start_frame = 7
+end_frame = 9
+box_offset = Vector2(64, -78)
+box_size = Vector2(142, 130)
+effect = SubResource("Resource_wqp4j")
+
+[sub_resource type="Resource" id="Resource_lan6b"]
+script = ExtResource("2_ts5vo")
+damage = 18
+poise_damage = 18
+hitstun_frames = 25
+hitstop_frames = 6
+ground_knockback = Vector2(75, 0)
+air_knockback = Vector2(70, -400)
+is_launcher = true
+launch_velocity = Vector2(75, -635)
+juggle_cost = 1
+camera_shake_trauma = 0.56
+camera_punch_px = 15.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.05
+camera_lift_bias = -60.0
+
+[sub_resource type="Resource" id="Resource_rodj1"]
+script = ExtResource("1_uhypq")
+segment_index = 2
+start_frame = 10
+end_frame = 13
+box_offset = Vector2(68, -90)
+box_size = Vector2(150, 144)
+effect = SubResource("Resource_lan6b")
+
+[resource]
+script = ExtResource("3_wfeg2")
+move_id = &"skill_dragon_ascend"
+display_name = "烈焰·升龙破"
+category = 10
+required_air_state = 2
+motion_style = 1
+active_frames = 10
+recovery_frames = 11
+cancel_window_start = 11
+cancel_window_end = 22
+dash_cancel_start = 10
+jump_cancel_on_hit = true
+auto_rise_with_launch = true
+invuln_during_active = true
+self_impulse = Vector2(165, -640)
+self_gravity_scale = 0.68
+hitbox_segments = Array[ExtResource("1_uhypq")]([SubResource("Resource_ng3hn"), SubResource("Resource_xt204"), SubResource("Resource_rodj1")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"launcher"

@@ -31,6 +31,7 @@ signal player_healed(amount: int, world_pos: Vector2)
 signal bamboo_sprung(actor: Node, world_pos: Vector2)
 signal room_gate_changed(locked: bool)
 signal player_damaged(player: Node, damage: int)
+signal skill_casted(actor: Node, slot: StringName, skill_id: StringName, is_chain_synergy: bool)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const MAX_MELEE_TOKENS := 2
@@ -193,28 +194,28 @@ func record_player_hit(
 		impact_flash_requested.emit(0.54, Color(1.0, 0.84, 0.28), true)
 
 	var kind: StringName = &"light"
-	if move_id in [&"ground_iaido_hold_y", &"iaido_aftershock"]:
+	if move_id in [&"ground_iaido_hold_y", &"iaido_aftershock", &"skill_iaido_judgement"]:
 		kind = &"iaido_beam"
 		impact_flash_requested.emit(0.62, Color(1.0, 0.86, 0.36), true)
-	elif move_id == &"flash_counter":
+	elif move_id in [&"flash_counter", &"skill_thunder_flash"]:
 		kind = &"flash_counter"
 		impact_flash_requested.emit(0.60, Color(0.75, 0.98, 1.0), true)
-	elif move_id in [&"ground_x5", &"air_x4"]:
+	elif move_id in [&"ground_x5", &"air_x4", &"skill_phantom_barrage"]:
 		kind = &"phantom"
 		impact_flash_requested.emit(0.48, Color(0.78, 0.42, 1.0), true)
-	elif move_id in [&"ground_flurry_y2", &"ground_heavy_y3", &"ground_x4_y"]:
+	elif move_id in [&"ground_flurry_y2", &"ground_heavy_y3", &"ground_x4_y", &"skill_crimson_cleave"]:
 		kind = &"crimson_exec"
 		impact_flash_requested.emit(0.56 if effect.hitstop_frames >= 6 else 0.28, Color(1.0, 0.30, 0.28), effect.hitstop_frames >= 6)
 	elif move_id == &"ground_flurry_xxxy":
 		kind = &"flurry"
 		impact_flash_requested.emit(0.46 if effect.hitstop_frames >= 5 else 0.24, Color(1.0, 0.50, 0.26), effect.hitstop_frames >= 5)
-	elif move_id in [&"ground_x4", &"dash_cyclone_y", &"air_whirlwind_xy", &"air_x3"]:
+	elif move_id in [&"ground_x4", &"dash_cyclone_y", &"air_whirlwind_xy", &"air_x3", &"skill_moon_vortex", &"skill_blade_tempest"]:
 		kind = &"whirlwind"
 		impact_flash_requested.emit(0.28, Color(0.45, 0.94, 1.0), effect.hitstop_frames >= 4)
-	elif effect.is_ground_slam:
+	elif effect.is_ground_slam or move_id == &"skill_meteor_drop":
 		kind = &"slam"
 		impact_flash_requested.emit(0.48, Color(1.0, 0.65, 0.28), true)
-	elif launched or effect.is_launcher or move_id in [&"ground_breaker_y2", &"air_cyclone_lift"]:
+	elif launched or effect.is_launcher or move_id in [&"ground_breaker_y2", &"air_cyclone_lift", &"skill_dragon_ascend"]:
 		kind = &"launcher"
 		impact_flash_requested.emit(0.30, Color(1.0, 0.80, 0.38), true)
 	elif effect.hitstop_frames >= 5:

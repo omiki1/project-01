@@ -135,6 +135,7 @@ func _ready() -> void:
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
 	CombatDirector.player_healed.connect(_on_player_healed)
+	CombatDirector.skill_casted.connect(_on_skill_casted)
 
 
 func _load_vfx_sheets() -> void:
@@ -397,6 +398,29 @@ func _on_bamboo_sprung(_actor: Node, world_pos: Vector2) -> void:
 func _on_player_healed(_amount: int, world_pos: Vector2) -> void:
 	spawn_shockwave(world_pos, 84.0, Color(0.36, 0.91, 0.71), 0.28)
 	spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 12, Color(0.86, 1.0, 0.94), Color(0.36, 0.91, 0.71))
+
+
+func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
+	if not (actor is Node2D):
+		return
+	var pos := (actor as Node2D).global_position + Vector2(0.0, -54.0)
+	var meta := CustomComboManager.get_skill_meta(skill_id)
+	var col: Color = meta.get("color", Color.CYAN)
+	spawn_shockwave(pos, 132.0 if is_synergy else 96.0, col, 0.28)
+	spawn_spark_burst(pos, Vector2(0.0, -180.0), 16 if is_synergy else 10, Color(1.0, 0.98, 0.90), col)
+	if is_synergy:
+		spawn_glint_star(pos, Color(1.0, 0.98, 0.86), Color(1.0, 0.78, 0.26), 88.0, 0.24)
+	match skill_id:
+		&"skill_thunder_flash":
+			spawn_sprite_fx(&"fx_lightning_bolt", pos + Vector2(0.0, -24.0), 1, Vector2(1.5, 1.5), 0.0, 0.26, col)
+		&"skill_dragon_ascend", &"skill_crimson_cleave", &"skill_meteor_drop":
+			spawn_sprite_fx(&"fx_fire_burst", pos + Vector2(0.0, 12.0), 1, Vector2(1.9, 1.9), 0.0, 0.30, col)
+		&"skill_moon_vortex", &"skill_blade_tempest":
+			spawn_sprite_fx(&"hit_burst_ring", pos, 1, Vector2(1.55, 1.55), 0.0, 0.28, col)
+		&"skill_phantom_barrage":
+			spawn_sprite_fx(&"slash_phantom_arc", pos, 1, Vector2(1.7, 1.7), 0.0, 0.26, col)
+		&"skill_iaido_judgement":
+			spawn_sprite_fx(&"hit_star_explode", pos, 1, Vector2(1.5, 1.5), 0.0, 0.26, col)
 
 
 func _spawn_custom_debris(origin: Vector2, hit_dir: int, col: Color, edge: Color, count: int) -> void:

@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_u7gha"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_inisr"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_kof44"]
+
+[sub_resource type="Resource" id="Resource_wcb4n"]
+script = ExtResource("2_inisr")
+damage = 48
+poise_damage = 85
+hitstun_frames = 30
+hitstop_frames = 9
+ground_knockback = Vector2(260, -150)
+air_knockback = Vector2(260, -290)
+is_launcher = true
+launch_velocity = Vector2(140, -560)
+juggle_cost = 1
+causes_wall_bounce = true
+camera_shake_trauma = 0.82
+camera_punch_px = 24.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.08
+
+[sub_resource type="Resource" id="Resource_5clhl"]
+script = ExtResource("1_u7gha")
+start_frame = 7
+end_frame = 12
+box_offset = Vector2(112, -62)
+box_size = Vector2(236, 124)
+effect = SubResource("Resource_wcb4n")
+
+[resource]
+script = ExtResource("3_kof44")
+move_id = &"skill_crimson_cleave"
+display_name = "血月·断岳斩"
+category = 10
+required_air_state = 2
+startup_frames = 7
+active_frames = 6
+recovery_frames = 14
+cancel_window_start = 12
+cancel_window_end = 23
+dash_cancel_start = 11
+jump_cancel_on_hit = true
+invuln_during_active = true
+self_impulse = Vector2(310, 0)
+self_gravity_scale = 0.28
+hitbox_segments = Array[ExtResource("1_u7gha")]([SubResource("Resource_5clhl")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"crimson_exec"

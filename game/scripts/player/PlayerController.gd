@@ -66,6 +66,11 @@ var _move_hit_confirmed: bool = false
 var _move_launched_target: bool = false
 var _custom_chain_id: StringName = &""
 var _custom_step_idx: int = -1
+var skill_i_cd: float = 0.0
+var skill_o_cd: float = 0.0
+var skill_i_max_cd: float = 3.5
+var skill_o_max_cd: float = 5.0
+var _last_skill_slot: StringName = &""
 var _segment_vfx_fired: Dictionary = {}
 var _startup_glint_fired: bool = false
 var _sheath_glint_fired: bool = false
@@ -204,6 +209,9 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_state_frame = 0
 	_coyote_frames = 0
 	_dash_cooldown_frames = 0
+	skill_i_cd = 0.0
+	skill_o_cd = 0.0
+	_last_skill_slot = &""
 	_drop_through_frames = 0
 	collision_mask = (1 << 0) | (1 << 8)
 	_perfect_counter_frames = 0
@@ -308,6 +316,10 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 
 	# Update Hold-K/Y Charged Iaido gauge while grounded in locomotion or finishing recovery
 	_update_iaido_charge(holding_heavy, heavy_just_released)
+	if skill_i_cd > 0.0:
+		skill_i_cd = maxf(0.0, skill_i_cd - delta)
+	if skill_o_cd > 0.0:
+		skill_o_cd = maxf(0.0, skill_o_cd - delta)
 
 	_state_frame += 1
 	match state:
@@ -404,9 +416,18 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 		animator.set_facing(runtime.facing)
 	_prev_move_dir_x = new_dir_x
 
-	# Priority: Dash > Jump / Enemy Step > Heavy > Light
-	var buffered := input_buffer.peek_highest_priority([&"dash", &"jump", &"attack_heavy", &"attack_light"])
+	# Priority: Dash > Ready I/O Active Skill > Jump / Enemy Step > Heavy > Light
+	var loco_actions: Array[StringName] = [&"dash"]
+	if skill_i_cd <= 0.0:
+		loco_actions.append(&"skill_i")
+	if skill_o_cd <= 0.0:
+		loco_actions.append(&"skill_o")
+	loco_actions.append_array([&"jump", &"attack_heavy", &"attack_light"])
+	var buffered := input_buffer.peek_highest_priority(loco_actions)
 	if buffered != null:
+		if buffered.action in [&"skill_i", &"skill_o"]:
+			if _try_cast_buffered_skill(false):
+				return
 		if buffered.action == &"dash" and _can_dash():
 			input_buffer.consume_entry(buffered)
 			if not runtime.is_grounded and _try_air_blink_chase():
@@ -464,6 +485,11 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 			return
 		_start_dash(dash_entry.direction_snapshot.x)
 		return
+
+	# Priority 1.2: Active Skill Cancel (any normal attack OR cross-slot I <-> O skill synergy!)
+	if move_frame >= 4 and (_move_hit_confirmed or move_frame >= current_move.startup_frames):
+		if _try_cast_buffered_skill(true):
+			return
 
 	# Priority 1.5: Mid-air Enemy Step Stomp cancel (Ninja Gaiden Wind Path / DMC Enemy Step)
 	if not runtime.is_grounded and move_frame >= 4 and input_buffer.has_action(&"jump"):
@@ -530,9 +556,10 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, move_vec.x * 190.0, 620.0 * delta)
 		var g_scale := current_move.self_gravity_scale
-		if current_move.category == MoveData.MoveCategory.AIR_SLAM and move_frame < current_move.startup_frames:
-			g_scale = 0.14
-			velocity.y = clampf(velocity.y, -130.0, 35.0)
+		if (current_move.category == MoveData.MoveCategory.AIR_SLAM or current_move.move_id == &"skill_meteor_drop") and move_frame < current_move.startup_frames:
+			g_scale = 0.18 if current_move.move_id != &"skill_meteor_drop" else 0.55
+			if current_move.move_id != &"skill_meteor_drop":
+				velocity.y = clampf(velocity.y, -130.0, 35.0)
 		velocity.y = minf(velocity.y + GRAVITY * g_scale * delta, MAX_FALL_SPEED)
 
 	if current_move.invuln_during_active and move_frame >= current_move.startup_frames and move_frame < current_move.startup_frames + current_move.active_frames:
@@ -765,6 +792,8 @@ func _emit_blade_trail_sample(m: MoveData, f: int) -> void:
 
 
 func _tick_dash(delta: float) -> void:
+	if _state_frame >= 2 and _try_cast_buffered_skill(true):
+		return
 	if runtime.is_grounded and _state_frame >= 2:
 		var atk := input_buffer.peek_highest_priority([&"attack_heavy", &"attack_light"])
 		if atk != null and _try_start_move_from_edge(&"NONE", atk, true):
@@ -921,10 +950,118 @@ func _end_current_move() -> void:
 func _enter_attack_recovery_after_land() -> void:
 	if current_move == null:
 		return
+	if current_move.move_id == &"skill_meteor_drop":
+		_trigger_meteor_land_shockwave()
 	move_frame = current_move.startup_frames + current_move.active_frames
 	hitbox.deactivate()
 	if slash_vfx != null:
 		slash_vfx.spawn_dust_ring(global_position, 1.35)
+
+
+func _try_cast_buffered_skill(is_cancel: bool) -> bool:
+	var ready_actions: Array[StringName] = []
+	if skill_i_cd <= 0.0:
+		ready_actions.append(&"skill_i")
+	if skill_o_cd <= 0.0:
+		ready_actions.append(&"skill_o")
+	if ready_actions.is_empty():
+		return false
+	var entry := input_buffer.peek_highest_priority(ready_actions)
+	if entry == null:
+		return false
+	var slot: StringName = &"i" if entry.action == &"skill_i" else &"o"
+	var skill_id := CustomComboManager.get_skill_for_slot(slot)
+	if not moves.has(skill_id):
+		return false
+
+	# Check I <-> O Skill Chain Synergy (canceling one skill into the other refunds 0.6s CD!)
+	var is_synergy := is_cancel and current_move != null and current_move.category == MoveData.MoveCategory.ACTIVE_SKILL and _last_skill_slot != &"" and _last_skill_slot != slot
+	if is_synergy:
+		if _last_skill_slot == &"i":
+			skill_i_cd = maxf(0.0, skill_i_cd - 0.6)
+		else:
+			skill_o_cd = maxf(0.0, skill_o_cd - 0.6)
+
+	input_buffer.consume_entry(entry)
+	if entry.direction_snapshot.x != 0:
+		runtime.facing = entry.direction_snapshot.x
+		animator.set_facing(runtime.facing)
+
+	var meta := CustomComboManager.get_skill_meta(skill_id)
+	var cd_val := float(meta.get("cd", 4.0))
+	if slot == &"i":
+		skill_i_max_cd = cd_val
+		skill_i_cd = cd_val
+	else:
+		skill_o_max_cd = cd_val
+		skill_o_cd = cd_val
+
+	if current_move != null:
+		_end_current_move()
+	_last_skill_slot = slot
+	_execute_skill_special_onset(skill_id)
+	_start_move(skill_id)
+	CombatDirector.skill_casted.emit(self, slot, skill_id, is_synergy)
+	return true
+
+
+func _execute_skill_special_onset(skill_id: StringName) -> void:
+	match skill_id:
+		&"skill_moon_vortex":
+			# Magnetic 260px vacuum pulling nearby enemies straight into the cyclone!
+			if enemy_container != null:
+				var pull_center := global_position + Vector2(float(runtime.facing) * 56.0, 0.0)
+				for child: Node in enemy_container.get_children():
+					if not (child is EnemyController):
+						continue
+					var e := child as EnemyController
+					if e.state == EnemyController.State.DEAD:
+						continue
+					if e.global_position.distance_to(global_position) <= 265.0:
+						e.global_position.x = lerpf(e.global_position.x, pull_center.x, 0.55)
+						e.reset_physics_interpolation()
+		&"skill_blade_tempest":
+			# Defensive gale heals +15 HP and refreshes mid-air mobility!
+			var before_hp := runtime.hp
+			runtime.hp = mini(runtime.max_hp, runtime.hp + 15)
+			var healed := runtime.hp - before_hp
+			runtime.air_dash_remaining = 1
+			runtime.air_combo_used = false
+			if healed > 0:
+				CombatDirector.player_healed.emit(healed, global_position + Vector2(0.0, -56.0))
+		&"skill_meteor_drop":
+			# Leap high if grounded so the player arcs up and slams straight down!
+			if runtime.is_grounded:
+				global_position.y -= 18.0
+				velocity.y = -470.0
+				runtime.is_grounded = false
+
+
+func _trigger_meteor_land_shockwave() -> void:
+	CombatDirector.slam_impacted.emit(self, global_position)
+	CombatDirector.camera_impulse_requested.emit(0.76, 0.06, 0.0, Vector2(0.0, 18.0))
+	if enemy_container == null:
+		return
+	var aoe_eff := HitEffectData.new()
+	aoe_eff.damage = 22
+	aoe_eff.poise_damage = 36
+	aoe_eff.hitstun_frames = 24
+	aoe_eff.hitstop_frames = 4
+	aoe_eff.is_launcher = true
+	aoe_eff.launch_velocity = Vector2(90.0, -440.0)
+	aoe_eff.ground_knockback = Vector2(180.0, -320.0)
+	aoe_eff.air_knockback = Vector2(160.0, -360.0)
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var e := child as EnemyController
+		if e.state == EnemyController.State.DEAD:
+			continue
+		if absf(e.global_position.x - global_position.x) <= 220.0 and absf(e.global_position.y - global_position.y) <= 130.0:
+			var dir := 1 if e.global_position.x >= global_position.x else -1
+			var out := e.receive_hit(aoe_eff, dir, &"skill_meteor_drop", global_position)
+			if not bool(out.get("ignored", false)):
+				CombatDirector.record_player_hit(self, e, aoe_eff, &"skill_meteor_drop", "天降·陨星震波", e.global_position + Vector2(0.0, -48.0), dir, out)
 
 
 func _can_jump() -> bool:
@@ -1106,6 +1243,7 @@ func _start_dash(input_dir_x: int) -> void:
 func _return_to_locomotion() -> void:
 	_custom_chain_id = &""
 	_custom_step_idx = -1
+	_last_skill_slot = &""
 	state = State.IDLE if runtime.is_grounded else State.AIR_FALL
 	_state_frame = 0
 	animator.reset_transform_scale(runtime.facing)

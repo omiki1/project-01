@@ -732,5 +732,84 @@ func _run_all() -> void:
 		"Custom Combo Builder executes 4-step custom sequence with repeated move cleanly (%s, poise=%d)" % [str(observed_custom), c_stats["poise"]]
 	)
 
+	# T42 (I / O Active Skills): Equip Moon Vortex (I) + Crimson Cleave (O), test vacuum pull, I->O synergy -0.6s CD refund, 85-poise shatter, and Tempest +15 HP heal!
+	CustomComboManager.reset_for_tests()
+	CustomComboManager.set_skill_slot(&"i", &"skill_moon_vortex", false)
+	CustomComboManager.set_skill_slot(&"o", &"skill_crimson_cleave", false)
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_sk := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	g_sk.global_position = Vector2(185.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	g_sk.reset_physics_interpolation()
+	var sk_synergy_seen: Array[bool] = [false]
+	var sk_poise_broken: Array[bool] = [false]
+	var sk_syn_cb := func(_a: Node, _sl: StringName, _sid: StringName, is_syn: bool) -> void:
+		if is_syn:
+			sk_synergy_seen[0] = true
+	var sk_pb_cb := func(_t: Node, _p: Vector2) -> void:
+		sk_poise_broken[0] = true
+	CombatDirector.skill_casted.connect(sk_syn_cb)
+	CombatDirector.poise_broken.connect(sk_pb_cb)
+	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
+	await _step_frames(7)
+	var pulled_in := g_sk.global_position.x < 165.0
+	var cast_i_ok := _player.current_move != null and _player.current_move.move_id == &"skill_moon_vortex" and _player.skill_i_cd > 3.8
+	var cd_before_syn := _player.skill_i_cd
+	_player.inject_test_input(&"skill_o", Vector2i(1, 0))
+	await _step_frames(20)
+	var cd_refunded := _player.skill_i_cd <= cd_before_syn - 0.55
+	CombatDirector.skill_casted.disconnect(sk_syn_cb)
+	CombatDirector.poise_broken.disconnect(sk_pb_cb)
+	_assert(
+		pulled_in and cast_i_ok and sk_synergy_seen[0] and cd_refunded and sk_poise_broken[0],
+		"I/O Skills: Moon Vortex pulls (%.1f), I->O Synergy refunds -0.6s CD (syn=%s, refund=%s), Crimson Cleave shatters 80-poise ArmoredGuard (broken=%s)" % [
+			g_sk.global_position.x, sk_synergy_seen[0], cd_refunded, sk_poise_broken[0]
+		]
+	)
+
+	# Blade Tempest heal +15 HP check
+	CustomComboManager.set_skill_slot(&"i", &"skill_blade_tempest", false)
+	_player.skill_i_cd = 0.0
+	_player.runtime.hp = 60
+	await _step_frames(25)
+	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
+	await _step_frames(5)
+	_assert(_player.runtime.hp == 75, "I/O Skill Blade Tempest heals +15 HP on cast (hp=%d)" % _player.runtime.hp)
+
+	# T43 (Meteor Drop & Cooldown Non-Blocking): Ground-hop -> Slam shockwave damages enemy + on-CD skill never blocks normal attack!
+	CustomComboManager.set_skill_slot(&"o", &"skill_meteor_drop", false)
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var d_met := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	d_met.global_position = Vector2(130.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	d_met.reset_physics_interpolation()
+	var met_hp0 := d_met.runtime.hp
+	var met_slam_seen: Array[bool] = [false]
+	var met_cb := func(_t: Node, _p: Vector2) -> void: met_slam_seen[0] = true
+	CombatDirector.slam_impacted.connect(met_cb)
+	_player.inject_test_input(&"skill_o", Vector2i(1, 0))
+	await _step_frames(3)
+	var leaped_air := not _player.runtime.is_grounded
+	await _step_frames(46)
+	CombatDirector.slam_impacted.disconnect(met_cb)
+	var met_dmg := met_hp0 - d_met.runtime.hp
+	# Now skill_o is on cooldown: pressing skill_o + attack_light must still fire ground_x1!
+	await _step_frames(20)
+	_player.inject_test_input(&"skill_o", Vector2i(1, 0))
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(2)
+	var non_blocking_ok := _player.current_move != null and _player.current_move.move_id == &"ground_x1"
+	CustomComboManager.reset_for_tests()
+	_assert(
+		leaped_air and met_slam_seen[0] and met_dmg > 0 and non_blocking_ok,
+		"I/O Skill Meteor Drop leaps & triggers AoE slam shockwave (air=%s, slam=%s, dmg=%d) and on-CD skill never blocks light attack (%s)" % [
+			leaped_air, met_slam_seen[0], met_dmg, non_blocking_ok
+		]
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

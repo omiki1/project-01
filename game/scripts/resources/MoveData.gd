@@ -12,6 +12,7 @@ enum MoveCategory {
 	FLASH_COUNTER,
 	CHARGED_IAIDO,
 	OTG_SWEEP,
+	ACTIVE_SKILL,
 }
 
 enum AirState {

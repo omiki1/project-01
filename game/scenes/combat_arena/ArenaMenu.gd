@@ -119,26 +119,34 @@ func _hover_workshop(local: Vector2) -> bool:
 	if Rect2(1050, 115, 115, 52).has_point(local):
 		ws_row = -1
 		return true
-	if Rect2(140, 180, 990, 34).has_point(local):
+	if Rect2(132, 166, 1016, 30).has_point(local):
 		ws_row = 0
 		return true
-	if Rect2(140, 220, 990, 34).has_point(local):
+	if Rect2(132, 200, 1016, 30).has_point(local):
 		ws_row = 1
+		return true
+	if Rect2(270, 240, 428, 52).has_point(local):
+		ws_row = 2
+		ws_col = 0
+		return true
+	if Rect2(714, 240, 428, 52).has_point(local):
+		ws_row = 2
+		ws_col = 1
 		return true
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 		var chain := CustomComboManager.get_editable_chain(cid)
-		var ry := 282.0 + float(ci) * 82.0
+		var ry := 332.0 + float(ci) * 66.0
 		for si in range(chain.size()):
-			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
+			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 48.0)
 			if r.has_point(local):
-				ws_row = 2 + ci
+				ws_row = 3 + ci
 				ws_col = si
 				return true
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
-			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 62.0, 52.0)
+			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 48.0)
 			if add_r.has_point(local):
-				ws_row = 2 + ci
+				ws_row = 3 + ci
 				ws_col = chain.size()
 				return true
 	return false
@@ -148,24 +156,36 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 	var local := pos - _origin()
 	if Rect2(1050, 115, 115, 52).has_point(local):
 		return &"close"
-	if Rect2(140, 180, 990, 34).has_point(local):
+	if Rect2(132, 166, 1016, 30).has_point(local):
 		ws_row = 0
 		CustomComboManager.cycle_preset(-1 if right_btn else 1)
 		queue_redraw()
 		return &"preset"
-	if Rect2(140, 220, 990, 34).has_point(local):
+	if Rect2(132, 200, 1016, 30).has_point(local):
 		ws_row = 1
 		CustomComboManager.cycle_hero_pack(-1 if right_btn else 1)
 		queue_redraw()
 		return &"hero_pack"
+	if Rect2(270, 240, 428, 52).has_point(local):
+		ws_row = 2
+		ws_col = 0
+		CustomComboManager.cycle_skill_slot(&"i", -1 if right_btn else 1)
+		queue_redraw()
+		return &"skill"
+	if Rect2(714, 240, 428, 52).has_point(local):
+		ws_row = 2
+		ws_col = 1
+		CustomComboManager.cycle_skill_slot(&"o", -1 if right_btn else 1)
+		queue_redraw()
+		return &"skill"
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 		var chain := CustomComboManager.get_editable_chain(cid)
-		var ry := 282.0 + float(ci) * 82.0
+		var ry := 332.0 + float(ci) * 66.0
 		for si in range(chain.size()):
-			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
+			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 48.0)
 			if r.has_point(local):
-				ws_row = 2 + ci
+				ws_row = 3 + ci
 				ws_col = si
 				if right_btn:
 					CustomComboManager.toggle_slot_input(cid, si)
@@ -174,9 +194,9 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 				queue_redraw()
 				return &"edit"
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
-			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 62.0, 52.0)
+			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 48.0)
 			if add_r.has_point(local):
-				ws_row = 2 + ci
+				ws_row = 3 + ci
 				CustomComboManager.add_slot(cid)
 				ws_col = CustomComboManager.get_editable_chain(cid).size() - 1
 				queue_redraw()
@@ -367,8 +387,8 @@ func _draw_scroll(pad: bool) -> void:
 			_text(row.name, x, y, 17, ink)
 			_text(row.pad if pad else row.kb, x + 144, y, 16, red)
 			_text(row.note, x + 323, y, 15, ink)
-	var hint := "左摇杆 移动     A 跳跃     B / RT 瞬步     X 轻击     Y 重击     ↓ + A 下落" if pad else "A / D 移动     Space 跳跃     L / Shift 瞬步     J 轻击     K 重击     C 自创连段     V 换动作包"
-	_text(hint, 640, 574, 17, ink, _body, true)
+	var hint := "左摇杆 移动    A 跳跃    B / RT 瞬步    X 轻击    Y 重击    LB / RB 双技    ↓ + A 下落" if pad else "A/D 移动   Space 跳跃   L 瞬步   J 轻击   K 重击   I / O 双技   C 工坊   V 换动作"
+	_text(hint, 640, 574, 16, ink, _body, true)
 
 
 func _draw_workshop(pad: bool) -> void:
@@ -379,50 +399,90 @@ func _draw_workshop(pad: bool) -> void:
 	var ink := Color("232031")
 	var muted := Color("5b5046")
 	var cyan_ink := Color("125c73")
-	_text("自 创 连 段 工 坊", 640, 154, 36, ink, _title, true)
-	_text("返回开战  ×", 1054, 148, 17, red)
+	_text("自 创 连 段 · 技 能 工 坊", 640, 150, 34, ink, _title, true)
+	_text("返回开战  ×", 1054, 146, 17, red)
 
 	# Row 0: Preset selector
 	var r0_focus := ws_row == 0
 	if r0_focus:
-		draw_rect(Rect2(132, 174, 1016, 34), Color("912d2022"))
-		draw_rect(Rect2(132, 174, 1016, 34), red, false, 1.5)
-	_text("战斗流派", 148, 198, 18, red if r0_focus else ink, _title)
+		draw_rect(Rect2(132, 166, 1016, 30), Color("912d2022"))
+		draw_rect(Rect2(132, 166, 1016, 30), red, false, 1.5)
+	_text("战斗流派", 146, 187, 17, red if r0_focus else ink, _title)
 	var preset_label := String(CustomComboManager.PRESET_LABELS.get(CustomComboManager.preset_id, ""))
-	_text("◀   " + preset_label + "   ▶", 640, 198, 19, red if r0_focus else ink, _body, true)
+	_text("◀   " + preset_label + "   ▶", 640, 187, 18, red if r0_focus else ink, _body, true)
 
 	# Row 1: Action Pack selector
 	var r1_focus := ws_row == 1
 	if r1_focus:
-		draw_rect(Rect2(132, 214, 1016, 34), Color("125c7324"))
-		draw_rect(Rect2(132, 214, 1016, 34), cyan_ink, false, 1.5)
-	_text("角色动作包", 148, 238, 18, cyan_ink if r1_focus else ink, _title)
+		draw_rect(Rect2(132, 200, 1016, 30), Color("125c7324"))
+		draw_rect(Rect2(132, 200, 1016, 30), cyan_ink, false, 1.5)
+	_text("角色动作包", 146, 221, 17, cyan_ink if r1_focus else ink, _title)
 	var pack_label := String(CustomComboManager.HERO_PACK_LABELS.get(CustomComboManager.hero_pack_id, ""))
-	_text("◀   " + pack_label + "   ▶", 640, 238, 18, cyan_ink if r1_focus else ink, _body, true)
+	_text("◀   " + pack_label + "   ▶", 640, 221, 17, cyan_ink if r1_focus else ink, _body, true)
 
-	draw_line(Vector2(138, 260), Vector2(1142, 260), Color("976f45"))
+	# Row 2: I / O Dual Active Skill Slots
+	var r2_focus := ws_row == 2
+	if r2_focus:
+		draw_rect(Rect2(132, 236, 1016, 80), Color("b88b4826"))
+		draw_rect(Rect2(132, 236, 1016, 80), Color("912d2088"), false, 1.2)
+	_text("I / O 技能", 144, 264, 17, red if r2_focus else ink, _title)
+	_text("LB / RB 释放" if pad else "按 I / O 释放", 144, 284, 12, muted)
 
-	# Rows 2..4: 3 Editable Custom Chains (1..6 steps each!)
+	var slot_keys: Array[StringName] = [&"i", &"o"]
+	for sk_i in range(2):
+		var sk_slot: StringName = slot_keys[sk_i]
+		var sk_id: StringName = CustomComboManager.get_skill_for_slot(sk_slot)
+		var sk_meta: Dictionary = CustomComboManager.get_skill_meta(sk_id)
+		var sk_col: Color = sk_meta.get("color", Color("46e8ff"))
+		var card_x := 270.0 if sk_i == 0 else 714.0
+		var sk_card := Rect2(card_x, 240.0, 428.0, 52.0)
+		var sk_sel := r2_focus and ws_col == sk_i
+		draw_rect(sk_card, Color("a7252024") if sk_sel else Color("f6ebd2d8"))
+		draw_rect(sk_card, red if sk_sel else Color(sk_col.r * 0.65, sk_col.g * 0.65, sk_col.b * 0.65, 0.9), false, 2.2 if sk_sel else 1.2)
+		# Key cap badge
+		var cap_rect := Rect2(card_x + 6.0, 246.0, 46.0, 40.0)
+		draw_rect(cap_rect, Color("141d31f0"))
+		draw_rect(cap_rect, sk_col, false, 1.4)
+		var cap_txt := ("LB" if pad else "I") if sk_i == 0 else ("RB" if pad else "O")
+		_text(cap_txt, cap_rect.position.x + 23.0, cap_rect.position.y + 26.0, 17, sk_col, _title, true)
+		# Name, tag, CD, desc
+		var sk_name := String(sk_meta.get("name", String(sk_id)))
+		var sk_tag := String(sk_meta.get("tag", ""))
+		var sk_desc := String(sk_meta.get("desc", ""))
+		var sk_cd := float(sk_meta.get("cd", 4.0))
+		_text(sk_name, card_x + 60.0, 261.0, 16, red if sk_sel else ink, _title)
+		_text(sk_tag, card_x + 178.0, 260.0, 12, cyan_ink)
+		var cd_str := "CD %.1fs" % sk_cd
+		var cd_w := _body.get_string_size(cd_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_text(cd_str, sk_card.end.x - cd_w - 10.0, 260.0, 12, muted)
+		_text(sk_desc, card_x + 60.0, 282.0, 12, muted)
+
+	var syn_label := CustomComboManager.get_skill_synergy_label()
+	_text(syn_label, 706, 310, 13, red if r2_focus else cyan_ink, _body, true)
+
+	draw_line(Vector2(138, 322), Vector2(1142, 322), Color("976f45"))
+
+	# Rows 3..5: 3 Editable Custom Chains (1..6 steps each!)
 	var active_stats_chain: Array = CustomComboManager.get_editable_chain(&"ground_light")
 	var active_chain_title := String(CustomComboManager.CHAIN_LABELS[&"ground_light"])
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 		var chain := CustomComboManager.get_editable_chain(cid)
-		var row_idx := 2 + ci
+		var row_idx := 3 + ci
 		var row_focus := ws_row == row_idx
-		var ry := 282.0 + float(ci) * 82.0
+		var ry := 332.0 + float(ci) * 66.0
 		if row_focus:
 			active_stats_chain = chain
 			active_chain_title = String(CustomComboManager.CHAIN_LABELS[cid])
-			draw_rect(Rect2(132, ry - 8.0, 1016, 68.0), Color("b88b4822"))
+			draw_rect(Rect2(132, ry - 5.0, 1016, 58.0), Color("b88b4822"))
 		var cname := String(CustomComboManager.CHAIN_LABELS[cid])
-		_text(cname, 144, ry + 22, 17, red if row_focus else ink, _title)
+		_text(cname, 144, ry + 20, 16, red if row_focus else ink, _title)
 		var opener_hint := "K/Y 起手" if cid == &"ground_heavy" else ("空 J/X 起手" if cid == &"air_light" else "J/X 起手")
-		_text(opener_hint, 144, ry + 44, 13, muted)
+		_text(opener_hint, 144, ry + 40, 12, muted)
 
 		for si in range(chain.size()):
 			var step: Dictionary = chain[si]
-			var card := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
+			var card := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 48.0)
 			var is_sel := row_focus and ws_col == si
 			var is_heavy: bool = (step["input"] == &"attack_heavy")
 			var fill_col := Color("a725202e") if is_sel else Color("f6ebd2cc")
@@ -430,39 +490,62 @@ func _draw_workshop(pad: bool) -> void:
 			draw_rect(card, fill_col)
 			draw_rect(card, border_col, false, 2.2 if is_sel else 1.1)
 			var key_txt := ("Y 重" if pad else "K 重") if is_heavy else ("X 轻" if pad else "J 轻")
-			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 18, 12, red if is_heavy else cyan_ink)
+			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 16, 12, red if is_heavy else cyan_ink)
 			var mv: MoveData = moves_ref.get(step["move_id"], null)
 			var mname := mv.display_name.split("·")[-1] if mv != null else String(step["move_id"])
-			_text(mname, card.position.x + 8, card.position.y + 40, 15, ink, _body)
+			_text(mname, card.position.x + 8, card.position.y + 37, 14, ink, _body)
 			if si < chain.size() - 1:
-				_text("→", card.end.x + 2, ry + 32, 15, muted)
+				_text("→", card.end.x + 2, ry + 30, 14, muted)
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
-			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 52.0)
+			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 48.0)
 			var add_sel := row_focus and ws_col >= chain.size()
 			draw_rect(add_r, Color("125c732e") if add_sel else Color("e9ddc0aa"))
 			draw_rect(add_r, cyan_ink if add_sel else Color("976f4588"), false, 1.5 if add_sel else 1.0)
-			_text("+增", add_r.position.x + 27, add_r.position.y + 32, 15, cyan_ink, _body, true)
+			_text("+增", add_r.position.x + 27, add_r.position.y + 30, 14, cyan_ink, _body, true)
 
-	# Live Combo Telemetry Card
-	var stats := CustomComboManager.compute_chain_stats(active_stats_chain, moves_ref)
-	draw_line(Vector2(138, 522), Vector2(1142, 522), Color("976f45"))
-	var tags: Array[String] = []
-	if stats["breaks_guard"]:
-		tags.append("一轮破重甲80韧")
-	if stats["launcher"]:
-		tags.append("含挑空")
-	if stats["wall_bounce"]:
-		tags.append("含弹墙")
-	if stats["slam"]:
-		tags.append("含坠击")
-	var tag_str := ("   [" + " · ".join(tags) + "]") if not tags.is_empty() else ""
-	var stat_line := "%s  |  %d 招  ·  总打击 %d 段  ·  总伤害 %d  ·  总削韧 %d%s" % [
-		active_chain_title, stats["steps"], stats["hits"], stats["damage"], stats["poise"], tag_str
-	]
-	_text(stat_line, 640, 550, 17, red if stats["breaks_guard"] else ink, _body, true)
+	# Live Telemetry Card (Dual Skill Pair when on Row 2, else Active Custom Chain)
+	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
+	if r2_focus:
+		var pair_steps: Array = [
+			{"move_id": CustomComboManager.skill_i_id, "input": &"skill_i"},
+			{"move_id": CustomComboManager.skill_o_id, "input": &"skill_o"},
+		]
+		var sk_stats := CustomComboManager.compute_chain_stats(pair_steps, moves_ref)
+		var sk_i_short := String(CustomComboManager.get_skill_meta(CustomComboManager.skill_i_id)["short"])
+		var sk_o_short := String(CustomComboManager.get_skill_meta(CustomComboManager.skill_o_id)["short"])
+		var sk_tags: Array[String] = []
+		if sk_stats["breaks_guard"]:
+			sk_tags.append("一轮破重甲80韧")
+		if sk_stats["launcher"]:
+			sk_tags.append("含挑空")
+		if sk_stats["wall_bounce"]:
+			sk_tags.append("含弹墙")
+		if sk_stats["slam"]:
+			sk_tags.append("含坠击")
+		var sk_tag_str := ("   [" + " · ".join(sk_tags) + "]") if not sk_tags.is_empty() else ""
+		var sk_line := "双技连携  %s + %s  |  打击 %d 段  ·  伤害 %d  ·  削韧 %d%s" % [
+			sk_i_short, sk_o_short, sk_stats["hits"], sk_stats["damage"], sk_stats["poise"], sk_tag_str
+		]
+		_text(sk_line, 640, 553, 17, red if sk_stats["breaks_guard"] else ink, _body, true)
+	else:
+		var stats := CustomComboManager.compute_chain_stats(active_stats_chain, moves_ref)
+		var tags: Array[String] = []
+		if stats["breaks_guard"]:
+			tags.append("一轮破重甲80韧")
+		if stats["launcher"]:
+			tags.append("含挑空")
+		if stats["wall_bounce"]:
+			tags.append("含弹墙")
+		if stats["slam"]:
+			tags.append("含坠击")
+		var tag_str := ("   [" + " · ".join(tags) + "]") if not tags.is_empty() else ""
+		var stat_line := "%s  |  %d 招  ·  总打击 %d 段  ·  总伤害 %d  ·  总削韧 %d%s" % [
+			active_chain_title, stats["steps"], stats["hits"], stats["damage"], stats["poise"], tag_str
+		]
+		_text(stat_line, 640, 553, 17, red if stats["breaks_guard"] else ink, _body, true)
 
-	var ws_hint := "↑↓ 选行   ←→ 选槽/切流派   A 换招   X 切轻重   Start/B 返回" if pad else "↑↓ 选行   ←→ 选槽/切换   J/Enter/左键 换招   K/Space/右键 切轻重   +/= 增招   Del 删招   R 复位   Esc/C 返回"
-	_text(ws_hint, 640, 582, 15, muted, _body, true)
+	var ws_hint := "↑↓ 选行   ←→ 选槽/切流派   A 换招/换技   X 切轻重   Start/B 返回" if pad else "↑↓ 选行   ←→ 选槽   J/Enter/左键 换招换技   K/右键 切轻重/反切   I/O 快切技能   +/- 增删   R 复位   Esc/C 返回"
+	_text(ws_hint, 640, 583, 14, muted, _body, true)
 
 
 func _draw_cinema(pad: bool) -> void:

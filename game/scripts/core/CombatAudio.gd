@@ -100,6 +100,7 @@ func _ready() -> void:
 	CombatDirector.room_gate_changed.connect(func(locked: bool) -> void: play_clip(&"gate_lock" if locked else &"gate_unlock", -1.5 if locked else -2.5, 1.0))
 	CombatDirector.player_damaged.connect(func(_p: Node, _dmg: int) -> void: play_clip(&"player_hurt", -1.8, 1.0))
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
+	CombatDirector.skill_casted.connect(_on_skill_casted)
 
 
 func _ensure_master_limiter() -> void:
@@ -158,6 +159,18 @@ func _on_swing_started(_actor: Node, tag: StringName) -> void:
 	match tag:
 		&"iaido_beam":
 			play_clip(&"sword_draw", -1.5, 1.04)
+
+
+func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
+	if is_synergy:
+		play_clip(&"sword_sheath", -2.0, 1.14)
+	match skill_id:
+		&"skill_iaido_judgement", &"skill_thunder_flash":
+			play_clip(&"sword_draw", -1.5, 1.08)
+		&"skill_blade_tempest":
+			play_clip(&"dash_whoosh", -2.5, 0.92)
+		_:
+			play_clip(&"swing_heavy", -2.5, 1.06)
 			play_clip(&"swing_heavy", -3.5, 1.12)
 		&"flash_counter", &"phantom":
 			play_clip(&"sword_draw", -2.0, 1.14)

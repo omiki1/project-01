@@ -8,7 +8,7 @@ extends RefCounted
 
 const MOVES_DIR := "res://data/moves/"
 const COMBO_GRAPH_PATH := "res://data/combos/player_combo_graph.tres"
-const EXPECTED_MOVE_COUNT := 30
+const EXPECTED_MOVE_COUNT := 38
 
 
 static func load_or_build_moves() -> Dictionary:
@@ -942,6 +942,294 @@ static func build_default_moves() -> Dictionary:
 	}))]
 	moves[m.move_id] = m
 
+	# --- EQUIPABLE ACTIVE SKILLS FOR I / O SLOTS (31..38) ---
+
+	# 31. skill_thunder_flash: 雷切·瞬影斩 (300px invincible lightning dash-pierce!)
+	m = MoveData.new()
+	m.move_id = &"skill_thunder_flash"
+	m.display_name = "雷切·瞬影斩"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.IAIDO_DASH
+	m.startup_frames = 3
+	m.active_frames = 7
+	m.recovery_frames = 11
+	m.cancel_window_start = 8
+	m.cancel_window_end = 18
+	m.dash_cancel_start = 7
+	m.invuln_during_active = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(620.0, -40.0)
+	m.self_gravity_scale = 0.12
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"flash_counter"
+	m.hitbox_segments = [
+		_make_segment(0, 3, 5, Vector2(120.0, -54.0), Vector2(260.0, 84.0), _make_effect({
+			"damage": 14, "poise_damage": 30, "hitstun_frames": 24, "hitstop_frames": 3,
+			"ground_knockback": Vector2(75.0, 0.0), "air_knockback": Vector2(75.0, -210.0),
+			"camera_shake_trauma": 0.42, "camera_punch_px": 14.0, "hit_flash_frames": 2, "camera_zoom_punch": 0.04,
+		})),
+		_make_segment(1, 6, 9, Vector2(138.0, -56.0), Vector2(280.0, 90.0), _make_effect({
+			"damage": 18, "poise_damage": 28, "hitstun_frames": 26, "hitstop_frames": 7,
+			"ground_knockback": Vector2(190.0, -90.0), "air_knockback": Vector2(180.0, -260.0),
+			"camera_shake_trauma": 0.68, "camera_punch_px": 18.0, "hit_flash_frames": 3, "camera_zoom_punch": 0.06,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 32. skill_dragon_ascend: 烈焰·升龙破 (3-hit blazing auto-rising launcher!)
+	m = MoveData.new()
+	m.move_id = &"skill_dragon_ascend"
+	m.display_name = "烈焰·升龙破"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.SLASH_UPWARD
+	m.startup_frames = 4
+	m.active_frames = 10
+	m.recovery_frames = 11
+	m.cancel_window_start = 11
+	m.cancel_window_end = 22
+	m.dash_cancel_start = 10
+	m.invuln_during_active = true
+	m.jump_cancel_on_hit = true
+	m.auto_rise_with_launch = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(165.0, -640.0)
+	m.self_gravity_scale = 0.68
+	m.animation_name = &"Attack2"
+	m.vfx_arc_tag = &"launcher"
+	m.hitbox_segments = [
+		_make_segment(0, 4, 6, Vector2(60.0, -64.0), Vector2(138.0, 118.0), _make_effect({
+			"damage": 12, "poise_damage": 16, "hitstun_frames": 20, "hitstop_frames": 2,
+			"ground_knockback": Vector2(55.0, 0.0), "air_knockback": Vector2(50.0, -320.0),
+			"pull_inward": true, "camera_shake_trauma": 0.26, "camera_punch_px": 8.0, "hit_flash_frames": 1,
+		})),
+		_make_segment(1, 7, 9, Vector2(64.0, -78.0), Vector2(142.0, 130.0), _make_effect({
+			"damage": 14, "poise_damage": 16, "hitstun_frames": 22, "hitstop_frames": 3,
+			"ground_knockback": Vector2(60.0, 0.0), "air_knockback": Vector2(55.0, -360.0),
+			"pull_inward": true, "camera_shake_trauma": 0.34, "camera_punch_px": 10.0, "hit_flash_frames": 2,
+		})),
+		_make_segment(2, 10, 13, Vector2(68.0, -90.0), Vector2(150.0, 144.0), _make_effect({
+			"damage": 18, "poise_damage": 18, "hitstun_frames": 25, "hitstop_frames": 6,
+			"ground_knockback": Vector2(75.0, 0.0), "air_knockback": Vector2(70.0, -400.0),
+			"is_launcher": true, "launch_velocity": Vector2(75.0, -635.0), "juggle_cost": 1,
+			"camera_shake_trauma": 0.56, "camera_punch_px": 15.0, "hit_flash_frames": 3,
+			"camera_zoom_punch": 0.05, "camera_lift_bias": -60.0,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 33. skill_moon_vortex: 寒月·旋风吸影 (4-hit vacuum cyclone pulling enemies in!)
+	m = MoveData.new()
+	m.move_id = &"skill_moon_vortex"
+	m.display_name = "寒月·旋风吸影"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.SPIN_360
+	m.startup_frames = 4
+	m.active_frames = 14
+	m.recovery_frames = 10
+	m.cancel_window_start = 13
+	m.cancel_window_end = 24
+	m.dash_cancel_start = 10
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(95.0, -95.0)
+	m.self_gravity_scale = 0.16
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"whirlwind"
+	m.hitbox_segments = [
+		_make_segment(0, 4, 6, Vector2(36.0, -56.0), Vector2(210.0, 114.0), _make_effect({
+			"damage": 8, "poise_damage": 9, "hitstun_frames": 18, "hitstop_frames": 2,
+			"ground_knockback": Vector2(35.0, 0.0), "air_knockback": Vector2(30.0, -210.0),
+			"pull_inward": true, "camera_shake_trauma": 0.20, "camera_punch_px": 6.0, "hit_flash_frames": 1,
+		})),
+		_make_segment(1, 7, 9, Vector2(36.0, -58.0), Vector2(218.0, 118.0), _make_effect({
+			"damage": 8, "poise_damage": 9, "hitstun_frames": 18, "hitstop_frames": 2,
+			"ground_knockback": Vector2(35.0, 0.0), "air_knockback": Vector2(30.0, -215.0),
+			"pull_inward": true, "camera_shake_trauma": 0.24, "camera_punch_px": 7.0, "hit_flash_frames": 1,
+		})),
+		_make_segment(2, 10, 12, Vector2(36.0, -60.0), Vector2(224.0, 122.0), _make_effect({
+			"damage": 10, "poise_damage": 9, "hitstun_frames": 20, "hitstop_frames": 2,
+			"ground_knockback": Vector2(35.0, 0.0), "air_knockback": Vector2(30.0, -225.0),
+			"pull_inward": true, "camera_shake_trauma": 0.28, "camera_punch_px": 8.0, "hit_flash_frames": 2,
+		})),
+		_make_segment(3, 14, 17, Vector2(44.0, -62.0), Vector2(236.0, 128.0), _make_effect({
+			"damage": 14, "poise_damage": 12, "hitstun_frames": 24, "hitstop_frames": 5,
+			"ground_knockback": Vector2(55.0, 0.0), "air_knockback": Vector2(45.0, -260.0),
+			"pull_inward": true, "juggle_cost": 1, "camera_shake_trauma": 0.44, "camera_punch_px": 12.0,
+			"hit_flash_frames": 2, "camera_zoom_punch": 0.04,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 34. skill_phantom_barrage: 绝影·八方瞬斩 (5-hit shadow-violet omnislash!)
+	m = MoveData.new()
+	m.move_id = &"skill_phantom_barrage"
+	m.display_name = "绝影·八方瞬斩"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.IAIDO_DASH
+	m.startup_frames = 4
+	m.active_frames = 16
+	m.recovery_frames = 12
+	m.cancel_window_start = 17
+	m.cancel_window_end = 27
+	m.dash_cancel_start = 14
+	m.invuln_during_active = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(340.0, -50.0)
+	m.self_gravity_scale = 0.14
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"phantom"
+	m.hitbox_segments = [
+		_make_segment(0, 4, 6, Vector2(82.0, -56.0), Vector2(180.0, 96.0), _make_effect({
+			"damage": 8, "poise_damage": 8, "hitstun_frames": 18, "hitstop_frames": 2,
+			"ground_knockback": Vector2(45.0, 0.0), "air_knockback": Vector2(40.0, -190.0),
+			"pull_inward": true, "camera_shake_trauma": 0.20, "camera_punch_px": 6.0, "hit_flash_frames": 1,
+		})),
+		_make_segment(1, 7, 9, Vector2(86.0, -58.0), Vector2(188.0, 100.0), _make_effect({
+			"damage": 8, "poise_damage": 8, "hitstun_frames": 18, "hitstop_frames": 2,
+			"ground_knockback": Vector2(45.0, 0.0), "air_knockback": Vector2(40.0, -195.0),
+			"pull_inward": true, "camera_shake_trauma": 0.22, "camera_punch_px": 7.0, "hit_flash_frames": 1,
+		})),
+		_make_segment(2, 10, 12, Vector2(90.0, -60.0), Vector2(196.0, 104.0), _make_effect({
+			"damage": 10, "poise_damage": 8, "hitstun_frames": 19, "hitstop_frames": 2,
+			"ground_knockback": Vector2(50.0, 0.0), "air_knockback": Vector2(45.0, -200.0),
+			"pull_inward": true, "camera_shake_trauma": 0.26, "camera_punch_px": 8.0, "hit_flash_frames": 1,
+		})),
+		_make_segment(3, 13, 15, Vector2(94.0, -60.0), Vector2(204.0, 108.0), _make_effect({
+			"damage": 10, "poise_damage": 9, "hitstun_frames": 20, "hitstop_frames": 3,
+			"ground_knockback": Vector2(55.0, 0.0), "air_knockback": Vector2(50.0, -210.0),
+			"pull_inward": true, "camera_shake_trauma": 0.30, "camera_punch_px": 9.0, "hit_flash_frames": 2,
+		})),
+		_make_segment(4, 16, 19, Vector2(104.0, -62.0), Vector2(224.0, 114.0), _make_effect({
+			"damage": 20, "poise_damage": 15, "hitstun_frames": 26, "hitstop_frames": 7,
+			"ground_knockback": Vector2(480.0, -165.0), "air_knockback": Vector2(490.0, -195.0),
+			"causes_wall_bounce": true, "juggle_cost": 1, "camera_shake_trauma": 0.64, "camera_punch_px": 18.0,
+			"hit_flash_frames": 3, "camera_zoom_punch": 0.06,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 35. skill_crimson_cleave: 血月·断岳斩 (85-poise one-shot armor breaker & crimson execution!)
+	m = MoveData.new()
+	m.move_id = &"skill_crimson_cleave"
+	m.display_name = "血月·断岳斩"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.SLASH_FORWARD
+	m.startup_frames = 7
+	m.active_frames = 6
+	m.recovery_frames = 14
+	m.cancel_window_start = 12
+	m.cancel_window_end = 23
+	m.dash_cancel_start = 11
+	m.invuln_during_active = true
+	m.jump_cancel_on_hit = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(310.0, 0.0)
+	m.self_gravity_scale = 0.28
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"crimson_exec"
+	m.hitbox_segments = [_make_segment(0, 7, 12, Vector2(112.0, -62.0), Vector2(236.0, 124.0), _make_effect({
+		"damage": 48, "poise_damage": 85, "hitstun_frames": 30, "hitstop_frames": 9,
+		"ground_knockback": Vector2(260.0, -150.0), "air_knockback": Vector2(260.0, -290.0),
+		"is_launcher": true, "launch_velocity": Vector2(140.0, -560.0), "juggle_cost": 1,
+		"causes_wall_bounce": true, "camera_shake_trauma": 0.82, "camera_punch_px": 24.0,
+		"hit_flash_frames": 3, "camera_zoom_punch": 0.08,
+	}))]
+	moves[m.move_id] = m
+
+	# 36. skill_meteor_drop: 天降·陨星裂地 (Leaps/plunges into a massive 320px AoE ground-bounce slam!)
+	m = MoveData.new()
+	m.move_id = &"skill_meteor_drop"
+	m.display_name = "天降·陨星裂地"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.CORKSCREW_PLUNGE
+	m.startup_frames = 7
+	m.active_frames = 14
+	m.recovery_frames = 12
+	m.cancel_window_start = 14
+	m.cancel_window_end = 26
+	m.dash_cancel_start = 12
+	m.invuln_during_active = true
+	m.sustain_until_land = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(150.0, 960.0)
+	m.self_gravity_scale = 2.0
+	m.animation_name = &"Attack2"
+	m.vfx_arc_tag = &"slam"
+	m.hitbox_segments = [_make_segment(0, 7, 26, Vector2(46.0, -34.0), Vector2(192.0, 126.0), _make_effect({
+		"damage": 42, "poise_damage": 60, "hitstun_frames": 26, "hitstop_frames": 8,
+		"ground_knockback": Vector2(180.0, 0.0), "air_knockback": Vector2(160.0, 860.0),
+		"is_ground_slam": true, "slam_velocity": Vector2(160.0, 860.0), "juggle_cost": 1,
+		"camera_shake_trauma": 0.80, "camera_punch_px": 20.0, "hit_flash_frames": 3, "camera_zoom_punch": 0.07,
+	}))]
+	moves[m.move_id] = m
+
+	# 37. skill_iaido_judgement: 居合·空间裂断 (Instant 380px full-screen Judgement Cut beam!)
+	m = MoveData.new()
+	m.move_id = &"skill_iaido_judgement"
+	m.display_name = "居合·空间裂断"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.IAIDO_DASH
+	m.startup_frames = 4
+	m.active_frames = 8
+	m.recovery_frames = 13
+	m.cancel_window_start = 10
+	m.cancel_window_end = 21
+	m.dash_cancel_start = 9
+	m.invuln_during_active = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(540.0, 0.0)
+	m.self_gravity_scale = 0.10
+	m.animation_name = &"Attack1"
+	m.vfx_arc_tag = &"iaido_beam"
+	m.hitbox_segments = [
+		_make_segment(0, 4, 7, Vector2(168.0, -56.0), Vector2(380.0, 92.0), _make_effect({
+			"damage": 24, "poise_damage": 35, "hitstun_frames": 26, "hitstop_frames": 4,
+			"ground_knockback": Vector2(120.0, -80.0), "air_knockback": Vector2(120.0, -210.0),
+			"camera_shake_trauma": 0.56, "camera_punch_px": 16.0, "hit_flash_frames": 2, "camera_zoom_punch": 0.05,
+		})),
+		_make_segment(1, 8, 11, Vector2(174.0, -58.0), Vector2(380.0, 98.0), _make_effect({
+			"damage": 28, "poise_damage": 30, "hitstun_frames": 28, "hitstop_frames": 9,
+			"ground_knockback": Vector2(420.0, -165.0), "air_knockback": Vector2(420.0, -220.0),
+			"causes_wall_bounce": true, "camera_shake_trauma": 0.84, "camera_punch_px": 24.0,
+			"hit_flash_frames": 3, "camera_zoom_punch": 0.08,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 38. skill_blade_tempest: 疾风·护体刀阵 (Invincible 360° gale repel + heal +15 HP + refresh air!)
+	m = MoveData.new()
+	m.move_id = &"skill_blade_tempest"
+	m.display_name = "疾风·护体刀阵"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.SPIN_360
+	m.startup_frames = 3
+	m.active_frames = 9
+	m.recovery_frames = 10
+	m.cancel_window_start = 9
+	m.cancel_window_end = 19
+	m.dash_cancel_start = 8
+	m.invuln_during_active = true
+	m.jump_cancel_on_hit = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(40.0, -180.0)
+	m.self_gravity_scale = 0.24
+	m.animation_name = &"Attack2"
+	m.vfx_arc_tag = &"whirlwind"
+	m.hitbox_segments = [_make_segment(0, 3, 11, Vector2(0.0, -58.0), Vector2(250.0, 134.0), _make_effect({
+		"damage": 26, "poise_damage": 42, "hitstun_frames": 24, "hitstop_frames": 5,
+		"ground_knockback": Vector2(220.0, -160.0), "air_knockback": Vector2(200.0, -340.0),
+		"is_launcher": true, "launch_velocity": Vector2(120.0, -560.0), "juggle_cost": 1,
+		"camera_shake_trauma": 0.50, "camera_punch_px": 14.0, "hit_flash_frames": 2, "camera_zoom_punch": 0.05,
+	}))]
+	moves[m.move_id] = m
+
 	return moves
 
 
@@ -1037,5 +1325,32 @@ static func build_default_combo_graph() -> ComboGraphData:
 		_edge(&"air_whirlwind_xy", &"attack_light", &"air_cyclone_lift", A, ANY, false, false, 5),
 		_edge(&"air_cyclone_lift", &"attack_light", &"air_x4", A, ANY, false, false, 0),
 		_edge(&"air_cyclone_lift", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
+
+		# Seamless skill -> normal combo follow-ups (ground & air!)
+		_edge(&"skill_thunder_flash", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+		_edge(&"skill_thunder_flash", &"attack_heavy", &"ground_launcher_xy", G, ANY, false, false, 10),
+		_edge(&"skill_thunder_flash", &"attack_light", &"air_x1", A, ANY, false, false, 0),
+		_edge(&"skill_thunder_flash", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
+		_edge(&"skill_dragon_ascend", &"attack_light", &"air_x1", A, ANY, false, false, 10),
+		_edge(&"skill_dragon_ascend", &"attack_heavy", &"air_whirlwind_xy", A, ANY, false, false, 10),
+		_edge(&"skill_moon_vortex", &"attack_light", &"ground_x3", G, ANY, false, false, 0),
+		_edge(&"skill_moon_vortex", &"attack_heavy", &"ground_launcher_xy", G, ANY, false, false, 10),
+		_edge(&"skill_moon_vortex", &"attack_light", &"air_x2", A, ANY, false, false, 0),
+		_edge(&"skill_moon_vortex", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
+		_edge(&"skill_phantom_barrage", &"attack_light", &"ground_x4", G, ANY, false, false, 0),
+		_edge(&"skill_phantom_barrage", &"attack_heavy", &"ground_x4_y", G, ANY, false, false, 10),
+		_edge(&"skill_phantom_barrage", &"attack_light", &"air_x3", A, ANY, false, false, 0),
+		_edge(&"skill_phantom_barrage", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
+		_edge(&"skill_crimson_cleave", &"attack_light", &"ground_x3", G, ANY, false, false, 0),
+		_edge(&"skill_crimson_cleave", &"attack_heavy", &"ground_heavy_y3", G, ANY, false, false, 10),
+		_edge(&"skill_crimson_cleave", &"attack_light", &"air_x1", A, ANY, false, false, 0),
+		_edge(&"skill_meteor_drop", &"attack_heavy", &"ground_low_sweep", G, ANY, false, false, 10),
+		_edge(&"skill_meteor_drop", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+		_edge(&"skill_iaido_judgement", &"attack_light", &"ground_x3", G, ANY, false, false, 0),
+		_edge(&"skill_iaido_judgement", &"attack_heavy", &"iaido_aftershock", G, ANY, false, false, 10),
+		_edge(&"skill_iaido_judgement", &"attack_light", &"air_x1", A, ANY, false, false, 0),
+		_edge(&"skill_blade_tempest", &"attack_light", &"air_x1", A, ANY, false, false, 10),
+		_edge(&"skill_blade_tempest", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
+		_edge(&"skill_blade_tempest", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
 	]
 	return g

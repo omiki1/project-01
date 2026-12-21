@@ -1,0 +1,103 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_3esqq"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_4vod0"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_wnqih"]
+
+[sub_resource type="Resource" id="Resource_cwdhk"]
+script = ExtResource("2_4vod0")
+damage = 8
+poise_damage = 9
+hitstun_frames = 18
+ground_knockback = Vector2(35, 0)
+air_knockback = Vector2(30, -210)
+pull_inward = true
+camera_shake_trauma = 0.2
+camera_punch_px = 6.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_uypq3"]
+script = ExtResource("1_3esqq")
+box_offset = Vector2(36, -56)
+box_size = Vector2(210, 114)
+effect = SubResource("Resource_cwdhk")
+
+[sub_resource type="Resource" id="Resource_qfbup"]
+script = ExtResource("2_4vod0")
+damage = 8
+poise_damage = 9
+hitstun_frames = 18
+ground_knockback = Vector2(35, 0)
+air_knockback = Vector2(30, -215)
+pull_inward = true
+camera_shake_trauma = 0.24
+camera_punch_px = 7.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_du45l"]
+script = ExtResource("1_3esqq")
+segment_index = 1
+start_frame = 7
+end_frame = 9
+box_offset = Vector2(36, -58)
+box_size = Vector2(218, 118)
+effect = SubResource("Resource_qfbup")
+
+[sub_resource type="Resource" id="Resource_4rc7d"]
+script = ExtResource("2_4vod0")
+poise_damage = 9
+hitstun_frames = 20
+ground_knockback = Vector2(35, 0)
+air_knockback = Vector2(30, -225)
+pull_inward = true
+camera_shake_trauma = 0.28
+camera_punch_px = 8.0
+
+[sub_resource type="Resource" id="Resource_00oh3"]
+script = ExtResource("1_3esqq")
+segment_index = 2
+start_frame = 10
+end_frame = 12
+box_offset = Vector2(36, -60)
+box_size = Vector2(224, 122)
+effect = SubResource("Resource_4rc7d")
+
+[sub_resource type="Resource" id="Resource_rdh7l"]
+script = ExtResource("2_4vod0")
+damage = 14
+poise_damage = 12
+hitstun_frames = 24
+hitstop_frames = 5
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(45, -260)
+juggle_cost = 1
+pull_inward = true
+camera_shake_trauma = 0.44
+camera_punch_px = 12.0
+camera_zoom_punch = 0.04
+
+[sub_resource type="Resource" id="Resource_c6dfn"]
+script = ExtResource("1_3esqq")
+segment_index = 3
+start_frame = 14
+end_frame = 17
+box_offset = Vector2(44, -62)
+box_size = Vector2(236, 128)
+effect = SubResource("Resource_rdh7l")
+
+[resource]
+script = ExtResource("3_wnqih")
+move_id = &"skill_moon_vortex"
+display_name = "寒月·旋风吸影"
+category = 10
+required_air_state = 2
+motion_style = 3
+active_frames = 14
+cancel_window_start = 13
+cancel_window_end = 24
+dash_cancel_start = 10
+self_impulse = Vector2(95, -95)
+self_gravity_scale = 0.16
+hitbox_segments = Array[ExtResource("1_3esqq")]([SubResource("Resource_uypq3"), SubResource("Resource_du45l"), SubResource("Resource_00oh3"), SubResource("Resource_c6dfn")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"whirlwind"

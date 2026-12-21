@@ -18,6 +18,8 @@ class Entry:
 
 const TRACKED_ACTIONS: Array[StringName] = [
 	&"dash",
+	&"skill_i",
+	&"skill_o",
 	&"jump",
 	&"attack_heavy",
 	&"attack_light",
@@ -25,6 +27,8 @@ const TRACKED_ACTIONS: Array[StringName] = [
 
 const ACTION_PRIORITY: Dictionary = {
 	&"dash": 40,
+	&"skill_i": 36,
+	&"skill_o": 35,
 	&"jump": 30,
 	&"attack_heavy": 20,
 	&"attack_light": 10,

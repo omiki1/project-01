@@ -1,0 +1,124 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_jexkl"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_8p61s"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_x2d8b"]
+
+[sub_resource type="Resource" id="Resource_1lrwm"]
+script = ExtResource("2_8p61s")
+damage = 8
+hitstun_frames = 18
+ground_knockback = Vector2(45, 0)
+air_knockback = Vector2(40, -190)
+pull_inward = true
+camera_shake_trauma = 0.2
+camera_punch_px = 6.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_xdj7f"]
+script = ExtResource("1_jexkl")
+box_offset = Vector2(82, -56)
+box_size = Vector2(180, 96)
+effect = SubResource("Resource_1lrwm")
+
+[sub_resource type="Resource" id="Resource_vk43t"]
+script = ExtResource("2_8p61s")
+damage = 8
+hitstun_frames = 18
+ground_knockback = Vector2(45, 0)
+air_knockback = Vector2(40, -195)
+pull_inward = true
+camera_shake_trauma = 0.22
+camera_punch_px = 7.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_vjwfq"]
+script = ExtResource("1_jexkl")
+segment_index = 1
+start_frame = 7
+end_frame = 9
+box_offset = Vector2(86, -58)
+box_size = Vector2(188, 100)
+effect = SubResource("Resource_vk43t")
+
+[sub_resource type="Resource" id="Resource_p34ok"]
+script = ExtResource("2_8p61s")
+hitstun_frames = 19
+ground_knockback = Vector2(50, 0)
+air_knockback = Vector2(45, -200)
+pull_inward = true
+camera_shake_trauma = 0.26
+camera_punch_px = 8.0
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_7yx28"]
+script = ExtResource("1_jexkl")
+segment_index = 2
+start_frame = 10
+end_frame = 12
+box_offset = Vector2(90, -60)
+box_size = Vector2(196, 104)
+effect = SubResource("Resource_p34ok")
+
+[sub_resource type="Resource" id="Resource_krc26"]
+script = ExtResource("2_8p61s")
+poise_damage = 9
+hitstun_frames = 20
+hitstop_frames = 3
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(50, -210)
+pull_inward = true
+camera_shake_trauma = 0.3
+camera_punch_px = 9.0
+
+[sub_resource type="Resource" id="Resource_cor2m"]
+script = ExtResource("1_jexkl")
+segment_index = 3
+start_frame = 13
+end_frame = 15
+box_offset = Vector2(94, -60)
+box_size = Vector2(204, 108)
+effect = SubResource("Resource_krc26")
+
+[sub_resource type="Resource" id="Resource_01y1o"]
+script = ExtResource("2_8p61s")
+damage = 20
+poise_damage = 15
+hitstun_frames = 26
+hitstop_frames = 7
+ground_knockback = Vector2(480, -165)
+air_knockback = Vector2(490, -195)
+juggle_cost = 1
+causes_wall_bounce = true
+camera_shake_trauma = 0.64
+camera_punch_px = 18.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.06
+
+[sub_resource type="Resource" id="Resource_otmbr"]
+script = ExtResource("1_jexkl")
+segment_index = 4
+start_frame = 16
+end_frame = 19
+box_offset = Vector2(104, -62)
+box_size = Vector2(224, 114)
+effect = SubResource("Resource_01y1o")
+
+[resource]
+script = ExtResource("3_x2d8b")
+move_id = &"skill_phantom_barrage"
+display_name = "绝影·八方瞬斩"
+category = 10
+required_air_state = 2
+motion_style = 5
+active_frames = 16
+recovery_frames = 12
+cancel_window_start = 17
+cancel_window_end = 27
+dash_cancel_start = 14
+invuln_during_active = true
+self_impulse = Vector2(340, -50)
+self_gravity_scale = 0.14
+hitbox_segments = Array[ExtResource("1_jexkl")]([SubResource("Resource_xdj7f"), SubResource("Resource_vjwfq"), SubResource("Resource_7yx28"), SubResource("Resource_cor2m"), SubResource("Resource_otmbr")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"phantom"
