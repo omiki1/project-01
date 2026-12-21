@@ -227,3 +227,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-21"
+
+  - id: report-free-compliant-assets-and-resources-20261221
+    title: 2D 动作游戏免费合规素材与开发资源获取渠道清单
+    type: report
+    topic: free-compliant-assets-and-resources
+    path: project-docs/reports/2026-12-21-2D动作游戏免费合规素材与开发资源获取渠道清单.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"

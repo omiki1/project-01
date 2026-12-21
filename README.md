@@ -27,4 +27,5 @@
 - **高阶 2D 动作游戏关卡场景与敌人 AI 机制调研（L3 调研）**：[project-docs/reports/2026-12-21-高阶2D动作游戏关卡场景与敌人AI机制调研.md](project-docs/reports/2026-12-21-高阶2D动作游戏关卡场景与敌人AI机制调研.md)
 - **动作游戏学术论文与专业设计师方法论深度调研（L3 调研）**：[project-docs/reports/2026-12-21-动作游戏学术论文与专业设计师方法论深度调研.md](project-docs/reports/2026-12-21-动作游戏学术论文与专业设计师方法论深度调研.md)
 - **Godot 4.8 适用技术栈与工程化选型调研报告（L3 调研）**：[project-docs/reports/2026-12-21-Godot4适用技术栈与工程化选型调研.md](project-docs/reports/2026-12-21-Godot4适用技术栈与工程化选型调研.md)
+- **2D 动作游戏免费合规素材与开发资源获取渠道清单（L3 资源）**：[project-docs/reports/2026-12-21-2D动作游戏免费合规素材与开发资源获取渠道清单.md](project-docs/reports/2026-12-21-2D动作游戏免费合规素材与开发资源获取渠道清单.md)
 - **战斗最小原型与高速破韧验收报告（L3 验收）**：[project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md](project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md)
