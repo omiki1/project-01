@@ -1454,14 +1454,15 @@ func _resolve_active_hitbox() -> void:
 			runtime.air_jumps_remaining = 1
 			runtime.air_combo_used = false
 		if bool(outcome.get("elite_executed", false)):
-			# 4-Hit Poise-Break Execution KO reward: big I/O CD refund + full aerial reset + crimson aura!
-			skill_i_cd = maxf(0.0, skill_i_cd - 1.2)
-			skill_o_cd = maxf(0.0, skill_o_cd - 1.2)
+			# Poise-Break Execution KO reward (6-hit Elite / 3-hit Mob): CD refund + aerial reset + aura!
+			var cd_refund := 1.2 if bool(outcome.get("executed_is_elite", true)) else 0.6
+			skill_i_cd = maxf(0.0, skill_i_cd - cd_refund)
+			skill_o_cd = maxf(0.0, skill_o_cd - cd_refund)
 			runtime.air_dash_remaining = 1
 			runtime.air_jumps_remaining = 1
 			runtime.air_combo_used = false
 			if animator != null:
-				animator.trigger_aura(Color(1.0, 0.32, 0.28, 1.0), 0.54)
+				animator.trigger_aura(Color(1.0, 0.32, 0.28, 1.0) if bool(outcome.get("executed_is_elite", true)) else Color(1.0, 0.76, 0.28, 1.0), 0.54)
 		var eff_hs := int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames))
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, eff_hs)
 		if bool(outcome.get("poise_broken", false)):

@@ -34,7 +34,7 @@ signal player_damaged(player: Node, damage: int)
 signal skill_casted(actor: Node, slot: StringName, skill_id: StringName, is_chain_synergy: bool)
 signal blade_clashed(player: Node, enemy: Node, world_pos: Vector2)
 signal projectile_deflected(player: Node, projectile: Node, world_pos: Vector2)
-signal elite_executed(enemy: Node, world_pos: Vector2, facing: int)
+signal elite_executed(enemy: Node, world_pos: Vector2, facing: int, is_elite: bool)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const MAX_MELEE_TOKENS := 2
@@ -327,27 +327,30 @@ func trigger_kill_slowmo(_world_pos: Vector2, duration_sec: float = 0.16, scale_
 	play_cinematic_slowmo(duration_sec, scale_factor)
 
 
-## Poise-Break 4-Hit Elite Execution Bullet-Time (破韧四连斩杀 · 子弹时间):
-## Drops time to 0.16x for 0.36s real-time with dramatic camera zoom, cinema bars, and cross-cuts!
+## Poise-Break Execution Bullet-Time (破韧斩杀 · 子弹时间):
+## Elites (6 hits): 0.36s @ 0.16x cinematic bullet-time; Mobs (3 hits): crisp 0.22s @ 0.24x mini bullet-time!
 func trigger_elite_execution_slowmo(
 	enemy: Node,
 	world_pos: Vector2,
 	facing: int,
-	duration_sec: float = 0.36,
-	scale_factor: float = 0.16
+	is_elite: bool = true,
+	duration_sec: float = -1.0,
+	scale_factor: float = -1.0
 ) -> void:
-	last_execution_bullet_time_sec = duration_sec
-	elite_executed.emit(enemy, world_pos, facing)
-	camera_impulse_requested.emit(0.84, 0.14, 0.0, Vector2(float(facing) * 20.0, -8.0))
-	impact_flash_requested.emit(0.76, Color(1.0, 0.26, 0.28), true)
-	trigger_joy_rumble(0.85, 1.0, 0.22)
+	var eff_dur := duration_sec if duration_sec > 0.0 else (0.36 if is_elite else 0.22)
+	var eff_scale := scale_factor if scale_factor > 0.0 else (0.16 if is_elite else 0.24)
+	last_execution_bullet_time_sec = eff_dur
+	elite_executed.emit(enemy, world_pos, facing, is_elite)
+	camera_impulse_requested.emit(0.84 if is_elite else 0.62, 0.14 if is_elite else 0.09, 0.0, Vector2(float(facing) * (20.0 if is_elite else 14.0), -8.0))
+	impact_flash_requested.emit(0.76 if is_elite else 0.54, Color(1.0, 0.26, 0.28) if is_elite else Color(1.0, 0.72, 0.26), true)
+	trigger_joy_rumble(0.85 if is_elite else 0.55, 1.0 if is_elite else 0.72, 0.22 if is_elite else 0.12)
 	if DisplayServer.get_name() == "headless" or not is_inside_tree():
 		return
 	_slowmo_token += 1
 	var my_token := _slowmo_token
 	_execution_slowmo_active = true
-	Engine.time_scale = scale_factor
-	var timer := get_tree().create_timer(duration_sec, false, false, true)
+	Engine.time_scale = eff_scale
+	var timer := get_tree().create_timer(eff_dur, false, false, true)
 	timer.timeout.connect(func() -> void:
 		if my_token != _slowmo_token:
 			return

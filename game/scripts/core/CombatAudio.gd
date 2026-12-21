@@ -203,10 +203,14 @@ func _on_projectile_deflected(_player: Node, _proj: Node, _world_pos: Vector2) -
 	play_clip(&"steel_clash", -1.2, 1.32)
 
 
-func _on_elite_executed(_enemy: Node, _world_pos: Vector2, _facing: int) -> void:
-	play_clip(&"iaido_cleave", 0.5, 0.84)
-	play_clip(&"poise_break", -1.0, 0.92)
-	play_clip(&"sword_sheath", -2.2, 1.06)
+func _on_elite_executed(_enemy: Node, _world_pos: Vector2, _facing: int, is_elite: bool = true) -> void:
+	if is_elite:
+		play_clip(&"iaido_cleave", 0.5, 0.84)
+		play_clip(&"poise_break", -1.0, 0.92)
+		play_clip(&"sword_sheath", -2.2, 1.06)
+	else:
+		play_clip(&"iaido_cleave", -1.0, 1.04)
+		play_clip(&"sword_sheath", -3.2, 1.16)
 
 
 func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) -> void:

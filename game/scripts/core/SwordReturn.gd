@@ -1,8 +1,8 @@
 class_name SwordReturn
 extends Node2D
 
-## The idle sheet already contains a scabbard. Animate only the exposed blade,
-## guard and forearm in local character coordinates, ending at the idle hilt.
+## Pure luminous katana-sheath glint & settling aura on victory (fits every hero sprite pack
+## cleanly with zero overlaid legacy forearm or short-blade geometry).
 var _progress := 0.0
 
 
@@ -13,26 +13,26 @@ func _init() -> void:
 
 func pose(actor: PlayerController, progress: float) -> void:
 	_progress = progress
-	visible = progress < 0.86
+	visible = progress < 0.90
 	scale.x = actor.get_facing()
-	actor.animator.set_lean_angle(0.085 * scale.x * sin(progress * PI))
+	actor.animator.set_lean_angle(0.065 * scale.x * sin(progress * PI))
 	queue_redraw()
 
 
 func _draw() -> void:
-	var align := smoothstep(0.0, 0.37, _progress)
-	var slide := smoothstep(0.34, 0.87, _progress)
-	var opening := Vector2(8, -52)
-	var tip := opening.lerp(Vector2(43, -88), 1.0 - align)
-	var axis := Vector2.from_angle(lerpf(1.95, -0.34, align))
-	var guard := tip + axis * (36.0 * (1.0 - slide))
-	var hand := guard + axis * 5
-	var elbow := Vector2(10, -62).lerp(hand, 0.45) + Vector2(-4, 9)
-	var sleeve := PackedVector2Array([Vector2(0, -73), elbow, hand])
-	draw_polyline(sleeve, Color("10131f"), 9)
-	draw_polyline(sleeve, Color("343a75"), 5)
-	draw_line(tip, guard, Color("12213d"), 4)
-	draw_line(tip, guard, Color("d0f5ff"), 2)
-	draw_line(guard, guard + axis * 15, Color("100f20"), 5)
-	draw_line(guard - axis.orthogonal() * 5, guard + axis.orthogonal() * 5, Color("e8bb72"), 3)
-	draw_circle(hand, 3, Color("9c5946"))
+	var t := clampf(_progress / 0.90, 0.0, 1.0)
+	var center := Vector2(10.0, -52.0)
+	# Subtle golden-cyan sheath energy gathering around the hilt before the final click glint
+	var gather := sin(t * PI)
+	if gather > 0.02:
+		var r := lerpf(34.0, 8.0, smoothstep(0.0, 0.78, t))
+		draw_arc(center, r, 0.0, TAU, 24, Color(0.96, 0.82, 0.44, gather * 0.48), 1.8, true)
+	if t >= 0.56:
+		var flash := sin(clampf((t - 0.56) / 0.34, 0.0, 1.0) * PI)
+		var arm := 26.0 * flash
+		var col_outer := Color(1.0, 0.84, 0.42, flash * 0.85)
+		var col_core := Color(1.0, 0.98, 0.90, flash * 0.96)
+		draw_line(center + Vector2(-arm, 0.0), center + Vector2(arm, 0.0), col_outer, 3.2, true)
+		draw_line(center + Vector2(0.0, -arm * 0.85), center + Vector2(0.0, arm * 0.85), col_outer, 3.2, true)
+		draw_line(center + Vector2(-arm * 0.65, 0.0), center + Vector2(arm * 0.65, 0.0), col_core, 1.4, true)
+		draw_circle(center, 3.8 * flash, col_core)

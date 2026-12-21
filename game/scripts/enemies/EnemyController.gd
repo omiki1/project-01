@@ -35,7 +35,8 @@ const KNOCKDOWN_FRAMES := 24
 const WAKEUP_INVULN_FRAMES := 16
 const POISE_BREAK_VULN_FRAMES := 240
 const POISE_RECOVER_DELAY_FRAMES := 180
-const ELITE_BREAK_EXEC_HITS := 4
+const ELITE_BREAK_EXEC_HITS := 6
+const MOB_BREAK_EXEC_HITS := 3
 
 const ENEMY_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 9.0, "loop": true},
@@ -177,7 +178,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			move_speed = 0.0
 			tint = Color(0.84, 0.90, 0.96, 1.0)
 		Archetype.STRIKER_GRUNT:
-			runtime.reset(120, 0, -1)
+			runtime.reset(120, 22, -1)
 			move_speed = 255.0
 			attack_range = 92.0
 			telegraph_frames = 22
@@ -224,7 +225,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			sprite_scale = 1.85
 			tint = Color(0.56, 0.44, 0.66, 1.0)
 		Archetype.BOW_ASHIGARU:
-			runtime.reset(95, 0, -1)
+			runtime.reset(95, 18, -1)
 			move_speed = 165.0
 			attack_range = 520.0
 			telegraph_frames = 36
@@ -893,13 +894,28 @@ func is_elite() -> bool:
 	return archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
 
 
+func has_super_armor_poise() -> bool:
+	# Elites (ArmoredGuard, ShadowRonin) & hovering SkyTengu resist hitstun while poise holds;
+	# Light ground mobs (StrikerGrunt, BowAshigaru) carry a breakable Posture bar without super-armor!
+	return archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN, Archetype.SKY_TENGU]
+
+
+func get_break_exec_threshold() -> int:
+	if is_elite():
+		return ELITE_BREAK_EXEC_HITS
+	if archetype in [Archetype.STRIKER_GRUNT, Archetype.BOW_ASHIGARU, Archetype.SKY_TENGU]:
+		return MOB_BREAK_EXEC_HITS
+	return 0
+
+
 func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO) -> Dictionary:
 	if state == State.KNOCKDOWN:
 		if not effect.hits_otg or _otg_used:
 			return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
 		_otg_used = true
 
-	var already_poise_broken := is_elite() and runtime.poise == 0 and runtime.poise_broken_frames > 0
+	var exec_threshold := get_break_exec_threshold()
+	var already_poise_broken := exec_threshold > 0 and runtime.poise == 0 and runtime.poise_broken_frames > 0
 	_idle_since_hit_frames = 0
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
 
@@ -954,7 +970,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	# Armored Guard Mitigation (0.45x while super-armor holds) vs Poise-Broken Amplification (1.35x)
 	# Creates a clean 3.0x DPS incentive rewarding intentional poise-break over mindless light-mashing!
 	var dmg_mult := 1.0
-	var armor_will_hold := runtime.max_poise > 0 and runtime.poise > effective_poise_dmg and not is_counter_break
+	var armor_will_hold := has_super_armor_poise() and runtime.max_poise > 0 and runtime.poise > effective_poise_dmg and not is_counter_break
 	if armor_will_hold:
 		dmg_mult *= 0.45
 	elif runtime.max_poise > 0 and runtime.poise_broken_frames > 0:
@@ -984,9 +1000,9 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			poise_broken_now = true
 			break_exec_hits = 0
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
-			attacker_hitstop = maxi(attacker_hitstop, 9)
+			attacker_hitstop = maxi(attacker_hitstop, 9 if is_elite() else 5)
 			animator.trigger_hit_flash(5, Color(1.0, 0.86, 0.26, 1.0))
-		elif not is_counter_break:
+		elif has_super_armor_poise() and not is_counter_break:
 			runtime.hitstop_frames = maxi(runtime.hitstop_frames, mini(3, effect.hitstop_frames))
 			return {
 				"launched": false, "poise_broken": false, "armor_held": true,
@@ -994,32 +1010,33 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 				"attacker_hitstop": mini(3, effect.hitstop_frames),
 			}
 
-	# Poise-Break 4-Hit Elite Execution KO (破韧四连斩杀):
-	# After poise breaks on an elite (ArmoredGuard / ShadowRonin), 4 follow-up combo hits directly KO
-	# the enemy and trigger brief bullet-time slow-mo!
+	# Poise-Break Execution KO (破韧斩杀):
+	# Elites (ArmoredGuard / ShadowRonin): 6 follow-up hits = Execution KO + 0.36s bullet-time!
+	# Mobs (StrikerGrunt / BowAshigaru / SkyTengu): 3 follow-up hits = Execution KO + 0.22s mini bullet-time!
 	if already_poise_broken and runtime.hp > 0:
-		break_exec_hits = mini(ELITE_BREAK_EXEC_HITS, break_exec_hits + 1)
+		break_exec_hits = mini(exec_threshold, break_exec_hits + 1)
 		_break_pip_pop_frames = 10
-		if break_exec_hits == ELITE_BREAK_EXEC_HITS - 1 and animator != null:
+		if break_exec_hits == exec_threshold - 1 and animator != null:
 			animator.trigger_aura(Color(1.0, 0.22, 0.28, 1.0), 0.55)
-		elif break_exec_hits >= ELITE_BREAK_EXEC_HITS:
+		elif break_exec_hits >= exec_threshold:
+			var elite_flag := is_elite()
 			actual_damage = maxi(actual_damage, runtime.hp)
 			runtime.hp = 0
-			attacker_hitstop = maxi(attacker_hitstop, 10)
+			attacker_hitstop = maxi(attacker_hitstop, 10 if elite_flag else 7)
 			var exec_pos := global_position + Vector2(0.0, -54.0)
 			runtime.hitstop_frames = attacker_hitstop
-			velocity = Vector2(float(attacker_facing) * 440.0, -240.0)
+			velocity = Vector2(float(attacker_facing) * (440.0 if elite_flag else 360.0), -240.0 if elite_flag else -190.0)
 			_dead_cleanup_frames = 0
 			_enter_state(State.DEAD)
 			animator.trigger_hit_flash(6, Color(1.0, 0.24, 0.28, 1.0))
 			animator.play(&"Death", true)
-			CombatDirector.trigger_elite_execution_slowmo(self, exec_pos, attacker_facing)
+			CombatDirector.trigger_elite_execution_slowmo(self, exec_pos, attacker_facing, elite_flag)
 			CombatDirector.enemy_defeated.emit(self, exec_pos)
 			return {
 				"launched": false, "poise_broken": false, "armor_held": false,
 				"counter_break": is_counter_break, "back_break": is_back_break,
-				"elite_executed": true, "actual_damage": actual_damage,
-				"attacker_hitstop": attacker_hitstop,
+				"elite_executed": true, "executed_is_elite": elite_flag,
+				"actual_damage": actual_damage, "attacker_hitstop": attacker_hitstop,
 			}
 
 	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
@@ -1150,15 +1167,18 @@ func _draw() -> void:
 		elif runtime.poise_broken_frames > 0:
 			var pulse := 0.55 + 0.45 * sin(float(CombatDirector.physics_frame) * 0.35)
 			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w, 5.0), Color(0.28, 0.94, 1.0, pulse), true)
-			if is_elite():
-				# 4-Hit Poise-Break Execution Seals (破韧四连斩杀印记 ◆◆◆◇)
+			var pip_total := get_break_exec_threshold()
+			if pip_total > 0:
+				# Poise-Break Execution Seals (Elites: 6 diamonds ◆◆◆◆◆◇ | Mobs: 3 diamonds ◆◆◇)
 				var pip_y := top_y - 14.0
 				var pop_scale := 1.0 + 0.42 * (float(_break_pip_pop_frames) / 10.0)
-				for pi in range(ELITE_BREAK_EXEC_HITS):
-					var px := (float(pi) - 1.5) * 15.0
+				var spacing := 13.0 if pip_total >= 6 else 16.0
+				var half_span := float(pip_total - 1) * 0.5
+				for pi in range(pip_total):
+					var px := (float(pi) - half_span) * spacing
 					var filled := pi < break_exec_hits
-					var final_warn := (not filled) and break_exec_hits == ELITE_BREAK_EXEC_HITS - 1
-					var r := 5.2
+					var final_warn := (not filled) and break_exec_hits == pip_total - 1
+					var r := 4.8 if pip_total >= 6 else 5.4
 					if filled and pi == break_exec_hits - 1 and _break_pip_pop_frames > 0:
 						r *= pop_scale
 					elif final_warn:
@@ -1169,18 +1189,14 @@ func _draw() -> void:
 						c_pt + Vector2(0.0, r), c_pt + Vector2(-r, 0.0),
 					])
 					if filled:
-						draw_colored_polygon(dia, Color(1.0, 0.26, 0.28, 0.98))
-						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.92, 0.52, 0.98), 1.6, true)
+						draw_colored_polygon(dia, Color(1.0, 0.26, 0.28, 0.98) if is_elite() else Color(1.0, 0.62, 0.22, 0.98))
+						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.92, 0.52, 0.98), 1.5, true)
 					elif final_warn:
 						draw_colored_polygon(dia, Color(0.28, 0.05, 0.08, 0.92))
 						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.36, 0.30, pulse), 2.0, true)
 					else:
 						draw_colored_polygon(dia, Color(0.08, 0.09, 0.14, 0.88))
 						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(0.92, 0.76, 0.42, 0.78), 1.2, true)
-			else:
-				# Small cyan launch chevron above non-elite head signaling LAUNCHABLE window!
-				var cy := top_y - 10.0 - pulse * 4.0
-				draw_polyline(PackedVector2Array([Vector2(-8.0, cy + 5.0), Vector2(0.0, cy), Vector2(8.0, cy + 5.0)]), Color(0.35, 0.96, 1.0, 0.95), 2.2, true)
 
 	# Back-Exposure Weakpoint golden diamond (Path 3 Dash-Through Back Break)
 	if runtime.exposed_back_frames > 0 and state != State.DEAD:

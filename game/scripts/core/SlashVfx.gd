@@ -462,21 +462,24 @@ func _on_projectile_deflected(player: Node, _proj: Node, world_pos: Vector2) -> 
 	spawn_sprite_fx(&"fx_spark_ring", world_pos, facing, Vector2(2.3, 2.3), 0.0, 0.20, Color(0.56, 0.98, 1.0, 0.98))
 
 
-func _on_elite_executed(_enemy: Node, world_pos: Vector2, facing: int) -> void:
+func _on_elite_executed(_enemy: Node, world_pos: Vector2, facing: int, is_elite: bool = true) -> void:
 	# Dramatic crimson-gold X-execution slashes + bullet-time delayed cross-cuts + Sumi-e ink burst!
-	spawn_impact_star(world_pos, 152.0, Color(1.0, 0.96, 0.84), Color(1.0, 0.20, 0.26), 0.42)
-	spawn_cut_line(world_pos, -0.34 * float(facing), 410.0, Color(1.0, 0.98, 0.88), Color(1.0, 0.22, 0.28), 0.42)
-	spawn_cut_line(world_pos, 0.52 * float(facing), 340.0, Color(1.0, 0.94, 0.72), Color(1.0, 0.62, 0.18), 0.38)
-	spawn_shockwave(world_pos, 184.0, Color(1.0, 0.26, 0.30), 0.44)
-	spawn_shockwave(world_pos, 122.0, Color(1.0, 0.90, 0.48), 0.32)
-	spawn_spark_burst(world_pos, Vector2(float(facing) * 320.0, -180.0), 32, Color(1.0, 0.92, 0.56), Color(1.0, 0.24, 0.28))
-	spawn_ink_splatter(world_pos, Vector2(float(facing) * 260.0, -160.0), 26, true)
-	spawn_sprite_fx(&"hit_star_explode", world_pos, facing, Vector2(1.95, 1.95), 0.0, 0.40, Color(1.0, 0.84, 0.46, 0.98))
-	spawn_sprite_fx(&"hit_crimson_splash", world_pos, facing, Vector2(1.95, 1.95), -0.22 * float(facing), 0.40, Color(1.0, 0.34, 0.34, 0.98))
-	spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -40.0), facing, Vector2(1.75, 1.80), 0.0, 0.36, Color(1.0, 0.52, 0.36, 0.95))
-	schedule_delayed_cut(world_pos + Vector2(float(facing) * 16.0, -14.0), -0.78 * float(facing), 290.0, Color(1.0, 0.98, 0.88), Color(1.0, 0.24, 0.28), facing, 0.045, 10)
-	schedule_delayed_cut(world_pos + Vector2(-float(facing) * 12.0, 10.0), 0.84 * float(facing), 265.0, Color(1.0, 0.96, 0.78), Color(1.0, 0.72, 0.22), facing, 0.095, 10)
-	schedule_delayed_cut(world_pos, 0.06 * float(facing), 360.0, Color(1.0, 1.0, 0.92), Color(1.0, 0.26, 0.32), facing, 0.150, 12)
+	var scale_m := 1.0 if is_elite else 0.76
+	spawn_impact_star(world_pos, 152.0 * scale_m, Color(1.0, 0.96, 0.84), Color(1.0, 0.20, 0.26) if is_elite else Color(1.0, 0.62, 0.20), 0.42 if is_elite else 0.30)
+	spawn_cut_line(world_pos, -0.34 * float(facing), 410.0 * scale_m, Color(1.0, 0.98, 0.88), Color(1.0, 0.22, 0.28) if is_elite else Color(1.0, 0.66, 0.20), 0.42 if is_elite else 0.30)
+	spawn_cut_line(world_pos, 0.52 * float(facing), 340.0 * scale_m, Color(1.0, 0.94, 0.72), Color(1.0, 0.62, 0.18), 0.38 if is_elite else 0.28)
+	spawn_shockwave(world_pos, 184.0 * scale_m, Color(1.0, 0.26, 0.30) if is_elite else Color(1.0, 0.72, 0.26), 0.44 if is_elite else 0.32)
+	spawn_shockwave(world_pos, 122.0 * scale_m, Color(1.0, 0.90, 0.48), 0.32 if is_elite else 0.24)
+	spawn_spark_burst(world_pos, Vector2(float(facing) * 320.0, -180.0), 32 if is_elite else 20, Color(1.0, 0.92, 0.56), Color(1.0, 0.24, 0.28))
+	spawn_ink_splatter(world_pos, Vector2(float(facing) * 260.0, -160.0), 26 if is_elite else 16, true)
+	spawn_sprite_fx(&"hit_star_explode", world_pos, facing, Vector2(1.95, 1.95) * scale_m, 0.0, 0.40 if is_elite else 0.30, Color(1.0, 0.84, 0.46, 0.98))
+	spawn_sprite_fx(&"hit_crimson_splash", world_pos, facing, Vector2(1.95, 1.95) * scale_m, -0.22 * float(facing), 0.40 if is_elite else 0.30, Color(1.0, 0.34, 0.34, 0.98))
+	if is_elite:
+		spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -40.0), facing, Vector2(1.75, 1.80), 0.0, 0.36, Color(1.0, 0.52, 0.36, 0.95))
+	schedule_delayed_cut(world_pos + Vector2(float(facing) * 16.0, -14.0), -0.78 * float(facing), 290.0 * scale_m, Color(1.0, 0.98, 0.88), Color(1.0, 0.24, 0.28), facing, 0.045, 10)
+	schedule_delayed_cut(world_pos + Vector2(-float(facing) * 12.0, 10.0), 0.84 * float(facing), 265.0 * scale_m, Color(1.0, 0.96, 0.78), Color(1.0, 0.72, 0.22), facing, 0.095, 10)
+	if is_elite:
+		schedule_delayed_cut(world_pos, 0.06 * float(facing), 360.0, Color(1.0, 1.0, 0.92), Color(1.0, 0.26, 0.32), facing, 0.150, 12)
 
 
 func _spawn_custom_debris(origin: Vector2, hit_dir: int, col: Color, edge: Color, count: int) -> void:

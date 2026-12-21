@@ -63,7 +63,6 @@ cancel_window_end = 20
 dash_cancel_start = 10
 jump_cancel_on_hit = true
 auto_rise_with_launch = true
-allow_whiff_chain = false
 self_impulse = Vector2(170, -610)
 self_gravity_scale = 0.7
 hitbox_segments = Array[ExtResource("1_l2yys")]([SubResource("Resource_uak0x"), SubResource("Resource_uwgnp")])

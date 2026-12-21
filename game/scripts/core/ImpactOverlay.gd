@@ -106,16 +106,16 @@ func _on_projectile_deflected(_player: Node, _proj: Node, _world_pos: Vector2) -
 	queue_redraw()
 
 
-func _on_elite_executed(_enemy: Node, _world_pos: Vector2, facing: int) -> void:
-	_flash_alpha = maxf(_flash_alpha, 0.28)
-	_flash_color = Color(1.0, 0.28, 0.26)
-	_speed_lines_alpha = 0.90
+func _on_elite_executed(_enemy: Node, _world_pos: Vector2, facing: int, is_elite: bool = true) -> void:
+	_flash_alpha = maxf(_flash_alpha, 0.28 if is_elite else 0.18)
+	_flash_color = Color(1.0, 0.28, 0.26) if is_elite else Color(1.0, 0.72, 0.28)
+	_speed_lines_alpha = 0.90 if is_elite else 0.68
 	_speed_lines_color = Color(1.0, 0.82, 0.38)
-	_tear_alpha = 1.0
-	_tear_color = Color(1.0, 0.28, 0.28)
+	_tear_alpha = 1.0 if is_elite else 0.82
+	_tear_color = Color(1.0, 0.28, 0.28) if is_elite else Color(1.0, 0.78, 0.30)
 	_tear_angle = -0.18 * float(facing)
-	_cinema_alpha = 1.0
-	_exec_vignette_alpha = 0.88
+	_cinema_alpha = 1.0 if is_elite else 0.72
+	_exec_vignette_alpha = 0.88 if is_elite else 0.48
 	_line_seed += 1.61
 	queue_redraw()
 

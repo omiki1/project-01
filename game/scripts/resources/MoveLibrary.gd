@@ -196,12 +196,12 @@ static func build_default_moves() -> Dictionary:
 	m.startup_frames = 6
 	m.active_frames = 4
 	m.recovery_frames = 15
-	m.cancel_window_start = 99
-	m.cancel_window_end = 99
+	m.cancel_window_start = 10
+	m.cancel_window_end = 21
 	m.dash_cancel_start = 8
 	m.jump_cancel_on_hit = true
 	m.auto_chase_on_hold = true
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(105.0, -110.0)
 	m.animation_name = &"Attack2"
 	m.vfx_arc_tag = &"launcher"
@@ -256,7 +256,7 @@ static func build_default_moves() -> Dictionary:
 	m.cancel_window_start = 11
 	m.cancel_window_end = 22
 	m.dash_cancel_start = 11
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(210.0, 0.0)
 	m.animation_name = &"Attack2"
 	m.vfx_arc_tag = &"heavy"
@@ -281,7 +281,7 @@ static func build_default_moves() -> Dictionary:
 	m.cancel_window_start = 15
 	m.cancel_window_end = 26
 	m.dash_cancel_start = 16
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(340.0, 0.0)
 	m.animation_name = &"Attack3"
 	m.vfx_arc_tag = &"flurry"
@@ -682,7 +682,7 @@ static func build_default_moves() -> Dictionary:
 	m.dash_cancel_start = 15
 	m.jump_cancel_on_hit = true
 	m.auto_chase_on_hold = true
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(310.0, -70.0)
 	m.animation_name = &"Attack3"
 	m.vfx_arc_tag = &"crimson_exec"
@@ -750,7 +750,7 @@ static func build_default_moves() -> Dictionary:
 	m.cancel_window_end = 24
 	m.dash_cancel_start = 14
 	m.jump_cancel_on_hit = true
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(290.0, -140.0)
 	m.animation_name = &"Attack3"
 	m.vfx_arc_tag = &"crimson_exec"
@@ -778,7 +778,7 @@ static func build_default_moves() -> Dictionary:
 	m.dash_cancel_start = 10
 	m.jump_cancel_on_hit = true
 	m.auto_rise_with_launch = true
-	m.allow_whiff_chain = false
+	m.allow_whiff_chain = true
 	m.self_impulse = Vector2(170.0, -610.0)
 	m.self_gravity_scale = 0.70
 	m.animation_name = &"Attack3"
@@ -1272,23 +1272,37 @@ static func build_default_combo_graph() -> ComboGraphData:
 		_edge(&"NONE", &"attack_light", &"ground_x1", G, ANY, false, false, 0),
 		_edge(&"NONE", &"attack_heavy", &"ground_heavy_y", G, ANY, false, false, 0),
 
-		# Ground 5-light, 3-heavy, and ferocious light/heavy branching
+		# Ground 5-light, 3-heavy, and freestyle alternating J/K weave branching (JKJK, JJKKJ, JJKJK, KJKJ, JKK, etc.)
 		_edge(&"ground_x1", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
 		_edge(&"ground_x1", &"attack_heavy", &"ground_launcher_xy", G, ANY, false, false, 10),
+		_edge(&"ground_launcher_xy", &"attack_light", &"ground_x3", G, ANY, false, false, 5),
+		_edge(&"ground_launcher_xy", &"attack_heavy", &"ground_heavy_y2", G, ANY, false, false, 10),
+		_edge(&"ground_launcher_xy", &"attack_light", &"air_x1", A, ANY, false, false, 5),
+		_edge(&"ground_launcher_xy", &"attack_heavy", &"air_whirlwind_xy", A, ANY, false, false, 10),
 		_edge(&"ground_x2", &"attack_light", &"ground_x3", G, ANY, false, false, 0),
 		_edge(&"ground_x2", &"attack_heavy", &"ground_breaker_xxy", G, ANY, false, false, 10),
 		_edge(&"ground_x3", &"attack_light", &"ground_x4", G, ANY, false, false, 0),
 		_edge(&"ground_x3", &"attack_heavy", &"ground_flurry_xxxy", G, ANY, false, false, 10),
 		_edge(&"ground_x4", &"attack_light", &"ground_x5", G, ANY, false, false, 0),
 		_edge(&"ground_x4", &"attack_heavy", &"ground_x4_y", G, ANY, false, false, 10),
+		_edge(&"ground_x4_y", &"attack_light", &"ground_x5", G, ANY, false, false, 5),
+		_edge(&"ground_x4_y", &"attack_heavy", &"ground_flurry_y2", G, ANY, false, false, 10),
+		_edge(&"ground_x4_y", &"attack_light", &"air_x1", A, ANY, false, false, 5),
+		_edge(&"ground_x4_y", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
 		_edge(&"ground_x5", &"attack_heavy", &"ground_x4_y", G, ANY, false, false, 10),
 		_edge(&"ground_heavy_y", &"attack_heavy", &"ground_heavy_y2", G, ANY, false, false, 0),
 		_edge(&"ground_heavy_y", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
 		_edge(&"ground_heavy_y2", &"attack_heavy", &"ground_heavy_y3", G, ANY, false, false, 0),
 		_edge(&"ground_heavy_y2", &"attack_light", &"ground_x3", G, ANY, false, false, 0),
+		_edge(&"ground_heavy_y3", &"attack_light", &"ground_x5", G, ANY, false, false, 5),
+		_edge(&"ground_heavy_y3", &"attack_light", &"air_x1", A, ANY, false, false, 5),
 		_edge(&"ground_breaker_xxy", &"attack_heavy", &"ground_breaker_y2", G, ANY, false, false, 10),
 		_edge(&"ground_breaker_xxy", &"attack_light", &"ground_x4", G, ANY, false, false, 0),
+		_edge(&"ground_breaker_y2", &"attack_light", &"ground_x4", G, ANY, false, false, 5),
+		_edge(&"ground_breaker_y2", &"attack_heavy", &"ground_heavy_y3", G, ANY, false, false, 10),
 		_edge(&"ground_flurry_xxxy", &"attack_heavy", &"ground_flurry_y2", G, ANY, false, false, 10),
+		_edge(&"ground_flurry_xxxy", &"attack_light", &"ground_x5", G, ANY, false, false, 5),
+		_edge(&"ground_flurry_y2", &"attack_light", &"ground_x5", G, ANY, false, false, 5),
 
 		# Dash & OTG & Iaido / Flash follow-ups
 		_edge(&"dash_pierce_x", &"attack_light", &"dash_pierce_x2", G, ANY, false, false, 5),

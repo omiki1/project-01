@@ -20,7 +20,6 @@ var player: PlayerController
 var camera_rig: CameraRig
 var slash_vfx: SlashVfx
 var afterimage_pool: AfterimagePool
-var scarf_trail: ScarfTrail
 var weapon_trail: WeaponBladeTrail
 var floating_text: FloatingTextLayer
 var combat_audio: CombatAudio
@@ -72,9 +71,6 @@ func _ready() -> void:
 	afterimage_pool = AfterimagePool.new()
 	add_child(afterimage_pool)
 
-	scarf_trail = ScarfTrail.new()
-	add_child(scarf_trail)
-
 	weapon_trail = WeaponBladeTrail.new()
 	add_child(weapon_trail)
 
@@ -108,7 +104,6 @@ func _ready() -> void:
 	player.name = "Player"
 	player.slash_vfx = slash_vfx
 	player.afterimage_pool = afterimage_pool
-	player.scarf_trail = scarf_trail
 	player.weapon_trail = weapon_trail
 	player.enemy_container = enemy_container
 	player.prop_container = prop_container
@@ -121,7 +116,6 @@ func _ready() -> void:
 	projectile_container.name = "ProjectileContainer"
 	add_child(projectile_container)
 	player.projectile_container = projectile_container
-	scarf_trail.anchor_node = player
 	player.reset_to_spawn(PLAYER_SPAWN)
 
 	arena_grid.player_ref = player

@@ -46,11 +46,14 @@ func _ready() -> void:
 	CombatDirector.elite_executed.connect(_on_elite_executed)
 
 
-func _on_elite_executed(_enemy: Node, world_pos: Vector2, _facing: int) -> void:
+func _on_elite_executed(_enemy: Node, world_pos: Vector2, _facing: int, is_elite: bool = true) -> void:
 	if _focus_time >= 0:
 		return
-	_exec_time = 0.0
-	_strike_time = -1.0
+	if is_elite:
+		_exec_time = 0.0
+		_strike_time = -1.0
+	else:
+		_strike_time = 0.0
 	_impact = world_pos
 
 

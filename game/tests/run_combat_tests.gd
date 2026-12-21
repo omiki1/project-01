@@ -926,9 +926,9 @@ func _run_all() -> void:
 		"Flow-State SS Rank accelerates I/O skill cooldown recovery by 1.30x (3.00s -> %.2fs in 1s)" % flow_cd_after
 	)
 
-	# T48 (Elite 4-Hit Poise-Break Execution KO & Bullet-Time):
-	# After poise breaks on ArmoredGuard (260 HP), 3 light hits leave it alive (3/4 seals),
-	# and the 4th combo hit directly KOs it from >200 HP with brief bullet-time + 3 delayed cross-cuts!
+	# T48 (Elite 6-Hit Poise-Break Execution KO & Bullet-Time):
+	# After poise breaks on ArmoredGuard (260 HP), 5 light hits leave it alive (5/6 seals),
+	# and the 6th combo hit directly KOs it with 0.36s bullet-time + 3 delayed cross-cuts!
 	_arena.reset_arena(3)
 	await _step_frames(2)
 	var g_exec := _arena.enemy_container.get_child(0) as EnemyController
@@ -940,19 +940,66 @@ func _run_all() -> void:
 	CombatDirector.last_execution_bullet_time_sec = 0.0
 	_arena.slash_vfx.clear_all()
 	var exec_seen: Array[bool] = [false]
-	var exec_cb := func(_e: Node, _p: Vector2, _f: int) -> void: exec_seen[0] = true
+	var exec_cb := func(_e: Node, _p: Vector2, _f: int, _is_el: bool) -> void: exec_seen[0] = true
 	CombatDirector.elite_executed.connect(exec_cb)
-	for hit_i in range(3):
+	for hit_i in range(5):
 		g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
-	var alive_after_3 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 200 and g_exec.break_exec_hits == 3 and not exec_seen[0]
-	var out4 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var alive_after_5 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 150 and g_exec.break_exec_hits == 5 and not exec_seen[0]
+	var out6 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
 	CombatDirector.elite_executed.disconnect(exec_cb)
 	var exec_cuts := _arena.slash_vfx.get_pending_delayed_count()
 	_assert(
-		alive_after_3 and bool(out4.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
+		alive_after_5 and bool(out6.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
 		and g_exec.runtime.hp == 0 and exec_seen[0] and CombatDirector.last_execution_bullet_time_sec >= 0.30 and exec_cuts >= 3,
-		"Elite 4-Hit Poise-Break Execution KO triggers on 4th hit from >200 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
+		"Elite 6-Hit Poise-Break Execution KO triggers on 6th hit from >150 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
 			CombatDirector.last_execution_bullet_time_sec, exec_cuts
+		]
+	)
+
+	# T49 (Mob Poise & 3-Hit Poise-Break Execution KO):
+	# StrikerGrunt carries 22 posture poise; once poise breaks, 2 light hits leave it alive (2/3 seals),
+	# and the 3rd combo hit directly KOs it with crisp 0.22s mini bullet-time!
+	_arena.reset_arena(2)
+	await _step_frames(2)
+	var m_exec := _arena.enemy_container.get_child(0) as EnemyController
+	var mob_has_poise := m_exec.runtime.max_poise == 22 and m_exec.runtime.poise == 22
+	CombatDirector.combo_count = 1
+	CombatDirector.combo_decay_frames = 150
+	CombatDirector.last_execution_bullet_time_sec = 0.0
+	var mob_exec_seen: Array[bool] = [false]
+	var mob_cb := func(_e: Node, _p: Vector2, _f: int, is_el: bool) -> void:
+		if not is_el:
+			mob_exec_seen[0] = true
+	CombatDirector.elite_executed.connect(mob_cb)
+	# Break StrikerGrunt's 22 poise cleanly with 1 heavy hit
+	m_exec.receive_hit(heavy_eff, 1, &"ground_heavy_y", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var mob_broken := m_exec.runtime.poise == 0 and m_exec.runtime.poise_broken_frames > 0 and m_exec.break_exec_hits == 0
+	m_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	m_exec.receive_hit(light_eff, 1, &"ground_x2", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var mob_alive_2 := m_exec.state != EnemyController.State.DEAD and m_exec.break_exec_hits == 2 and not mob_exec_seen[0]
+	var mob_out3 := m_exec.receive_hit(light_eff, 1, &"ground_x3", Vector2(-60.0, CombatArena.FLOOR_Y))
+	CombatDirector.elite_executed.disconnect(mob_cb)
+	_assert(
+		mob_has_poise and mob_broken and mob_alive_2 and bool(mob_out3.get("elite_executed", false))
+		and m_exec.state == EnemyController.State.DEAD and m_exec.runtime.hp == 0 and mob_exec_seen[0]
+		and CombatDirector.last_execution_bullet_time_sec >= 0.20,
+		"Mob StrikerGrunt has 22 poise & triggers 3-Hit Poise-Break Execution KO on 3rd hit (bt=%.2fs)" % CombatDirector.last_execution_bullet_time_sec
+	)
+
+	# T50 (Freestyle Alternating Weave Routes: JKJK, JJKKJ, JJKJK, KJKJ):
+	var jk_step2 := graph.find_next_move(&"ground_x1", &"attack_heavy", true, Vector2i.ZERO, 1, true, false)
+	var jk_step3 := graph.find_next_move(jk_step2, &"attack_light", true, Vector2i.ZERO, 1, true, false)
+	var jk_step4 := graph.find_next_move(jk_step3, &"attack_heavy", true, Vector2i.ZERO, 1, true, false)
+	var jjkk_step4 := graph.find_next_move(&"ground_breaker_xxy", &"attack_heavy", true, Vector2i.ZERO, 1, true, false)
+	var jjkkj_air := graph.find_next_move(jjkk_step4, &"attack_light", false, Vector2i.ZERO, 1, true, false)
+	var jjkkj_gnd := graph.find_next_move(jjkk_step4, &"attack_light", true, Vector2i.ZERO, 1, true, false)
+	var kjkj_4 := graph.find_next_move(graph.find_next_move(graph.find_next_move(&"ground_heavy_y", &"attack_light", true, Vector2i.ZERO, 1, true, false), &"attack_heavy", true, Vector2i.ZERO, 1, true, false), &"attack_light", true, Vector2i.ZERO, 1, true, false)
+	_assert(
+		jk_step2 == &"ground_launcher_xy" and jk_step3 == &"ground_x3" and jk_step4 == &"ground_flurry_xxxy"
+		and jjkk_step4 == &"ground_breaker_y2" and jjkkj_air == &"air_x1" and jjkkj_gnd == &"ground_x4"
+		and kjkj_4 == &"ground_x4",
+		"Freestyle alternating weave combos route cleanly: JKJK (%s->%s->%s), JJKKJ (%s->%s/%s), KJKJ (->%s)" % [
+			jk_step2, jk_step3, jk_step4, jjkk_step4, jjkkj_air, jjkkj_gnd, kjkj_4
 		]
 	)
 

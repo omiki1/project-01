@@ -104,7 +104,6 @@ cancel_window_end = 26
 dash_cancel_start = 15
 jump_cancel_on_hit = true
 auto_chase_on_hold = true
-allow_whiff_chain = false
 self_impulse = Vector2(310, -70)
 hitbox_segments = Array[ExtResource("1_fhwy1")]([SubResource("Resource_hvfry"), SubResource("Resource_ea10g"), SubResource("Resource_mot2o"), SubResource("Resource_xhrvs")])
 animation_name = &"Attack3"

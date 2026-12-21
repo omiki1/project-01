@@ -36,7 +36,6 @@ recovery_frames = 16
 cancel_window_start = 11
 cancel_window_end = 22
 dash_cancel_start = 11
-allow_whiff_chain = false
 self_impulse = Vector2(210, 0)
 hitbox_segments = Array[ExtResource("1_qesvp")]([SubResource("Resource_yog7d")])
 animation_name = &"Attack2"

@@ -15,9 +15,9 @@ const PAD_SHORTCUTS := [["View", "招式卷轴"], ["Start", "暂停"]]
 const GUIDE = [
 	{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"], "name": "地面轻五段", "kb": "J·J·J·J·J", "pad": "X·X·X·X·X", "note": "绝影裂空双斩弹墙"},
 	{"moves": [&"ground_x4_y"], "name": "断月四连绝闪", "kb": "J·J·J·J → K", "pad": "X·X·X·X → Y", "note": "4段瞬闪挑空起手"},
-	{"moves": [&"ground_launcher_xy", &"__jump_chase"], "name": "挑空与升空追击", "kb": "J→K + Space/长按K", "pad": "X→Y + A/长按Y", "note": "挑空命中跳取消"},
+	{"moves": [&"ground_launcher_xy", &"__jump_chase"], "name": "挑空 / 轻重交织", "kb": "J·K·J·K / J→K+Space", "pad": "X·Y·X·Y / X→Y+A", "note": "挑空直连乱舞或升空"},
 	{"moves": [&"ground_upper_up_y"], "name": "直挑升龙", "kb": "W + K", "pad": "↑ + Y", "note": "自带升空直切空战"},
-	{"moves": [&"ground_breaker_xxy", &"ground_breaker_y2"], "name": "破甲重劈→升龙", "kb": "J·J·K → K", "pad": "X·X·Y → Y", "note": "高削韧接二段升空"},
+	{"moves": [&"ground_breaker_xxy", &"ground_breaker_y2"], "name": "破甲交织追斩", "kb": "J·J·K·K·J / K·J·K·J", "pad": "X·X·Y·Y·X / Y·X·Y·X", "note": "高削韧升龙直切空连"},
 	{"moves": [&"ground_flurry_xxxy", &"ground_flurry_y2"], "name": "乱舞→血月终结", "kb": "J·J·J·K → K", "pad": "X·X·X·Y → Y", "note": "4段连斩爆发处决"},
 	{"moves": [&"ground_iaido_hold_y", &"iaido_aftershock"], "name": "蓄力拔刀→追闪", "kb": "长按K松开 → K", "pad": "长按Y松开 → Y", "note": "340px贯穿接残月挑"},
 	{"moves": [&"ground_low_sweep"], "name": "扫地逆浪", "kb": "S + K", "pad": "↓ + Y", "note": "倒地追击再挑起"},
