@@ -25,6 +25,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(menu)
 	menu.moves_ref = arena.player.moves
+	menu.bgm_ref = arena.bgm_player
 	arena.player.add_child(_sword)
 	arena.encounter_won.connect(_on_victory)
 	arena.wave_cleared.connect(_on_wave_cleared)
@@ -53,6 +54,14 @@ func _open(page: int, index := 0) -> void:
 		arena.player.ignore_menu_press = true
 	arena.get_node("HUDLayer").visible = page == Page.BATTLE
 	menu.open(page, index, wave)
+	if arena.bgm_player != null:
+		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP])
+		if page == Page.TITLE:
+			arena.bgm_player.clear_manual_override()
+			arena.bgm_player.play_track(&"title_bamboo")
+		elif page == Page.RESULT:
+			arena.bgm_player.clear_manual_override()
+			arena.bgm_player.play_track(&"result_spring")
 
 
 func _change(page: int, mode := 0) -> void:
@@ -83,7 +92,7 @@ func _swap_scene() -> void:
 		CombatDirector.show_combo_guide = false
 		CombatDirector.show_debug_hud = false
 		CombatDirector.show_hitboxes = false
-		arena.reset_arena(wave if _destination == Page.BATTLE else 1)
+		arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
 		# The world stays paused until the wipe clears, including the lake's parallax.
 		arena.camera_rig.force_update_scroll()
 		arena.arena_grid.sync_camera()
@@ -334,6 +343,24 @@ func _input(event: InputEvent) -> void:
 			String(CustomComboManager.HERO_PACK_LABELS.get(next_pack, "")),
 			Color(0.36, 0.94, 1.0)
 		)
+	elif key == KEY_N and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
+		var next_bgm := arena.bgm_player.cycle_track(1)
+		menu.queue_redraw()
+		if is_fighting():
+			CombatDirector.wave_status_changed.emit(
+				"♪ 切换配乐",
+				arena.bgm_player.get_track_label(next_bgm),
+				Color(0.95, 0.84, 0.50)
+			)
+	elif key == KEY_M and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
+		var muted := arena.bgm_player.toggle_mute()
+		menu.queue_redraw()
+		if is_fighting():
+			CombatDirector.wave_status_changed.emit(
+				"♪ 配乐已静音" if muted else "♪ 配乐已恢复",
+				"按 M 随时开关 · 按 N 切换 7 首配乐",
+				Color(0.75, 0.84, 0.94) if muted else Color(0.95, 0.84, 0.50)
+			)
 	elif key >= KEY_1 and key <= KEY_9 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
 		_change(Page.BATTLE, key - KEY_1 + 1)
 	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:

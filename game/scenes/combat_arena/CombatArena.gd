@@ -23,6 +23,7 @@ var afterimage_pool: AfterimagePool
 var weapon_trail: WeaponBladeTrail
 var floating_text: FloatingTextLayer
 var combat_audio: CombatAudio
+var bgm_player: BgmPlayer
 var impact_overlay: ImpactOverlay
 var arena_grid: ArenaGridOverlay
 var world_bounds: Node2D
@@ -82,6 +83,9 @@ func _ready() -> void:
 
 	combat_audio = CombatAudio.new()
 	add_child(combat_audio)
+
+	bgm_player = BgmPlayer.new()
+	add_child(bgm_player)
 
 	hazard_container = Node2D.new()
 	hazard_container.name = "HazardContainer"
@@ -154,6 +158,7 @@ func _ready() -> void:
 
 	combat_hud = CombatHUD.new()
 	combat_hud.player = player
+	combat_hud.bgm_player = bgm_player
 	hud_layer.add_child(combat_hud)
 
 	debug_hud = DebugHUD.new()
@@ -165,15 +170,19 @@ func _ready() -> void:
 	CombatDirector.prop_shattered.connect(_on_prop_shattered)
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 
-	spawn_wave(1)
 	if get_tree().current_scene == self:
+		spawn_wave(1, false)
 		open_frontend()
+	else:
+		spawn_wave(1)
 
 
 func open_frontend() -> void:
 	if session != null:
 		return
 	for child in find_children("*", "", true, false):
+		if child == bgm_player or (bgm_player != null and bgm_player.is_ancestor_of(child)):
+			continue
 		if child.process_mode == Node.PROCESS_MODE_ALWAYS:
 			child.process_mode = Node.PROCESS_MODE_INHERIT
 	session = ArenaSession.new()
@@ -538,6 +547,8 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	chapter_room_index = clamped_idx
 	current_room = chapter_rooms[clamped_idx]
 	chapter_active = true
+	if bgm_player != null:
+		bgm_player.play_for_chapter_room(clamped_idx)
 	room_locked = false
 	room_cleared = current_room.waves.is_empty()
 	_room_wave_index = 0
@@ -630,14 +641,20 @@ func _spawn_gauntlet_stage(stage: int) -> void:
 	_clear_container(projectile_container)
 	match stage:
 		1:
+			if bgm_player != null:
+				bgm_player.play_for_wave(5, 1)
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(340.0, FLOOR_Y))
 			CombatDirector.wave_status_changed.emit("实战演武 · 第 1/3 波", "双轻兵突袭 · 挑空后用下劈震退围攻的敌人", Color(0.45, 0.90, 1.0))
 		2:
+			if bgm_player != null:
+				bgm_player.play_for_wave(5, 2)
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(220.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-360.0, FLOOR_Y))
 			CombatDirector.wave_status_changed.emit("实战演武 · 第 2/3 波", "重甲配轻兵 · 两次轻击接重击破韧后挑空", Color(1.0, 0.76, 0.30))
 		3:
+			if bgm_player != null:
+				bgm_player.play_for_wave(5, 3)
 			_spawn_enemy(EnemyController.Archetype.SHADOW_RONIN, Vector2(210.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(360.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
@@ -650,7 +667,7 @@ func _clear_enemies() -> void:
 		child.queue_free()
 
 
-func spawn_wave(wave_id: int) -> void:
+func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 	if wave_id == 9:
 		start_chapter_campaign(0)
 		return
@@ -664,6 +681,8 @@ func spawn_wave(wave_id: int) -> void:
 	_current_wave = wave_id
 	_gauntlet_transition_frames = 0
 	_clear_enemies()
+	if update_bgm and bgm_player != null:
+		bgm_player.play_for_wave(wave_id)
 
 	match wave_id:
 		1:
@@ -718,7 +737,7 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyControl
 	return enemy
 
 
-func reset_arena(wave_id: int = 0) -> void:
+func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 	if wave_id in [1, 2, 3, 4, 5, 6, 7, 8, 9]:
 		_current_wave = wave_id
 	CombatDirector.reset_arena_state()
@@ -738,4 +757,4 @@ func reset_arena(wave_id: int = 0) -> void:
 		_ensure_default_arena_layout()
 		player.reset_to_spawn(PLAYER_SPAWN)
 		camera_rig.snap_to_target()
-		spawn_wave(_current_wave)
+		spawn_wave(_current_wave, update_bgm)

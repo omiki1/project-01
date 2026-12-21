@@ -33,10 +33,10 @@ const GRAVITY := 1650.0
 const MAX_FALL_SPEED := 1020.0
 const KNOCKDOWN_FRAMES := 24
 const WAKEUP_INVULN_FRAMES := 16
-const POISE_BREAK_VULN_FRAMES := 240
+const POISE_BREAK_VULN_FRAMES := 300
 const POISE_RECOVER_DELAY_FRAMES := 180
-const ELITE_BREAK_EXEC_HITS := 6
-const MOB_BREAK_EXEC_HITS := 3
+const ELITE_BREAK_EXEC_HITS := 10
+const MOB_BREAK_EXEC_HITS := 6
 
 const ENEMY_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 9.0, "loop": true},
@@ -178,7 +178,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			move_speed = 0.0
 			tint = Color(0.84, 0.90, 0.96, 1.0)
 		Archetype.STRIKER_GRUNT:
-			runtime.reset(120, 22, -1)
+			runtime.reset(180, 50, -1)
 			move_speed = 255.0
 			attack_range = 92.0
 			telegraph_frames = 22
@@ -189,7 +189,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			attack_box_offset = Vector2(60.0, -52.0)
 			tint = Color(1.0, 0.80, 0.80, 1.0)
 		Archetype.ARMORED_GUARD:
-			runtime.reset(260, 80, -1)
+			runtime.reset(360, 80, -1)
 			move_speed = 155.0
 			attack_range = 114.0
 			telegraph_frames = 32
@@ -201,7 +201,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			sprite_scale = 2.25
 			tint = Color(1.0, 0.88, 0.65, 1.0)
 		Archetype.SHADOW_RONIN:
-			runtime.reset(210, 60, -1)
+			runtime.reset(300, 60, -1)
 			move_speed = 295.0
 			attack_range = 128.0
 			telegraph_frames = 20
@@ -213,7 +213,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			sprite_scale = 2.05
 			tint = Color(0.88, 0.56, 0.72, 1.0)
 		Archetype.SKY_TENGU:
-			runtime.reset(110, 20, -1)
+			runtime.reset(160, 35, -1)
 			move_speed = 240.0
 			attack_range = 250.0
 			telegraph_frames = 24
@@ -225,7 +225,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			sprite_scale = 1.85
 			tint = Color(0.56, 0.44, 0.66, 1.0)
 		Archetype.BOW_ASHIGARU:
-			runtime.reset(95, 18, -1)
+			runtime.reset(150, 40, -1)
 			move_speed = 165.0
 			attack_range = 520.0
 			telegraph_frames = 36
@@ -1011,8 +1011,8 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			}
 
 	# Poise-Break Execution KO (破韧斩杀):
-	# Elites (ArmoredGuard / ShadowRonin): 6 follow-up hits = Execution KO + 0.36s bullet-time!
-	# Mobs (StrikerGrunt / BowAshigaru / SkyTengu): 3 follow-up hits = Execution KO + 0.22s mini bullet-time!
+	# Elites (ArmoredGuard / ShadowRonin): 10 follow-up hits = Execution KO + 0.36s bullet-time!
+	# Mobs (StrikerGrunt / BowAshigaru / SkyTengu): 6 follow-up hits = Execution KO + 0.22s mini bullet-time!
 	if already_poise_broken and runtime.hp > 0:
 		break_exec_hits = mini(exec_threshold, break_exec_hits + 1)
 		_break_pip_pop_frames = 10
@@ -1169,16 +1169,18 @@ func _draw() -> void:
 			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w, 5.0), Color(0.28, 0.94, 1.0, pulse), true)
 			var pip_total := get_break_exec_threshold()
 			if pip_total > 0:
-				# Poise-Break Execution Seals (Elites: 6 diamonds ◆◆◆◆◆◇ | Mobs: 3 diamonds ◆◆◇)
+				# Poise-Break Execution Seals (Elites: 10 diamonds ◆◆◆◆◆ ◆◆◆◆◇ | Mobs: 6 diamonds ◆◆◆◆◆◇)
 				var pip_y := top_y - 14.0
 				var pop_scale := 1.0 + 0.42 * (float(_break_pip_pop_frames) / 10.0)
-				var spacing := 13.0 if pip_total >= 6 else 16.0
+				var is_ten := pip_total >= 10
+				var spacing := 10.2 if is_ten else 12.5
+				var mid_gap := 4.5 if is_ten else 0.0
 				var half_span := float(pip_total - 1) * 0.5
 				for pi in range(pip_total):
-					var px := (float(pi) - half_span) * spacing
+					var px := (float(pi) - half_span) * spacing + ((-mid_gap * 0.5) if (is_ten and pi < 5) else ((mid_gap * 0.5) if is_ten else 0.0))
 					var filled := pi < break_exec_hits
 					var final_warn := (not filled) and break_exec_hits == pip_total - 1
-					var r := 4.8 if pip_total >= 6 else 5.4
+					var r := 4.0 if is_ten else 4.6
 					if filled and pi == break_exec_hits - 1 and _break_pip_pop_frames > 0:
 						r *= pop_scale
 					elif final_warn:

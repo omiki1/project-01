@@ -158,9 +158,9 @@ func _on_projectile_deflected(_player: Node, _proj: Node, world_pos: Vector2) ->
 
 func _on_elite_executed(_enemy: Node, world_pos: Vector2, _facing: int, is_elite: bool = true) -> void:
 	if is_elite:
-		_spawn_unique_callout("破韧六连 · 一刀绝命!", world_pos + Vector2(0.0, -116.0), Vector2(0.0, -52.0), Color(1.0, 0.90, 0.40), 26, 1.05)
+		_spawn_unique_callout("破韧十连 · 一刀绝命!", world_pos + Vector2(0.0, -116.0), Vector2(0.0, -52.0), Color(1.0, 0.90, 0.40), 26, 1.05)
 	else:
-		_spawn_unique_callout("破韧三连 · 瞬杀!", world_pos + Vector2(0.0, -104.0), Vector2(0.0, -56.0), Color(1.0, 0.86, 0.42), 21, 0.86)
+		_spawn_unique_callout("破韧六连 · 瞬杀!", world_pos + Vector2(0.0, -104.0), Vector2(0.0, -56.0), Color(1.0, 0.86, 0.42), 21, 0.86)
 
 
 func _spawn_unique_callout(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float) -> void:

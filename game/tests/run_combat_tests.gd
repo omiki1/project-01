@@ -474,7 +474,7 @@ func _run_all() -> void:
 	_player.runtime.is_grounded = false
 	_player.inject_test_input(&"jump")
 	await _step_frames(2)
-	_assert(tengu.runtime.poise == 0 and tengu.runtime.poise_broken_frames > 0, "M2 SkyTengu: Enemy Step stomp instantaneously shatters 20 poise (poise=%d)" % tengu.runtime.poise)
+	_assert(tengu.runtime.poise == 0 and tengu.runtime.poise_broken_frames > 0, "M2 SkyTengu: Enemy Step stomp instantaneously shatters 35 poise (poise=%d)" % tengu.runtime.poise)
 
 	# T29 (M2): Ranged Soft Token (cap=1, 36f stagger), Shoji Arrow Block, and Projectile Perfect Dodge!
 	CombatDirector.reset_arena_state()
@@ -926,14 +926,14 @@ func _run_all() -> void:
 		"Flow-State SS Rank accelerates I/O skill cooldown recovery by 1.30x (3.00s -> %.2fs in 1s)" % flow_cd_after
 	)
 
-	# T48 (Elite 6-Hit Poise-Break Execution KO & Bullet-Time):
-	# After poise breaks on ArmoredGuard (260 HP), 5 light hits leave it alive (5/6 seals),
-	# and the 6th combo hit directly KOs it with 0.36s bullet-time + 3 delayed cross-cuts!
+	# T48 (Elite 10-Hit Poise-Break Execution KO & Bullet-Time):
+	# After poise breaks on ArmoredGuard (360 HP), 9 light hits leave it alive (9/10 seals),
+	# and the 10th combo hit directly KOs it with 0.36s bullet-time + 3 delayed cross-cuts!
 	_arena.reset_arena(3)
 	await _step_frames(2)
 	var g_exec := _arena.enemy_container.get_child(0) as EnemyController
 	g_exec.runtime.poise = 0
-	g_exec.runtime.poise_broken_frames = 220
+	g_exec.runtime.poise_broken_frames = 280
 	g_exec.break_exec_hits = 0
 	CombatDirector.combo_count = 1
 	CombatDirector.combo_decay_frames = 150
@@ -942,27 +942,27 @@ func _run_all() -> void:
 	var exec_seen: Array[bool] = [false]
 	var exec_cb := func(_e: Node, _p: Vector2, _f: int, _is_el: bool) -> void: exec_seen[0] = true
 	CombatDirector.elite_executed.connect(exec_cb)
-	for hit_i in range(5):
+	for hit_i in range(9):
 		g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
-	var alive_after_5 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 150 and g_exec.break_exec_hits == 5 and not exec_seen[0]
-	var out6 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var alive_after_9 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 200 and g_exec.break_exec_hits == 9 and not exec_seen[0]
+	var out10 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
 	CombatDirector.elite_executed.disconnect(exec_cb)
 	var exec_cuts := _arena.slash_vfx.get_pending_delayed_count()
 	_assert(
-		alive_after_5 and bool(out6.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
+		alive_after_9 and bool(out10.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
 		and g_exec.runtime.hp == 0 and exec_seen[0] and CombatDirector.last_execution_bullet_time_sec >= 0.30 and exec_cuts >= 3,
-		"Elite 6-Hit Poise-Break Execution KO triggers on 6th hit from >150 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
+		"Elite 10-Hit Poise-Break Execution KO triggers on 10th hit from >200 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
 			CombatDirector.last_execution_bullet_time_sec, exec_cuts
 		]
 	)
 
-	# T49 (Mob Poise & 3-Hit Poise-Break Execution KO):
-	# StrikerGrunt carries 22 posture poise; once poise breaks, 2 light hits leave it alive (2/3 seals),
-	# and the 3rd combo hit directly KOs it with crisp 0.22s mini bullet-time!
+	# T49 (Mob Higher Poise & 6-Hit Poise-Break Execution KO):
+	# StrikerGrunt carries 50 posture poise (1 breaker hit does NOT break it alone); once broken, 5 light hits leave it alive (5/6 seals),
+	# and the 6th combo hit directly KOs it with crisp 0.22s mini bullet-time!
 	_arena.reset_arena(2)
 	await _step_frames(2)
 	var m_exec := _arena.enemy_container.get_child(0) as EnemyController
-	var mob_has_poise := m_exec.runtime.max_poise == 22 and m_exec.runtime.poise == 22
+	var mob_has_poise := m_exec.runtime.max_poise == 50 and m_exec.runtime.poise == 50
 	CombatDirector.combo_count = 1
 	CombatDirector.combo_decay_frames = 150
 	CombatDirector.last_execution_bullet_time_sec = 0.0
@@ -971,19 +971,22 @@ func _run_all() -> void:
 		if not is_el:
 			mob_exec_seen[0] = true
 	CombatDirector.elite_executed.connect(mob_cb)
-	# Break StrikerGrunt's 22 poise cleanly with 1 heavy hit
-	m_exec.receive_hit(heavy_eff, 1, &"ground_heavy_y", Vector2(-60.0, CombatArena.FLOOR_Y))
-	var mob_broken := m_exec.runtime.poise == 0 and m_exec.runtime.poise_broken_frames > 0 and m_exec.break_exec_hits == 0
+	# First breaker hit (48 poise) leaves 2 poise intact; second hit shatters 50 poise!
+	m_exec.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var poise_after_1 := m_exec.runtime.poise
+	var mob_survived_one_heavy := poise_after_1 == 2 and m_exec.runtime.poise_broken_frames == 0
 	m_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
-	m_exec.receive_hit(light_eff, 1, &"ground_x2", Vector2(-60.0, CombatArena.FLOOR_Y))
-	var mob_alive_2 := m_exec.state != EnemyController.State.DEAD and m_exec.break_exec_hits == 2 and not mob_exec_seen[0]
-	var mob_out3 := m_exec.receive_hit(light_eff, 1, &"ground_x3", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var mob_broken := m_exec.runtime.poise == 0 and m_exec.runtime.poise_broken_frames > 0 and m_exec.break_exec_hits == 0
+	for _mh in range(5):
+		m_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var mob_alive_5 := m_exec.state != EnemyController.State.DEAD and m_exec.break_exec_hits == 5 and not mob_exec_seen[0]
+	var mob_out6 := m_exec.receive_hit(light_eff, 1, &"ground_x3", Vector2(-60.0, CombatArena.FLOOR_Y))
 	CombatDirector.elite_executed.disconnect(mob_cb)
 	_assert(
-		mob_has_poise and mob_broken and mob_alive_2 and bool(mob_out3.get("elite_executed", false))
+		mob_has_poise and mob_survived_one_heavy and mob_broken and mob_alive_5 and bool(mob_out6.get("elite_executed", false))
 		and m_exec.state == EnemyController.State.DEAD and m_exec.runtime.hp == 0 and mob_exec_seen[0]
 		and CombatDirector.last_execution_bullet_time_sec >= 0.20,
-		"Mob StrikerGrunt has 22 poise & triggers 3-Hit Poise-Break Execution KO on 3rd hit (bt=%.2fs)" % CombatDirector.last_execution_bullet_time_sec
+		"Mob StrikerGrunt has 50 poise (48-poise breaker leaves %d) & triggers 6-Hit Poise-Break Execution KO on 6th hit (bt=%.2fs)" % [poise_after_1, CombatDirector.last_execution_bullet_time_sec]
 	)
 
 	# T50 (Freestyle Alternating Weave Routes: JKJK, JJKKJ, JJKJK, KJKJ):
@@ -1057,6 +1060,42 @@ func _run_all() -> void:
 			saw_jjj_iaido = true
 			break
 	_assert(saw_jjj_iaido, "Mid-combo JJJ + Hold K -> Release unleashes Charged Iaido cleanly")
+
+	# T52 (Dynamic 7-Track BGM System: Load Audit, Wave/Room Routing, Manual Cycle & Mute):
+	var bgm: BgmPlayer = _arena.bgm_player
+	var bgm_audit: Dictionary = bgm.get_bgm_audit() if bgm != null else {}
+	var bgm_loaded_ok: bool = bgm != null and bgm.process_mode == Node.PROCESS_MODE_ALWAYS \
+		and int(bgm_audit.get("loaded", 0)) == 7 and int(bgm_audit.get("expected", 0)) == 7 \
+		and (bgm_audit.get("missing", []) as Array).is_empty()
+	bgm.clear_manual_override()
+	bgm.play_for_wave(1)
+	var bgm_w1 := bgm.current_track_id
+	bgm.play_for_wave(3)
+	var bgm_w3 := bgm.current_track_id
+	bgm.play_for_wave(5, 3)
+	var bgm_g3 := bgm.current_track_id
+	bgm.play_for_wave(6)
+	var bgm_w6 := bgm.current_track_id
+	bgm.play_for_chapter_room(0)
+	var bgm_r0 := bgm.current_track_id
+	bgm.play_for_chapter_room(5)
+	var bgm_r5 := bgm.current_track_id
+	var cycled_id := bgm.cycle_track(1)
+	var locked_by_manual := bgm.manual_override and cycled_id != bgm_r5
+	bgm.play_for_wave(1)
+	var respected_override := bgm.current_track_id == cycled_id
+	bgm.clear_manual_override()
+	var muted_on := bgm.toggle_mute()
+	var muted_off := not bgm.toggle_mute()
+	_assert(
+		bgm_loaded_ok and bgm_w1 == &"practice_suzhou" and bgm_w3 == &"duel_ink"
+		and bgm_g3 == &"boss_bloom" and bgm_w6 == &"sky_ribbon"
+		and bgm_r0 == &"title_bamboo" and bgm_r5 == &"boss_bloom"
+		and locked_by_manual and respected_override and muted_on and muted_off,
+		"7-track dynamic BGM loads 7/7 OGGs, routes waves/rooms cleanly, and honors N cycle & M mute (loaded=%s/%s)" % [
+			bgm_audit.get("loaded", 0), bgm_audit.get("expected", 0)
+		]
+	)
 
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

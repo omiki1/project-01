@@ -31,6 +31,7 @@ const GUIDE = [
 ]
 
 var player: PlayerController
+var bgm_player: BgmPlayer = null
 var _body := SystemFont.new()
 var _title := SystemFont.new()
 var _numbers := SystemFont.new()
@@ -203,6 +204,10 @@ func _draw_skill_slots(pad: bool) -> void:
 			_text(Vector2(x + 44.0, 67.0), "就绪  ·  可取消", 11, col)
 		else:
 			_text(Vector2(x + 44.0, 67.0), "冷却  %.1fs" % cd_rem, 11, GOLD)
+
+	if bgm_player != null and bgm_player.current_track_id != &"":
+		var bgm_txt := "♪ 配乐静音  [M 恢复]" if bgm_player.is_muted else ("♪ %s  [N 切歌 · M 静音]" % bgm_player.get_track_short())
+		_text(Vector2(398.0, 93.0), bgm_txt, 12, MUTED if bgm_player.is_muted else GOLD)
 
 
 func _draw_wave() -> void:

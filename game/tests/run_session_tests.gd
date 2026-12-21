@@ -179,6 +179,16 @@ func _run() -> void:
 	_check(CustomComboManager.skill_i_id != prev_i2, "I key quick-cycles I skill inside Workshop")
 	_key(KEY_C)
 	_check(arena.session.is_fighting() and not tree.paused, "C key closes Workshop directly back into combat")
+	# Dynamic BGM persistence across pause + live N/M controls
+	_check(arena.bgm_player != null and arena.bgm_player.process_mode == Node.PROCESS_MODE_ALWAYS, "BgmPlayer keeps PROCESS_MODE_ALWAYS after open_frontend")
+	var bgm_before := arena.bgm_player.current_track_id
+	_key(KEY_N)
+	_check(arena.bgm_player.current_track_id != bgm_before and arena.bgm_player.manual_override, "N key cycles live BGM track during combat")
+	_key(KEY_M)
+	var bgm_muted := arena.bgm_player.is_muted
+	_key(KEY_M)
+	_check(bgm_muted and not arena.bgm_player.is_muted, "M key toggles live BGM mute and unmute")
+	arena.bgm_player.clear_manual_override()
 	CustomComboManager.reset_for_tests()
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
