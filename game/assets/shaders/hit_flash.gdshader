@@ -5,6 +5,11 @@ uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float outline_strength : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 outline_color : source_color = vec4(0.83, 0.61, 0.22, 1.0);
 uniform float strip_smear : hint_range(0.0, 1.0) = 0.0;
+varying float opacity;
+
+void vertex() {
+	opacity = COLOR.a;
+}
 
 void fragment() {
 	vec2 px = TEXTURE_PIXEL_SIZE;
@@ -23,10 +28,15 @@ void fragment() {
 	}
 
 	float eff_a = stripped ? 0.0 : tex.a;
-	vec4 tinted = stripped ? vec4(0.0) : (tex * COLOR);
+	// CanvasItem COLOR already contains the texture sample and sprite modulation.
+	vec4 tinted = stripped ? vec4(0.0) : COLOR;
+	// Cool rim on the top-facing surfaces keeps dark hair and cloth legible.
+	if (eff_a > 0.5 && texture(TEXTURE, UV - vec2(0.0, px.y)).a < 0.1) {
+		tinted.rgb = mix(tinted.rgb, vec3(0.58, 0.78, 1.0), 0.31);
+	}
 
-	if (outline_strength > 0.01 && eff_a < 0.1) {
-		vec2 opx = px * 1.5;
+	if (eff_a < 0.1) {
+		vec2 opx = px;
 		vec4 o0 = texture(TEXTURE, UV + vec2(opx.x, 0.0));
 		vec4 o1 = texture(TEXTURE, UV + vec2(-opx.x, 0.0));
 		vec4 o2 = texture(TEXTURE, UV + vec2(0.0, opx.y));
@@ -37,7 +47,8 @@ void fragment() {
 		if (o2.a > 0.1 && (strip_smear < 0.5 || min(o2.r, min(o2.g, o2.b)) <= 0.95)) a = max(a, o2.a);
 		if (o3.a > 0.1 && (strip_smear < 0.5 || min(o3.r, min(o3.g, o3.b)) <= 0.95)) a = max(a, o3.a);
 		if (a > 0.1) {
-			tinted = vec4(outline_color.rgb, outline_color.a * outline_strength);
+			vec3 edge = mix(vec3(0.063, 0.075, 0.122), outline_color.rgb, outline_strength);
+			tinted = vec4(edge, opacity * a);
 		}
 	}
 

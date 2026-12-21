@@ -757,14 +757,38 @@ func _resolve_enemy_hitbox() -> void:
 	target_player.receive_hit(hitbox.current_effect, runtime.facing)
 
 
+func _draw_vitality(width: float, y: float) -> void:
+	if archetype == Archetype.TRAINING_DUMMY:
+		var center := Vector2(0, y)
+		var mark := PackedVector2Array()
+		for i in range(33):
+			var a := TAU * i / 32.0
+			mark.append(center + Vector2(10 * sin(a), 4.5 * sin(2 * a)))
+		for side in [-1, 1]:
+			draw_line(center + Vector2(16 * side, 0), center + Vector2(33 * side, 0), Color("ffe0a4"), 1.5)
+		draw_polyline(mark, Color("10152c"), 4, true)
+		draw_polyline(mark, Color("fff0c3"), 2, true)
+		return
+
+	var ratio := clampf(float(runtime.hp) / maxi(1, runtime.max_hp), 0.0, 1.0)
+	var tint := Color("ec4281") if archetype == Archetype.SHADOW_RONIN else Color("f64b46")
+	var left := -width * 0.5
+	draw_rect(Rect2(left - 2, y - 2, width + 4, 10), Color("121226"))
+	draw_rect(Rect2(left, y, width * ratio, 6), tint)
+	draw_rect(Rect2(left, y, width * ratio, 2), tint.lightened(0.4))
+	for side in [-1, 1]:
+		var cap := Vector2((width * 0.5 + 2) * side, y + 3)
+		draw_colored_polygon(PackedVector2Array([cap + Vector2.UP * 4, cap + Vector2.RIGHT * 3,
+			cap + Vector2.DOWN * 4, cap + Vector2.LEFT * 3]), Color("ffdc9f"))
+
+
 func _draw() -> void:
+	if state == State.DEAD:
+		return
 	# Floating status bars (HP + segmented Poise + Poise-Broken / Back-Weakpoint / Counter-Telegraph markers)
 	var bar_w := 70.0
 	var top_y := -130.0 if archetype == Archetype.ARMORED_GUARD else -118.0
-	var hp_ratio := 1.0 if archetype == Archetype.TRAINING_DUMMY else clampf(float(runtime.hp) / float(maxi(1, runtime.max_hp)), 0.0, 1.0)
-	draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y - 1.0, bar_w + 2.0, 8.0), Color(0.04, 0.05, 0.08, 0.90), true)
-	var hp_col := Color(0.36, 0.82, 0.96) if archetype == Archetype.TRAINING_DUMMY else (Color(0.92, 0.24, 0.56) if archetype == Archetype.SHADOW_RONIN else Color(0.94, 0.28, 0.34))
-	draw_rect(Rect2(-bar_w * 0.5, top_y, bar_w * hp_ratio, 6.0), hp_col, true)
+	_draw_vitality(bar_w, top_y)
 
 	if runtime.max_poise > 0:
 		draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y + 8.0, bar_w + 2.0, 7.0), Color(0.04, 0.05, 0.08, 0.90), true)

@@ -2,6 +2,7 @@ class_name SlashVfx
 extends Node2D
 
 const FLOOR_Y := 560.0
+const HAZE := preload("res://assets/arena/glow.tres")
 
 class ActiveEffect:
 	extends RefCounted
@@ -513,7 +514,7 @@ func spawn_ground_crack(world_pos: Vector2, scale_f: float) -> void:
 func spawn_spawn_smoke(world_pos: Vector2) -> void:
 	var fx := ActiveEffect.new()
 	fx.kind = &"spawn_wisp"
-	fx.pos = Vector2(world_pos.x, FLOOR_Y)
+	fx.pos = world_pos
 	fx.duration = 0.32
 	fx.primary_color = Color(0.42, 0.56, 0.78, 0.42)
 	_effects.append(fx)
@@ -593,12 +594,14 @@ func _draw() -> void:
 			draw_line(fx.pos + Vector2(-rx, -1.0), fx.pos + Vector2(rx, -1.0), p_col, 6.0 * (1.0 - t) + 1.5)
 			for side: int in [-1, 1]:
 				var puff_pos := fx.pos + Vector2(float(side) * rx * 0.72, -ry * 0.55)
-				draw_circle(puff_pos, lerpf(11.0, 24.0, t) * fx.scale_factor * (1.0 - t * 0.45), Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.45))
+				var spread := Vector2(46, 17) * fx.scale_factor * (0.6 + t)
+				draw_texture_rect(HAZE, Rect2(puff_pos - spread, spread * 2), false, Color(p_col, p_col.a * 0.65))
 		elif fx.kind == &"spawn_wisp":
 			var alpha := (1.0 - t) * fx.primary_color.a
 			for k in range(-1, 2):
 				var wp := fx.pos + Vector2(float(k) * 18.0 * (1.0 + t * 0.6), -lerpf(12.0, 74.0, t) - absf(float(k)) * 8.0)
-				draw_circle(wp, lerpf(18.0, 6.0, t), Color(fx.primary_color.r, fx.primary_color.g, fx.primary_color.b, alpha))
+				var wisp := Vector2(30.0 - t * 16.0, 18.0 + t * 27.0)
+				draw_texture_rect(HAZE, Rect2(wp - wisp, wisp * 2), false, Color(fx.primary_color, alpha))
 
 	# Opaque rotating crimson-wood splinters, stone chunks & torn lantern scraps
 	for d: DebrisChunk in _debris:

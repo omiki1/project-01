@@ -6,9 +6,9 @@ const ARENA_HALF_WIDTH := ArenaGridOverlay.ARENA_HALF_WIDTH
 const PLAYER_SPAWN := Vector2(-120.0, FLOOR_Y)
 const SLAM_AOE_RADIUS := 148.0
 const PROP_SHATTER_RADIUS := 138.0
-const PLATFORM_Y := FLOOR_Y - 118.0
-const PLATFORM_WIDTH := 210.0
-const PLATFORM_XS: Array[float] = [-340.0, 340.0]
+const PLATFORM_Y := ArenaGridOverlay.PLATFORM_Y
+const PLATFORM_WIDTH := ArenaGridOverlay.PLATFORM_WIDTH
+const PLATFORM_XS := ArenaGridOverlay.PLATFORM_XS
 const PROP_XS: Array[float] = [-495.0, 495.0]
 
 var player: PlayerController
@@ -94,6 +94,14 @@ func _ready() -> void:
 	impact_layer.layer = 1
 	impact_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(impact_layer)
+
+	# Grade the world before screen flashes and HUD text.
+	var grade := ColorRect.new()
+	grade.name = "MoonlightGrade"
+	grade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grade.material = preload("res://assets/arena/ink_grade.tres")
+	impact_layer.add_child(grade)
+	grade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	impact_overlay = ImpactOverlay.new()
 	impact_layer.add_child(impact_overlay)
@@ -325,11 +333,11 @@ func _spawn_gauntlet_stage(stage: int) -> void:
 		1:
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(340.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("实战演武 · 第 1/3 波", "双轻兵突袭 · 尝试 X->Y 挑空与空下劈范围震荡", Color(0.45, 0.90, 1.0))
+			CombatDirector.wave_status_changed.emit("实战演武 · 第 1/3 波", "双轻兵突袭 · 挑空后用下劈震退围攻的敌人", Color(0.45, 0.90, 1.0))
 		2:
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(220.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-360.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("实战演武 · 第 2/3 波", "重甲配轻兵 · X->X->Y 或极限一闪破韧后挑空", Color(1.0, 0.76, 0.30))
+			CombatDirector.wave_status_changed.emit("实战演武 · 第 2/3 波", "重甲配轻兵 · 两次轻击接重击破韧后挑空", Color(1.0, 0.76, 0.30))
 		3:
 			_spawn_enemy(EnemyController.Archetype.SHADOW_RONIN, Vector2(210.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(360.0, FLOOR_Y))
@@ -352,21 +360,21 @@ func spawn_wave(wave_id: int) -> void:
 	match wave_id:
 		1:
 			_spawn_enemy(EnemyController.Archetype.TRAINING_DUMMY, Vector2(90.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("自由演武 · 木桩练习", "X->Y 挑空 -> A 跳取消 -> Air X-X-Y 坠地弹地", Color(0.55, 0.88, 1.0))
+			CombatDirector.wave_status_changed.emit("自由演武 · 木桩练习", "轻击接重击挑空，跳起追击后重劈落地", Color(0.55, 0.88, 1.0))
 		2:
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(210.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("对抗测试 · 高速轻兵", "观察红闪预警，试打瞬步极限闪避与一闪反击", Color(1.0, 0.52, 0.48))
+			CombatDirector.wave_status_changed.emit("疾风对决 · 高速轻兵", "观察红闪预警，试打瞬步极限闪避与一闪反击", Color(1.0, 0.52, 0.48))
 		3:
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(230.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("对抗测试 · 霸体重甲兵", "持韧性时免疫挑空 · 用 X->X->Y 重劈或一闪破韧", Color(1.0, 0.78, 0.32))
+			CombatDirector.wave_status_changed.emit("破甲对决 · 重甲兵", "两次轻击接重劈或一闪破韧，再挑空", Color(1.0, 0.78, 0.32))
 		4:
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(360.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("混编测试 · 2 轻兵 + 1 重甲", "体验高台纵深、小怪跳跃追击、攻击令牌与破柱震荡", Color(1.0, 0.44, 0.36))
+			CombatDirector.wave_status_changed.emit("混编对决 · 双轻兵与重甲", "借高台拉开距离，击碎灯柱震退敌人", Color(1.0, 0.44, 0.36))
 		6:
 			_spawn_enemy(EnemyController.Archetype.SHADOW_RONIN, Vector2(220.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("精英对抗 · 影武精英 Shadow Ronin", "轻击连压会触发影步后撤反击 · 用红闪破招 / 穿背 / 一闪反制!", Color(0.98, 0.32, 0.56))
+			CombatDirector.wave_status_changed.emit("精英对决 · 影武者", "小心影步反击，见红闪时抢攻或闪避", Color(0.98, 0.32, 0.56))
 
 
 func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyController:

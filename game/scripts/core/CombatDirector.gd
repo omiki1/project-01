@@ -42,7 +42,7 @@ var move_chain_history: Array[String] = []
 
 var show_hitboxes: bool = false
 var show_debug_hud: bool = false
-var show_combo_guide: bool = true
+var show_combo_guide: bool = false
 var last_input_device: StringName = &"keyboard"
 var time_scale_index: int = 0
 var single_step_requested: bool = false
