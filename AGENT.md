@@ -66,3 +66,4 @@ Project-01 是一个基于 Godot 4 的 2D 横板高速动作游戏（ACT）。�
 - Godot 2D 战斗架构选型（L1 决策）：[`project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md`](project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md)
 - 战斗系统与测试场方案设计（L2 迭代）：[`project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md`](project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md)
 - 战斗机制与 Godot 4 生态调研（L3 报告）：[`project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md`](project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md)
+- Godot 4.8 本地开发与测试环境配置（运维）：[`project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md`](project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md)

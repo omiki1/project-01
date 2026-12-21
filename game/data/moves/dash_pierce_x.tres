@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_vsgrm"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_yuosn"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_hlaau"]
+
+[sub_resource type="Resource" id="Resource_c1ls1"]
+script = ExtResource("2_yuosn")
+damage = 14
+poise_damage = 14
+hitstun_frames = 16
+hitstop_frames = 3
+ground_knockback = Vector2(120, 0)
+air_knockback = Vector2(120, -210)
+camera_shake_trauma = 0.22
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_ti2at"]
+script = ExtResource("1_vsgrm")
+start_frame = 5
+end_frame = 8
+box_offset = Vector2(78, -52)
+box_size = Vector2(130, 54)
+effect = SubResource("Resource_c1ls1")
+
+[resource]
+script = ExtResource("3_hlaau")
+move_id = &"dash_pierce_x"
+display_name = "瞬步突进刺"
+category = 6
+startup_frames = 5
+active_frames = 4
+recovery_frames = 13
+cancel_window_start = 7
+cancel_window_end = 14
+dash_cancel_start = 8
+self_impulse = Vector2(420, 0)
+hitbox_segments = Array[ExtResource("1_vsgrm")]([SubResource("Resource_ti2at")])
+vfx_arc_tag = &"light_thrust"

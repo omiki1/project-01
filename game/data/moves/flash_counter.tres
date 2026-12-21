@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_ffgsm"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_sci3y"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_f1rao"]
+
+[sub_resource type="Resource" id="Resource_vxymu"]
+script = ExtResource("2_sci3y")
+damage = 34
+poise_damage = 65
+hitstun_frames = 26
+hitstop_frames = 9
+ground_knockback = Vector2(140, 0)
+air_knockback = Vector2(140, -240)
+camera_shake_trauma = 0.72
+hit_flash_frames = 3
+camera_zoom_punch = 0.07
+
+[sub_resource type="Resource" id="Resource_kqhx5"]
+script = ExtResource("1_ffgsm")
+start_frame = 3
+box_offset = Vector2(90, -54)
+box_size = Vector2(190, 76)
+effect = SubResource("Resource_vxymu")
+
+[resource]
+script = ExtResource("3_f1rao")
+move_id = &"flash_counter"
+display_name = "极限一闪反击"
+category = 7
+required_air_state = 2
+startup_frames = 3
+active_frames = 4
+cancel_window_start = 6
+cancel_window_end = 12
+dash_cancel_start = 7
+invuln_during_active = true
+self_impulse = Vector2(540, 0)
+self_gravity_scale = 0.1
+hitbox_segments = Array[ExtResource("1_ffgsm")]([SubResource("Resource_kqhx5")])
+vfx_arc_tag = &"flash_counter"

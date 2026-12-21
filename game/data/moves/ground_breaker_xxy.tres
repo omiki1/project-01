@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_qesvp"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_ic6fa"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_duing"]
+
+[sub_resource type="Resource" id="Resource_2keis"]
+script = ExtResource("2_ic6fa")
+damage = 28
+poise_damage = 45
+hitstun_frames = 24
+hitstop_frames = 6
+ground_knockback = Vector2(320, -120)
+air_knockback = Vector2(300, -180)
+camera_shake_trauma = 0.48
+
+[sub_resource type="Resource" id="Resource_yog7d"]
+script = ExtResource("1_qesvp")
+start_frame = 9
+end_frame = 12
+box_offset = Vector2(82, -64)
+box_size = Vector2(138, 94)
+effect = SubResource("Resource_2keis")
+
+[resource]
+script = ExtResource("3_duing")
+move_id = &"ground_breaker_xxy"
+display_name = "破韧重劈 (X->X->Y)"
+category = 1
+startup_frames = 9
+active_frames = 4
+recovery_frames = 18
+cancel_window_start = 99
+cancel_window_end = 99
+dash_cancel_start = 12
+allow_whiff_chain = false
+self_impulse = Vector2(180, 0)
+hitbox_segments = Array[ExtResource("1_qesvp")]([SubResource("Resource_yog7d")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"heavy"

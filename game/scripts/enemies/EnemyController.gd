@@ -1,0 +1,544 @@
+class_name EnemyController
+extends CharacterBody2D
+
+enum Archetype {
+	TRAINING_DUMMY,
+	STRIKER_GRUNT,
+	ARMORED_GUARD,
+}
+
+enum State {
+	IDLE,
+	APPROACH,
+	ATTACK_TELEGRAPH,
+	ATTACK_ACTIVE,
+	ATTACK_RECOVERY,
+	GROUND_HITSTUN,
+	LAUNCHED,
+	AIR_JUGGLED,
+	SLAMMED_FALL,
+	GROUND_BOUNCE,
+	KNOCKDOWN,
+	WAKEUP_INVULN,
+	DEAD,
+}
+
+const GRAVITY := 1650.0
+const MAX_FALL_SPEED := 1020.0
+const KNOCKDOWN_FRAMES := 24
+const WAKEUP_INVULN_FRAMES := 16
+const POISE_BREAK_VULN_FRAMES := 240
+const POISE_RECOVER_DELAY_FRAMES := 180
+
+const ENEMY_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 9.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 12.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Attack1": {"file": "Attack1.png", "frames": 6, "fps": 14.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 4, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 6, "fps": 10.0, "loop": false},
+}
+
+@export var archetype: Archetype = Archetype.TRAINING_DUMMY
+@export var dummy_auto_return: bool = true
+
+var state: State = State.IDLE
+var runtime: CombatantRuntimeState = CombatantRuntimeState.new()
+var spawn_position: Vector2 = Vector2.ZERO
+var test_mode: bool = false
+
+var _state_frame: int = 0
+var _idle_since_hit_frames: int = 0
+var _attack_cooldown_frames: int = 0
+var _telegraph_glint_fired: bool = false
+var _hit_shake_sign: float = 1.0
+var _dead_cleanup_frames: int = 0
+
+# Archetype tuning
+var move_speed: float = 0.0
+var attack_range: float = 96.0
+var telegraph_frames: int = 22
+var active_frames: int = 4
+var recovery_frames: int = 20
+var attack_damage: int = 12
+var attack_box_size: Vector2 = Vector2(96.0, 62.0)
+var attack_box_offset: Vector2 = Vector2(62.0, -52.0)
+
+var animator: SpriteSheetAnimator
+var hitbox: Hitbox
+var hurtbox: Hurtbox
+var _body_shape: CollisionShape2D
+
+var target_player: PlayerController = null
+var slash_vfx: SlashVfx = null
+
+
+func _ready() -> void:
+	collision_layer = 1 << 2 # Layer 3: EnemyBody
+	collision_mask = 1 << 0  # Layer 1: WorldStatic
+	floor_snap_length = 8.0
+
+	_body_shape = CollisionShape2D.new()
+	var body_rect := RectangleShape2D.new()
+	body_rect.size = Vector2(40.0, 96.0)
+	_body_shape.shape = body_rect
+	_body_shape.position = Vector2(0.0, -48.0)
+	add_child(_body_shape)
+
+	animator = SpriteSheetAnimator.new()
+	add_child(animator)
+
+	hitbox = Hitbox.new()
+	hitbox.collision_layer = 1 << 6 # Layer 7: EnemyHitbox
+	hitbox.collision_mask = (1 << 3) | (1 << 7) # PlayerHurtbox + DodgeSensor
+	add_child(hitbox)
+
+	hurtbox = Hurtbox.new()
+	hurtbox.owner_actor = self
+	hurtbox.box_size = Vector2(48.0, 98.0)
+	hurtbox.box_offset = Vector2(0.0, -49.0)
+	hurtbox.collision_layer = 1 << 5 # Layer 6: EnemyHurtbox
+	hurtbox.collision_mask = 1 << 4  # Layer 5: PlayerHitbox
+	add_child(hurtbox)
+
+	configure_archetype(archetype, global_position)
+	CombatDirector.debug_flags_changed.connect(queue_redraw)
+
+
+func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
+	archetype = p_type
+	spawn_position = p_spawn
+	global_position = p_spawn
+	velocity = Vector2.ZERO
+	state = State.IDLE
+	_state_frame = 0
+	_idle_since_hit_frames = 0
+	_attack_cooldown_frames = 25
+	_telegraph_glint_fired = false
+
+	var sprite_scale := 2.0
+	var tint := Color.WHITE
+	match archetype:
+		Archetype.TRAINING_DUMMY:
+			runtime.reset(9999, 0, -1)
+			move_speed = 0.0
+			tint = Color(0.84, 0.90, 0.96, 1.0)
+		Archetype.STRIKER_GRUNT:
+			runtime.reset(120, 0, -1)
+			move_speed = 255.0
+			attack_range = 92.0
+			telegraph_frames = 22
+			active_frames = 4
+			recovery_frames = 20
+			attack_damage = 12
+			attack_box_size = Vector2(98.0, 60.0)
+			attack_box_offset = Vector2(60.0, -52.0)
+			tint = Color(1.0, 0.80, 0.80, 1.0)
+		Archetype.ARMORED_GUARD:
+			runtime.reset(260, 80, -1)
+			move_speed = 155.0
+			attack_range = 114.0
+			telegraph_frames = 32
+			active_frames = 5
+			recovery_frames = 28
+			attack_damage = 22
+			attack_box_size = Vector2(126.0, 82.0)
+			attack_box_offset = Vector2(72.0, -56.0)
+			sprite_scale = 2.25
+			tint = Color(1.0, 0.88, 0.65, 1.0)
+
+	if animator != null:
+		# Martial Hero 1 faces right in source sheet (+1).
+		animator.setup_sprite_set("res://assets/sprites/enemy_samurai", ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
+		animator.set_facing(runtime.facing)
+		animator.set_poise_outline(runtime.poise > 0)
+	if hitbox != null:
+		hitbox.deactivate()
+	if hurtbox != null:
+		hurtbox.set_vulnerable(true)
+	reset_physics_interpolation()
+
+
+func get_archetype_label() -> String:
+	match archetype:
+		Archetype.TRAINING_DUMMY:
+			return "木桩 Dummy"
+		Archetype.STRIKER_GRUNT:
+			return "高速杂兵 Grunt"
+		Archetype.ARMORED_GUARD:
+			return "重甲兵 Guard"
+	return "Enemy"
+
+
+func get_state_name() -> String:
+	return State.keys()[state]
+
+
+func _physics_process(delta: float) -> void:
+	if CombatDirector.is_paused_for_step() and not CombatDirector.single_step_requested:
+		return
+	step_combat_tick(delta)
+
+
+func step_combat_tick(delta: float) -> void:
+	if runtime.hitstop_frames > 0:
+		runtime.hitstop_frames -= 1
+		_hit_shake_sign = -_hit_shake_sign
+		if animator != null:
+			animator.tick_visual(delta, true, Vector2(_hit_shake_sign * 3.5, 0.0))
+		return
+
+	_state_frame += 1
+	_idle_since_hit_frames += 1
+	if _attack_cooldown_frames > 0:
+		_attack_cooldown_frames -= 1
+	if runtime.invuln_frames > 0:
+		runtime.invuln_frames -= 1
+
+	# Dummy infinite HP auto-refill after 3s out of combat
+	if archetype == Archetype.TRAINING_DUMMY and _idle_since_hit_frames >= 180:
+		runtime.hp = runtime.max_hp
+
+	# ArmoredGuard poise break timer & auto recovery
+	if runtime.max_poise > 0:
+		if runtime.poise_broken_frames > 0:
+			runtime.poise_broken_frames -= 1
+			if runtime.poise_broken_frames == 0 and state in [State.IDLE, State.APPROACH]:
+				runtime.poise = runtime.max_poise
+		elif runtime.poise < runtime.max_poise:
+			if runtime.poise_recover_delay_frames > 0:
+				runtime.poise_recover_delay_frames -= 1
+			elif _state_frame % 6 == 0:
+				runtime.poise = mini(runtime.max_poise, runtime.poise + 2)
+		animator.set_poise_outline(runtime.poise > 0)
+
+	hurtbox.set_vulnerable(runtime.invuln_frames <= 0 and state != State.DEAD)
+
+	match state:
+		State.IDLE:
+			_tick_idle(delta)
+		State.APPROACH:
+			_tick_approach(delta)
+		State.ATTACK_TELEGRAPH:
+			_tick_attack_telegraph(delta)
+		State.ATTACK_ACTIVE:
+			_tick_attack_active(delta)
+		State.ATTACK_RECOVERY:
+			_tick_attack_recovery(delta)
+		State.GROUND_HITSTUN:
+			_tick_ground_hitstun(delta)
+		State.LAUNCHED, State.AIR_JUGGLED:
+			_tick_air_juggled(delta)
+		State.SLAMMED_FALL:
+			_tick_slammed_fall(delta)
+		State.GROUND_BOUNCE:
+			_tick_ground_bounce(delta)
+		State.KNOCKDOWN:
+			_tick_knockdown(delta)
+		State.WAKEUP_INVULN:
+			_tick_wakeup(delta)
+		State.DEAD:
+			velocity.x = move_toward(velocity.x, 0.0, 1200.0 * delta)
+			velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+			_dead_cleanup_frames += 1
+			if animator != null and animator.sprite != null and _dead_cleanup_frames > 28:
+				var fade := clampf(1.0 - float(_dead_cleanup_frames - 28) / 24.0, 0.0, 1.0)
+				animator.sprite.modulate.a = fade
+			if _dead_cleanup_frames >= 52:
+				queue_free()
+				return
+
+	move_and_slide()
+	var now_floor := is_on_floor()
+	runtime.is_grounded = now_floor
+
+	# Landing transitions for airborne hurt states
+	if now_floor:
+		if state == State.SLAMMED_FALL:
+			CombatDirector.slam_impacted.emit(self, global_position)
+			if not runtime.ground_bounce_used:
+				runtime.ground_bounce_used = true
+				velocity.y = -360.0 # ~0.9x character height crisp bounce
+				velocity.x *= 0.45
+				runtime.is_grounded = false
+				_enter_state(State.GROUND_BOUNCE)
+				CombatDirector.ground_bounced.emit(self, global_position)
+			else:
+				_enter_state(State.KNOCKDOWN)
+		elif state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE] and velocity.y >= 0.0 and _state_frame >= 4:
+			_enter_state(State.KNOCKDOWN)
+			if slash_vfx != null:
+				slash_vfx.spawn_dust_ring(global_position, 0.8)
+
+	# Airborne tumble tilt makes launched/juggled posture unmistakably legible
+	if animator != null and animator.sprite != null:
+		if state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE]:
+			var target_rot := -0.26 * float(runtime.facing) if velocity.y < 0.0 else 0.22 * float(runtime.facing)
+			animator.sprite.rotation = lerpf(animator.sprite.rotation, target_rot, 0.25)
+		elif state == State.SLAMMED_FALL:
+			animator.sprite.rotation = lerpf(animator.sprite.rotation, 0.42 * float(runtime.facing), 0.35)
+		else:
+			animator.sprite.rotation = lerpf(animator.sprite.rotation, 0.0, 0.35)
+
+	_resolve_enemy_hitbox()
+	if animator != null:
+		animator.tick_visual(delta, false)
+	queue_redraw()
+
+
+func _tick_idle(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.play(&"Idle")
+
+	if archetype == Archetype.TRAINING_DUMMY:
+		if dummy_auto_return and _idle_since_hit_frames >= 180 and absf(global_position.x - spawn_position.x) > 12.0:
+			global_position.x = move_toward(global_position.x, spawn_position.x, 220.0 * delta)
+		return
+
+	if target_player != null and target_player.state != PlayerController.State.DEAD:
+		_enter_state(State.APPROACH)
+
+
+func _tick_approach(delta: float) -> void:
+	if target_player == null or target_player.state == PlayerController.State.DEAD:
+		_enter_state(State.IDLE)
+		return
+	var dx := target_player.global_position.x - global_position.x
+	runtime.facing = 1 if dx >= 0.0 else -1
+	animator.set_facing(runtime.facing)
+
+	# Keep pursuing player's landing X even while player is airborne (AC-07 Ninja Gaiden crowd pressure!)
+	if absf(dx) > attack_range * 0.85:
+		velocity.x = float(runtime.facing) * move_speed
+		animator.play(&"Run")
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+		animator.play(&"Idle")
+		var player_reachable_y := absf(target_player.global_position.y - global_position.y) < 72.0
+		if _attack_cooldown_frames <= 0 and player_reachable_y:
+			_start_enemy_attack()
+			return
+
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+
+
+func _start_enemy_attack() -> void:
+	runtime.next_attack_instance_id()
+	_telegraph_glint_fired = false
+	_enter_state(State.ATTACK_TELEGRAPH)
+	animator.play(&"Attack1", true)
+
+
+func _tick_attack_telegraph(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.set_normalized_frame(clampf(float(_state_frame) / float(telegraph_frames) * 0.55, 0.0, 0.55))
+	animator.set_squash_stretch(0.90, 1.08, runtime.facing)
+
+	if not _telegraph_glint_fired and _state_frame >= int(telegraph_frames * 0.45):
+		_telegraph_glint_fired = true
+		var glint_pos := global_position + Vector2(22.0 * float(runtime.facing), -76.0)
+		animator.trigger_hit_flash(3, Color(1.0, 0.16, 0.27, 1.0))
+		CombatDirector.telegraph_pinged.emit(self, glint_pos)
+		if slash_vfx != null:
+			slash_vfx.spawn_telegraph_glint(glint_pos)
+
+	if _state_frame >= telegraph_frames:
+		_enter_state(State.ATTACK_ACTIVE)
+
+
+func _tick_attack_active(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.set_normalized_frame(0.78)
+	animator.set_squash_stretch(1.12, 0.94, runtime.facing)
+
+	if _state_frame == 1:
+		var seg := HitboxSegmentData.new()
+		seg.segment_index = 0
+		seg.box_offset = attack_box_offset
+		seg.box_size = attack_box_size
+		var eff := HitEffectData.new()
+		eff.damage = attack_damage
+		eff.hitstun_frames = 14
+		eff.hitstop_frames = 4
+		eff.ground_knockback = Vector2(220.0, -90.0)
+		eff.hit_flash_frames = 2
+		seg.effect = eff
+		hitbox.activate(self, runtime.active_attack_instance_id, seg, &"enemy_attack", "Enemy Slash", runtime.facing)
+		if slash_vfx != null:
+			slash_vfx.spawn_slash(hitbox.get_world_rect(), runtime.facing, &"heavy")
+
+	if _state_frame >= active_frames:
+		hitbox.deactivate()
+		animator.reset_transform_scale(runtime.facing)
+		_enter_state(State.ATTACK_RECOVERY)
+
+
+func _tick_attack_recovery(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.set_normalized_frame(0.95)
+	if _state_frame >= recovery_frames:
+		_attack_cooldown_frames = 42 if archetype == Archetype.STRIKER_GRUNT else 65
+		_enter_state(State.IDLE)
+
+
+func _tick_ground_hitstun(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.play(&"TakeHit")
+	runtime.hitstun_frames -= 1
+	if runtime.hitstun_frames <= 0:
+		_enter_state(State.IDLE)
+
+
+func _tick_air_juggled(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 260.0 * delta)
+	var grav_scale := runtime.juggle_gravity_scale()
+	velocity.y = minf(velocity.y + GRAVITY * grav_scale * delta, MAX_FALL_SPEED)
+	animator.play(&"TakeHit" if velocity.y < 0.0 else &"Fall")
+
+
+func _tick_slammed_fall(delta: float) -> void:
+	velocity.y = minf(velocity.y + GRAVITY * 1.9 * delta, 1200.0)
+	animator.play(&"Fall")
+
+
+func _tick_ground_bounce(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 320.0 * delta)
+	velocity.y = minf(velocity.y + GRAVITY * 1.15 * delta, MAX_FALL_SPEED)
+	animator.play(&"TakeHit")
+
+
+func _tick_knockdown(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	velocity.y = 0.0
+	animator.play(&"Death")
+	animator.set_normalized_frame(0.85)
+	if _state_frame >= KNOCKDOWN_FRAMES:
+		runtime.invuln_frames = WAKEUP_INVULN_FRAMES
+		runtime.clear_juggle_state()
+		_enter_state(State.WAKEUP_INVULN)
+
+
+func _tick_wakeup(delta: float) -> void:
+	velocity.x = 0.0
+	velocity.y = 0.0
+	animator.play(&"Idle")
+	if _state_frame >= WAKEUP_INVULN_FRAMES:
+		if runtime.max_poise > 0 and runtime.poise_broken_frames <= 0:
+			runtime.poise = runtime.max_poise
+		_enter_state(State.IDLE)
+
+
+func _enter_state(next_state: State) -> void:
+	state = next_state
+	_state_frame = 0
+	if next_state != State.ATTACK_ACTIVE and hitbox != null:
+		hitbox.deactivate()
+	if animator != null:
+		animator.reset_transform_scale(runtime.facing)
+
+
+func receive_hit(effect: HitEffectData, attacker_facing: int, _move_id: StringName) -> Dictionary:
+	_idle_since_hit_frames = 0
+	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
+	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - effect.damage)
+	animator.trigger_hit_flash(effect.hit_flash_frames, Color.WHITE)
+
+	var attacker_hitstop := effect.hitstop_frames
+	var launched := false
+	var poise_broken_now := false
+
+	if runtime.max_poise > 0 and runtime.poise > 0:
+		runtime.poise = maxi(0, runtime.poise - effect.poise_damage)
+		if runtime.poise == 0:
+			poise_broken_now = true
+			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
+			attacker_hitstop = maxi(attacker_hitstop, 8)
+			animator.trigger_hit_flash(4, Color(1.0, 0.85, 0.25, 1.0))
+		else:
+			# Super-armor holds: take damage & light feedback, DO NOT interrupt or launch!
+			runtime.hitstop_frames = maxi(runtime.hitstop_frames, mini(3, effect.hitstop_frames))
+			return {"launched": false, "poise_broken": false, "armor_held": true, "attacker_hitstop": mini(3, effect.hitstop_frames)}
+
+	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
+		runtime.hitstop_frames = effect.hitstop_frames
+		velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), -160.0)
+		_dead_cleanup_frames = 0
+		_enter_state(State.DEAD)
+		animator.play(&"Death", true)
+		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
+		return {"launched": false, "poise_broken": poise_broken_now, "armor_held": false, "attacker_hitstop": attacker_hitstop}
+
+	runtime.hitstop_frames = attacker_hitstop
+	hitbox.deactivate()
+
+	var is_airborne_target := (not is_on_floor()) or state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE, State.SLAMMED_FALL]
+
+	if effect.is_ground_slam and is_airborne_target:
+		runtime.juggle_points += maxi(1, effect.juggle_cost)
+		velocity = Vector2(effect.slam_velocity.x * float(attacker_facing), effect.slam_velocity.y)
+		_enter_state(State.SLAMMED_FALL)
+	elif effect.is_launcher:
+		runtime.juggle_points = maxi(1, runtime.juggle_points + maxi(1, effect.juggle_cost))
+		var lift := runtime.juggle_lift_scale()
+		velocity = Vector2(effect.launch_velocity.x * float(attacker_facing), effect.launch_velocity.y * maxf(0.45, lift))
+		runtime.is_grounded = false
+		launched = true
+		_enter_state(State.LAUNCHED)
+	elif is_airborne_target:
+		runtime.juggle_points += maxi(1, effect.juggle_cost)
+		var lift_scale := runtime.juggle_lift_scale()
+		var push_scale := runtime.juggle_push_scale()
+		velocity = Vector2(
+			effect.air_knockback.x * push_scale * float(attacker_facing),
+			effect.air_knockback.y * lift_scale
+		)
+		_enter_state(State.AIR_JUGGLED)
+	else:
+		runtime.hitstun_frames = effect.hitstun_frames + (10 if poise_broken_now else 0)
+		velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), effect.ground_knockback.y)
+		_enter_state(State.GROUND_HITSTUN)
+
+	return {"launched": launched, "poise_broken": poise_broken_now, "attacker_hitstop": attacker_hitstop}
+
+
+func _resolve_enemy_hitbox() -> void:
+	if not hitbox.active or hitbox.current_effect == null or target_player == null:
+		return
+	if target_player.state == PlayerController.State.DEAD or not target_player.hurtbox.monitorable:
+		return
+	if not hitbox.get_world_rect().intersects(target_player.hurtbox.get_world_rect()):
+		return
+	if not CombatDirector.hit_registry.register_hit(
+		get_instance_id(),
+		hitbox.attack_instance_id,
+		hitbox.segment_index,
+		target_player.get_instance_id()
+	):
+		return
+	target_player.receive_hit(hitbox.current_effect, runtime.facing)
+
+
+func _draw() -> void:
+	# Floating status bars (HP + Poise + Juggle badge) above head
+	var bar_w := 64.0
+	var top_y := -126.0 if archetype == Archetype.ARMORED_GUARD else -112.0
+	var hp_ratio := 1.0 if archetype == Archetype.TRAINING_DUMMY else clampf(float(runtime.hp) / float(maxi(1, runtime.max_hp)), 0.0, 1.0)
+	draw_rect(Rect2(-bar_w * 0.5, top_y, bar_w, 6.0), Color(0.08, 0.10, 0.14, 0.85), true)
+	var hp_col := Color(0.36, 0.82, 0.96) if archetype == Archetype.TRAINING_DUMMY else Color(0.94, 0.28, 0.34)
+	draw_rect(Rect2(-bar_w * 0.5, top_y, bar_w * hp_ratio, 6.0), hp_col, true)
+
+	if runtime.max_poise > 0:
+		var poise_ratio := clampf(float(runtime.poise) / float(runtime.max_poise), 0.0, 1.0)
+		draw_rect(Rect2(-bar_w * 0.5, top_y + 8.0, bar_w, 4.0), Color(0.08, 0.10, 0.14, 0.85), true)
+		draw_rect(Rect2(-bar_w * 0.5, top_y + 8.0, bar_w * poise_ratio, 4.0), Color(0.95, 0.72, 0.24), true)
+
+	if CombatDirector.show_hitboxes:
+		var body_rect := Rect2(Vector2(-20.0, -96.0), Vector2(40.0, 96.0))
+		draw_rect(body_rect, Color(0.25, 0.95, 0.45, 0.14), true)
+		draw_rect(body_rect, Color(0.25, 0.95, 0.45, 0.85), false, 1.5)

@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_g87sx"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_xdetp"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_o45xo"]
+
+[sub_resource type="Resource" id="Resource_6asjy"]
+script = ExtResource("2_xdetp")
+damage = 26
+poise_damage = 40
+hitstun_frames = 22
+hitstop_frames = 5
+ground_knockback = Vector2(220, -80)
+air_knockback = Vector2(220, -160)
+camera_shake_trauma = 0.38
+
+[sub_resource type="Resource" id="Resource_v66v4"]
+script = ExtResource("1_g87sx")
+start_frame = 10
+end_frame = 13
+box_offset = Vector2(78, -60)
+box_size = Vector2(128, 86)
+effect = SubResource("Resource_6asjy")
+
+[resource]
+script = ExtResource("3_o45xo")
+move_id = &"ground_heavy_y"
+display_name = "独立重斩"
+category = 1
+startup_frames = 10
+active_frames = 4
+recovery_frames = 18
+cancel_window_start = 12
+cancel_window_end = 19
+dash_cancel_start = 13
+allow_whiff_chain = false
+self_impulse = Vector2(160, 0)
+hitbox_segments = Array[ExtResource("1_g87sx")]([SubResource("Resource_v66v4")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"heavy"

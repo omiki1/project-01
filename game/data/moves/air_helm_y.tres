@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_x8bye"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_o8via"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_vjj5o"]
+
+[sub_resource type="Resource" id="Resource_el1uj"]
+script = ExtResource("2_o8via")
+damage = 24
+poise_damage = 30
+hitstun_frames = 22
+hitstop_frames = 6
+ground_knockback = Vector2(120, 0)
+air_knockback = Vector2(110, 760)
+juggle_cost = 2
+is_ground_slam = true
+slam_velocity = Vector2(110, 760)
+camera_shake_trauma = 0.55
+camera_zoom_punch = 0.05
+
+[sub_resource type="Resource" id="Resource_i0ig8"]
+script = ExtResource("1_x8bye")
+start_frame = 8
+end_frame = 27
+box_offset = Vector2(56, -34)
+box_size = Vector2(114, 110)
+effect = SubResource("Resource_el1uj")
+
+[resource]
+script = ExtResource("3_vjj5o")
+move_id = &"air_helm_y"
+display_name = "兜割急坠劈"
+category = 5
+required_air_state = 1
+startup_frames = 8
+active_frames = 20
+recovery_frames = 12
+cancel_window_start = 99
+cancel_window_end = 99
+dash_cancel_start = 14
+allow_whiff_chain = false
+sustain_until_land = true
+self_impulse = Vector2(80, 860)
+self_gravity_scale = 1.8
+hitbox_segments = Array[ExtResource("1_x8bye")]([SubResource("Resource_i0ig8")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"slam"

@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_3rtja"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_kjefh"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_v6oqr"]
+
+[sub_resource type="Resource" id="Resource_h1ff6"]
+script = ExtResource("2_kjefh")
+hitstun_frames = 16
+ground_knockback = Vector2(60, 0)
+air_knockback = Vector2(60, -240)
+juggle_cost = 1
+camera_shake_trauma = 0.16
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_kwcsq"]
+script = ExtResource("1_3rtja")
+box_offset = Vector2(66, -52)
+box_size = Vector2(114, 78)
+effect = SubResource("Resource_h1ff6")
+
+[resource]
+script = ExtResource("3_v6oqr")
+move_id = &"air_x1"
+display_name = "空中轻一·空横斩"
+category = 3
+required_air_state = 1
+self_impulse = Vector2(50, -120)
+self_gravity_scale = 0.25
+hitbox_segments = Array[ExtResource("1_3rtja")]([SubResource("Resource_kwcsq")])

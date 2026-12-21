@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_8ex0l"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_xwro7"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_7elo2"]
+
+[sub_resource type="Resource" id="Resource_m1h5i"]
+script = ExtResource("2_xwro7")
+damage = 12
+poise_damage = 10
+hitstun_frames = 17
+hitstop_frames = 3
+ground_knockback = Vector2(70, 0)
+air_knockback = Vector2(70, -230)
+juggle_cost = 1
+camera_shake_trauma = 0.2
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_mie77"]
+script = ExtResource("1_8ex0l")
+box_offset = Vector2(68, -56)
+box_size = Vector2(118, 84)
+effect = SubResource("Resource_m1h5i")
+
+[resource]
+script = ExtResource("3_7elo2")
+move_id = &"air_x2"
+display_name = "空中轻二·交叉斩"
+category = 3
+required_air_state = 1
+recovery_frames = 11
+cancel_window_end = 14
+self_impulse = Vector2(55, -105)
+self_gravity_scale = 0.25
+hitbox_segments = Array[ExtResource("1_8ex0l")]([SubResource("Resource_mie77")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"light_up"

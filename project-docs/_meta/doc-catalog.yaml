@@ -144,6 +144,16 @@ documents:
     canonical: true
     updated: "2026-12-21"
 
+  # ── deploy/ 运维与环境配置 ───────────────────────────────────────────────
+  - id: deploy-godot4-local-dev-env-20261221
+    title: Godot 4.8 本地开发与测试环境配置
+    type: deploy
+    topic: godot4-local-dev-env
+    path: project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
   # ── L3: reports/ 时间序列调研与验收报告 ──────────────────────────────────
   - id: report-act-combat-and-godot4-research-20261221
     title: 2D 高速 ACT 战斗机制与 Godot 4 技术生态调研

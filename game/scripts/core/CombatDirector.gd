@@ -1,0 +1,215 @@
+extends Node
+
+signal hit_resolved(attacker: Node, target: Node, effect: HitEffectData, move_id: StringName)
+signal combo_changed(count: int, last_move_label: String)
+signal perfect_dodge_triggered(player: Node, enemy: Node)
+signal debug_flags_changed()
+signal camera_impulse_requested(trauma: float, zoom_punch: float, lift_bias: float)
+
+# Presentation & combat-feel event bus (one-way from simulation -> VFX/Audio/HUD)
+signal swing_started(actor: Node, tag: StringName)
+signal hit_visual_event(world_pos: Vector2, damage: int, facing: int, kind: StringName)
+signal poise_broken(target: Node, world_pos: Vector2)
+signal armor_clanged(target: Node, world_pos: Vector2, damage: int)
+signal ground_bounced(target: Node, world_pos: Vector2)
+signal slam_impacted(target: Node, world_pos: Vector2)
+signal telegraph_pinged(enemy: Node, world_pos: Vector2)
+signal enemy_defeated(enemy: Node, world_pos: Vector2)
+signal impact_flash_requested(intensity: float, color: Color, speed_lines: bool)
+signal wave_status_changed(banner_text: String, sub_text: String, accent_color: Color)
+
+const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
+
+var physics_frame: int = 0
+var hit_registry: HitRegistry = HitRegistry.new()
+
+var combo_count: int = 0
+var combo_decay_frames: int = 0
+var combo_decay_max_frames: int = 150
+var last_move_label: String = ""
+var move_chain_history: Array[String] = []
+
+var show_hitboxes: bool = false
+var show_debug_hud: bool = false
+var show_combo_guide: bool = true
+var last_input_device: StringName = &"keyboard"
+var time_scale_index: int = 0
+var single_step_requested: bool = false
+var auto_chase_enabled: bool = true
+
+var _perfect_dodge_slowmo_active: bool = false
+var _slowmo_token: int = 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _physics_process(_delta: float) -> void:
+	if is_paused_for_step():
+		if not single_step_requested:
+			return
+	physics_frame += 1
+	if combo_count > 0:
+		combo_decay_frames -= 1
+		if combo_decay_frames <= 0:
+			reset_combo()
+
+
+func is_paused_for_step() -> bool:
+	return time_scale_index == TIME_SCALES.size() - 1
+
+
+func consume_single_step_flag() -> bool:
+	if single_step_requested:
+		single_step_requested = false
+		return true
+	return false
+
+
+func request_single_step() -> void:
+	if is_paused_for_step():
+		single_step_requested = true
+
+
+func cycle_time_scale() -> void:
+	time_scale_index = (time_scale_index + 1) % TIME_SCALES.size()
+	if not _perfect_dodge_slowmo_active:
+		var ts: float = TIME_SCALES[time_scale_index]
+		Engine.time_scale = 1.0 if ts == 0.0 else ts
+	debug_flags_changed.emit()
+
+
+func current_debug_time_scale_label() -> String:
+	var ts: float = TIME_SCALES[time_scale_index]
+	if ts == 0.0:
+		return "PAUSED (F4 Step)"
+	return "%.2fx" % ts
+
+
+func toggle_hitboxes() -> void:
+	show_hitboxes = not show_hitboxes
+	debug_flags_changed.emit()
+
+
+func toggle_debug_hud() -> void:
+	show_debug_hud = not show_debug_hud
+	debug_flags_changed.emit()
+
+
+func toggle_combo_guide() -> void:
+	show_combo_guide = not show_combo_guide
+	debug_flags_changed.emit()
+
+
+func set_input_device(device_kind: StringName) -> void:
+	if last_input_device != device_kind:
+		last_input_device = device_kind
+		debug_flags_changed.emit()
+
+
+func get_combo_rank() -> String:
+	if combo_count >= 16:
+		return "SS"
+	if combo_count >= 11:
+		return "S"
+	if combo_count >= 7:
+		return "A"
+	if combo_count >= 4:
+		return "B"
+	if combo_count >= 2:
+		return "C"
+	if combo_count >= 1:
+		return "D"
+	return ""
+
+
+func record_player_hit(
+	attacker: Node,
+	target: Node,
+	effect: HitEffectData,
+	move_id: StringName,
+	move_label: String,
+	hit_pos: Vector2,
+	facing: int,
+	outcome: Dictionary
+) -> void:
+	combo_count += 1
+	combo_decay_frames = combo_decay_max_frames
+	last_move_label = move_label
+	var short_name := move_label.split(" ")[0]
+	if move_chain_history.is_empty() or move_chain_history[move_chain_history.size() - 1] != short_name:
+		move_chain_history.append(short_name)
+		if move_chain_history.size() > 5:
+			move_chain_history.pop_front()
+
+	combo_changed.emit(combo_count, last_move_label)
+	hit_resolved.emit(attacker, target, effect, move_id)
+	camera_impulse_requested.emit(effect.camera_shake_trauma, effect.camera_zoom_punch, effect.camera_lift_bias)
+
+	var armor_held := bool(outcome.get("armor_held", false))
+	var broke_poise := bool(outcome.get("poise_broken", false))
+	var launched := bool(outcome.get("launched", false))
+
+	if armor_held:
+		armor_clanged.emit(target, hit_pos, effect.damage)
+		return
+
+	if broke_poise:
+		poise_broken.emit(target, hit_pos)
+		impact_flash_requested.emit(0.45, Color(1.0, 0.82, 0.30), true)
+
+	var kind: StringName = &"light"
+	if move_id == &"flash_counter":
+		kind = &"flash_counter"
+		impact_flash_requested.emit(0.60, Color(0.75, 0.98, 1.0), true)
+	elif effect.is_ground_slam:
+		kind = &"slam"
+		impact_flash_requested.emit(0.42, Color(1.0, 0.65, 0.28), true)
+	elif launched or effect.is_launcher:
+		kind = &"launcher"
+		impact_flash_requested.emit(0.28, Color(1.0, 0.80, 0.38), true)
+	elif effect.hitstop_frames >= 5:
+		kind = &"heavy"
+		impact_flash_requested.emit(0.20, Color(1.0, 0.72, 0.35), false)
+
+	hit_visual_event.emit(hit_pos, effect.damage, facing, kind)
+
+
+func reset_combo() -> void:
+	combo_count = 0
+	combo_decay_frames = 0
+	last_move_label = ""
+	move_chain_history.clear()
+	combo_changed.emit(0, "")
+
+
+func trigger_perfect_dodge_slowmo(player: Node, enemy: Node, duration_sec: float = 0.167, scale_factor: float = 0.20) -> void:
+	_slowmo_token += 1
+	var my_token := _slowmo_token
+	_perfect_dodge_slowmo_active = true
+	Engine.time_scale = scale_factor
+	perfect_dodge_triggered.emit(player, enemy)
+	camera_impulse_requested.emit(0.38, 0.06, 0.0)
+	impact_flash_requested.emit(0.35, Color(0.25, 0.95, 1.0), true)
+
+	if is_inside_tree():
+		var timer := get_tree().create_timer(duration_sec, true, false, true)
+		timer.timeout.connect(func() -> void:
+			if my_token != _slowmo_token:
+				return
+			_perfect_dodge_slowmo_active = false
+			var base_ts: float = TIME_SCALES[time_scale_index]
+			Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
+		)
+
+
+func reset_arena_state() -> void:
+	_slowmo_token += 1
+	_perfect_dodge_slowmo_active = false
+	time_scale_index = 0
+	single_step_requested = false
+	Engine.time_scale = 1.0
+	hit_registry.clear()
+	reset_combo()
+	debug_flags_changed.emit()

@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_ir55r"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_j1eat"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_kyvfv"]
+
+[sub_resource type="Resource" id="Resource_5aclj"]
+script = ExtResource("2_j1eat")
+damage = 18
+poise_damage = 16
+hitstun_frames = 20
+hitstop_frames = 4
+ground_knockback = Vector2(360, -120)
+air_knockback = Vector2(380, -140)
+juggle_cost = 2
+camera_shake_trauma = 0.34
+
+[sub_resource type="Resource" id="Resource_3o3re"]
+script = ExtResource("1_ir55r")
+start_frame = 6
+end_frame = 9
+box_offset = Vector2(76, -54)
+box_size = Vector2(128, 80)
+effect = SubResource("Resource_5aclj")
+
+[resource]
+script = ExtResource("3_kyvfv")
+move_id = &"air_x3"
+display_name = "空中轻三·回旋踢"
+category = 3
+required_air_state = 1
+startup_frames = 6
+active_frames = 4
+recovery_frames = 14
+cancel_window_start = 99
+cancel_window_end = 99
+dash_cancel_start = 9
+allow_whiff_chain = false
+self_impulse = Vector2(120, -70)
+self_gravity_scale = 0.45
+hitbox_segments = Array[ExtResource("1_ir55r")]([SubResource("Resource_3o3re")])
+vfx_arc_tag = &"light_thrust"

@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_1nbw2"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_21mks"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_m35bl"]
+
+[sub_resource type="Resource" id="Resource_irmmo"]
+script = ExtResource("2_21mks")
+damage = 12
+poise_damage = 10
+hitstun_frames = 16
+ground_knockback = Vector2(90, 0)
+air_knockback = Vector2(65, -220)
+camera_shake_trauma = 0.16
+hit_flash_frames = 1
+
+[sub_resource type="Resource" id="Resource_jgl45"]
+script = ExtResource("1_1nbw2")
+box_offset = Vector2(68, -60)
+box_size = Vector2(110, 74)
+effect = SubResource("Resource_irmmo")
+
+[resource]
+script = ExtResource("3_m35bl")
+move_id = &"ground_x2"
+display_name = "地面轻二·斜挑"
+recovery_frames = 11
+cancel_window_end = 14
+self_impulse = Vector2(140, 0)
+hitbox_segments = Array[ExtResource("1_1nbw2")]([SubResource("Resource_jgl45")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"light_up"
