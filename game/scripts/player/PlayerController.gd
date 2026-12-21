@@ -68,6 +68,7 @@ var _hit_shake_sign: float = 1.0
 var _dash_start_x: float = 0.0
 var _dash_exposed_ids: Dictionary = {}
 var _drop_through_frames: int = 0
+var _corner_snapped_this_frame: bool = false
 
 # Headless/test injection overrides
 var test_mode: bool = false
@@ -92,6 +93,12 @@ var scarf_trail: ScarfTrail = null
 var weapon_trail: WeaponBladeTrail = null
 var enemy_container: Node = null
 var prop_container: Node = null
+var projectile_container: Node = null
+var active_platforms: Array[Dictionary] = [
+	{"x": -340.0, "y": 442.0, "width": 210.0},
+	{"x": 340.0, "y": 442.0, "width": 210.0},
+]
+var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
 
 
 func _ready() -> void:
@@ -289,7 +296,9 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 			velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 
 	move_and_slide()
-	var now_grounded := is_on_floor()
+	_apply_ledge_corner_correction()
+	var now_grounded := is_on_floor() or _corner_snapped_this_frame
+	_corner_snapped_this_frame = false
 	if now_grounded:
 		if not runtime.is_grounded:
 			runtime.on_landed()
@@ -306,6 +315,7 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 
 	_resolve_active_hitbox()
 	_resolve_perfect_dodge_sensor()
+	_resolve_bamboo_springs()
 	_sync_scarf_state()
 
 	input_buffer.tick(false)
@@ -460,8 +470,12 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		var nearest := _find_nearest_enemy_in_front(current_move.homing_range)
 		if nearest != null:
 			var dx := absf(nearest.global_position.x - global_position.x)
-			if runtime.is_grounded and dx > 66.0:
-				lunge_x = maxf(lunge_x, minf(dx * 3.2, 420.0))
+			if runtime.is_grounded:
+				if dx > 66.0:
+					lunge_x = maxf(lunge_x, minf(dx * 3.2, 420.0))
+				elif current_move.category in [MoveData.MoveCategory.GROUND_LIGHT, MoveData.MoveCategory.GROUND_HEAVY, MoveData.MoveCategory.LAUNCHER] and dx < 58.0:
+					# Prevent normal ground swings from clipping straight through enemy center!
+					lunge_x = minf(lunge_x, 45.0)
 			elif not runtime.is_grounded and current_move.category != MoveData.MoveCategory.AIR_SLAM:
 				# Gentle vertical magnet locks player eye-level with juggled enemy!
 				var dy := nearest.global_position.y - global_position.y
@@ -715,6 +729,15 @@ func _tick_dash(delta: float) -> void:
 	if _state_frame % 2 == 0 and afterimage_pool != null and animator != null:
 		afterimage_pool.spawn_ghost(animator.sprite, Color(0.24, 0.95, 1.0, 0.72), 0.20)
 
+	# Dash-Through Shoji Screen auto-shatter (zero slowdown, crisp paper burst!)
+	if prop_container != null:
+		var dash_rect := Rect2(global_position + Vector2(-24.0, -96.0), Vector2(48.0, 96.0))
+		for p_child: Node in prop_container.get_children():
+			if p_child is BreakableProp:
+				var prop := p_child as BreakableProp
+				if not prop.broken and prop.prop_kind == BreakableProp.PropKind.SHOJI_SCREEN and dash_rect.intersects(prop.get_world_rect()):
+					prop.take_hit(1, _dash_dir)
+
 	# Path 3 Rapid Poise-Break: dashing THROUGH an enemy exposes their back for 45f (2.0x poise damage!)
 	if enemy_container != null:
 		for child: Node in enemy_container.get_children():
@@ -947,7 +970,9 @@ func _try_air_blink_chase() -> bool:
 			EnemyController.State.LAUNCHED,
 			EnemyController.State.AIR_JUGGLED,
 			EnemyController.State.GROUND_BOUNCE,
-		] or (enemy.runtime.max_poise > 0 and enemy.runtime.poise_broken_frames > 0)
+		] or (enemy.runtime.max_poise > 0 and enemy.runtime.poise_broken_frames > 0) \
+			or enemy.archetype == EnemyController.Archetype.SKY_TENGU \
+			or (enemy.archetype == EnemyController.Archetype.BOW_ASHIGARU and enemy.global_position.y < CombatArena.FLOOR_Y - 40.0)
 		if not chaseable:
 			continue
 		var d := global_position.distance_to(enemy.global_position)
@@ -959,7 +984,7 @@ func _try_air_blink_chase() -> bool:
 
 	var from_pos := global_position
 	var side := -1 if best.global_position.x >= from_pos.x else 1
-	var target_x := clampf(best.global_position.x + float(side) * 58.0, -ArenaGridOverlay.ARENA_HALF_WIDTH + 36.0, ArenaGridOverlay.ARENA_HALF_WIDTH - 36.0)
+	var target_x := clampf(best.global_position.x + float(side) * 58.0, -arena_half_width + 36.0, arena_half_width - 36.0)
 	var target_y := minf(best.global_position.y, CombatArena.FLOOR_Y - 12.0)
 
 	runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
@@ -1079,7 +1104,14 @@ func _resolve_active_hitbox() -> void:
 			# Rapid poise-break reward: refresh air-dash & unlock instant launcher follow-up!
 			runtime.air_dash_remaining = 1
 			runtime.air_combo_used = false
-		runtime.hitstop_frames = maxi(runtime.hitstop_frames, int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames)))
+		var eff_hs := int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames))
+		runtime.hitstop_frames = maxi(runtime.hitstop_frames, eff_hs)
+		if bool(outcome.get("poise_broken", false)):
+			CombatDirector.trigger_joy_rumble(0.55, 0.90, 0.15)
+		elif eff_hs >= 5:
+			CombatDirector.trigger_joy_rumble(0.35, 0.55, 0.09)
+		else:
+			CombatDirector.trigger_joy_rumble(0.16, 0.0, 0.045)
 		var spark_pos := (attack_rect.get_center() + enemy.hurtbox.get_world_rect().get_center()) * 0.5
 		CombatDirector.record_player_hit(self, enemy, hitbox.current_effect, hitbox.move_id, hitbox.move_label, spark_pos, runtime.facing, outcome)
 
@@ -1127,7 +1159,92 @@ func _resolve_perfect_dodge_sensor() -> void:
 		if afterimage_pool != null:
 			afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.95), 0.28)
 		CombatDirector.trigger_perfect_dodge_slowmo(self, enemy)
+		CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.075)
 		return
+
+	# Also allow Perfect Dodge against enemy Projectiles (BowAshigaru arrows & SkyTengu feather darts)!
+	if projectile_container != null:
+		for p_child: Node in projectile_container.get_children():
+			if not (p_child is Projectile):
+				continue
+			var proj := p_child as Projectile
+			if proj.dodged_by_player or not sensor_rect.intersects(proj.get_world_rect()):
+				continue
+			trigger_perfect_dodge_from_projectile(proj)
+			return
+
+
+func trigger_perfect_dodge_from_projectile(proj: Projectile) -> void:
+	if proj == null or proj.dodged_by_player or runtime.perfect_dodge_window_frames <= 0:
+		return
+	proj.dodged_by_player = true
+	runtime.perfect_dodge_window_frames = 0
+	runtime.invuln_frames = maxi(runtime.invuln_frames, 14)
+	_perfect_counter_frames = PERFECT_DODGE_COUNTER_WINDOW
+	state = State.PERFECT_DODGE_WINDOW
+	_state_frame = 0
+	if afterimage_pool != null:
+		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 1.0, 1.0, 0.95), 0.28)
+	var source: Node = proj.owner_enemy if is_instance_valid(proj.owner_enemy) else proj
+	CombatDirector.trigger_perfect_dodge_slowmo(self, source)
+	CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.075)
+
+
+## M1 Thorson Ledge Corner Correction: if player apex grazes within <= 12px below a one-way
+## platform top edge and within +/-14px of its outer rim, smoothly lift onto the platform!
+func _apply_ledge_corner_correction() -> void:
+	if is_on_floor() or _drop_through_frames > 0 or state not in [State.JUMP_RISE, State.AIR_FALL]:
+		return
+	if velocity.y < -130.0 or velocity.y > 90.0:
+		return
+	for plat: Dictionary in active_platforms:
+		var px: float = float(plat.get("x", 0.0))
+		var py: float = float(plat.get("y", 442.0))
+		var half_w: float = float(plat.get("width", 210.0)) * 0.5
+		var dy := global_position.y - py
+		if dy <= 0.0 or dy > 12.0:
+			continue
+		var left_edge := px - half_w
+		var right_edge := px + half_w
+		var near_left := global_position.x >= left_edge - 14.0 and global_position.x <= left_edge + 18.0
+		var near_right := global_position.x >= right_edge - 18.0 and global_position.x <= right_edge + 14.0
+		if near_left or near_right:
+			global_position.y = py
+			if near_left and global_position.x < left_edge + 4.0:
+				global_position.x = left_edge + 4.0
+			elif near_right and global_position.x > right_edge - 4.0:
+				global_position.x = right_edge - 4.0
+			velocity.y = 0.0
+			_corner_snapped_this_frame = true
+			return
+
+
+## M3 Bamboo Spring launch pad interaction: launches player upward to L2 (Vy = -760)
+## and refreshes air dash + air combo quotas for vertical chain combos!
+func _resolve_bamboo_springs() -> void:
+	if prop_container == null or state == State.DEAD:
+		return
+	var feet_rect := Rect2(global_position + Vector2(-18.0, -24.0), Vector2(36.0, 28.0))
+	for p_child: Node in prop_container.get_children():
+		if not (p_child is BreakableProp):
+			continue
+		var prop := p_child as BreakableProp
+		if prop.prop_kind != BreakableProp.PropKind.BAMBOO_SPRING or prop.spring_cooldown_frames > 0:
+			continue
+		if feet_rect.intersects(prop.get_world_rect()) and velocity.y >= -60.0:
+			if prop.trigger_spring(self):
+				velocity.y = -980.0
+				runtime.is_grounded = false
+				runtime.air_dash_remaining = 1
+				runtime.air_combo_used = false
+				_coyote_frames = 0
+				state = State.JUMP_RISE
+				_state_frame = 0
+				animator.play(&"Jump", true)
+				animator.impulse_squash(0.76, 1.30)
+				if slash_vfx != null:
+					slash_vfx.spawn_dust_ring(prop.global_position, 1.05)
+				return
 
 
 func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:

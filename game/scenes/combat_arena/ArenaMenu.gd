@@ -8,8 +8,8 @@ const INK := Color("080e1c")
 const IVORY := Color("fff1d1")
 const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
-const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英"]
-const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["招式卷轴", "scroll"], ["退出游戏", "quit"]]
+const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭"]
+const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["招式卷轴", "scroll"], ["退出游戏", "quit"]]
 const HEAVY := {"name": "重斩", "kb": "K", "pad": "Y", "note": "单发重击"}
 var page := Page.TITLE
 var options: Array = []
@@ -20,6 +20,9 @@ var dodges := 0
 var best_combo := 0
 var cleared := 0
 var wave_time := 0.0
+var room_banner_title := ""
+var room_banner_sub := ""
+var room_banner_time := 0.0
 var outcome := ""
 var wipe := 0.0
 var _mode := 1
@@ -47,6 +50,9 @@ func reset_record() -> void:
 	best_combo = 0
 	cleared = 0
 	wave_time = 0
+	room_banner_title = ""
+	room_banner_sub = ""
+	room_banner_time = 0.0
 	outcome = ""
 
 
@@ -59,7 +65,7 @@ func open(next: Page, index: int, mode: int) -> void:
 		Page.TITLE:
 			options = MAIN
 		Page.MODES:
-			for i in [1, 2, 3, 4, 6]:
+			for i in [1, 2, 3, 4, 6, 7, 8]:
 				options.append([MODES[i], str(i)])
 			options.append(["返回", "back"])
 		Page.PAUSE:
@@ -86,8 +92,8 @@ func _origin() -> Vector2:
 
 func _option_rect(i: int) -> Rect2:
 	match page:
-		Page.TITLE: return Rect2(94, 314 + i * 65, 320, 55)
-		Page.MODES: return Rect2(94, 219 + i * 61, 320, 52)
+		Page.TITLE: return Rect2(94, 296 + i * 62, 320, 52)
+		Page.MODES: return Rect2(94, 206 + i * 54, 320, 46)
 		Page.RESULT: return Rect2(295 + i * 235, 490, 220, 57)
 		Page.QUIT: return Rect2(480, 325 + i * 70, 320, 56)
 		_: return Rect2(480, 255 + i * 60, 320, 50)
@@ -110,6 +116,7 @@ func _process(delta: float) -> void:
 	_age += dt
 	if page == Page.BATTLE:
 		wave_time = maxf(0.0, wave_time - dt)
+		room_banner_time = maxf(0.0, room_banner_time - dt)
 	queue_redraw()
 
 
@@ -167,7 +174,11 @@ func _draw() -> void:
 		Page.SCROLL:
 			_draw_scroll(pad)
 		Page.BATTLE:
-			if wave_time > 0:
+			if room_banner_time > 0.0 and not room_banner_title.is_empty():
+				var ba := minf(1.0, minf(room_banner_time * 2.2, (2.4 - room_banner_time) * 4.5))
+				_text(room_banner_title, 640, 148, 38, Color(IVORY, ba), _title, true)
+				_text(room_banner_sub, 640, 182, 16, Color(GOLD, ba * 0.92), _body, true)
+			elif wave_time > 0:
 				_text("第 %d 波   清场" % cleared, 640, 145, 32, Color(GOLD, minf(wave_time * 5, 1)), _title, true)
 		Page.FINISH:
 			_draw_cinema(pad)

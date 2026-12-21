@@ -22,6 +22,8 @@ var _strike_time := -1.0
 var _impact := Vector2.ZERO
 var _look_dir := 1
 var _turn_frames := 0
+var _anchor_floor_y: float = 560.0
+var _smoothed_anchor_y: float = 560.0
 
 
 func _init() -> void:
@@ -59,6 +61,17 @@ func _on_camera_impulse(trauma: float, zoom_punch: float, lift_bias: float, punc
 		_lift_bias = lift_bias
 
 
+func set_room_bounds(left: float, right: float, top: float, bottom: float = 720.0) -> void:
+	arena_left = left
+	arena_right = right
+	arena_top = top
+	arena_bottom = bottom
+	limit_left = int(arena_left)
+	limit_right = int(arena_right)
+	limit_top = int(arena_top)
+	limit_bottom = int(arena_bottom)
+
+
 func focus_finisher(impact: Vector2) -> void:
 	_impact = impact
 	_focus_time = 0.0
@@ -68,7 +81,9 @@ func snap_to_target() -> void:
 	if target_node == null:
 		return
 	var p := target_node.global_position
-	global_position = Vector2(p.x + lookahead_x, floor_y + base_camera_offset_y)
+	_anchor_floor_y = p.y if p.y <= floor_y + 4.0 else floor_y
+	_smoothed_anchor_y = _anchor_floor_y
+	global_position = Vector2(p.x + lookahead_x, _anchor_floor_y + base_camera_offset_y)
 	offset = Vector2.ZERO
 	_focus_time = -1.0
 	_strike_time = -1.0
@@ -98,11 +113,22 @@ func _physics_process(delta: float) -> void:
 	if _turn_frames >= 8:
 		_look_dir = facing
 		_turn_frames = 0
-	_smoothed_lookahead = lerpf(_smoothed_lookahead, lookahead_x * _look_dir, minf(1.0, real_delta * 7.5))
+	_smoothed_lookahead = lerpf(_smoothed_lookahead, lookahead_x * _look_dir, minf(1.0, real_delta * 6.5))
 
-	var height_above_floor := maxf(0.0, floor_y - target_pos.y)
-	var extra_air_lift := maxf(0.0, height_above_floor - 110.0) * 0.74
-	var desired_y := floor_y + base_camera_offset_y - extra_air_lift + _lift_bias
+	# Itay Keren Platform Locking: keep Y rock-steady during normal ground hops (apex <= 130px),
+	# only migrate floor anchor when landing on a new tier or rising > 135px above anchor!
+	var is_grounded := false
+	if target_node is PlayerController:
+		is_grounded = (target_node as PlayerController).runtime.is_grounded
+	if is_grounded:
+		_anchor_floor_y = target_pos.y
+	elif target_pos.y > _anchor_floor_y + 48.0:
+		_anchor_floor_y = minf(floor_y, target_pos.y)
+	_smoothed_anchor_y = lerpf(_smoothed_anchor_y, _anchor_floor_y, minf(1.0, real_delta * 7.5))
+
+	var height_above_anchor := maxf(0.0, _smoothed_anchor_y - target_pos.y)
+	var extra_air_lift := maxf(0.0, height_above_anchor - 135.0) * 0.78
+	var desired_y := _smoothed_anchor_y + base_camera_offset_y - extra_air_lift + _lift_bias
 	var desired := Vector2(target_pos.x + _smoothed_lookahead, desired_y)
 
 	var focus_zoom := 1.0

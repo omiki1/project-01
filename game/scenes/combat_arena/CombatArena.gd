@@ -3,6 +3,8 @@ extends Node2D
 
 signal encounter_won(at: Vector2)
 signal wave_cleared(stage: int)
+signal chapter_room_entered(room: CombatRoomData)
+signal chapter_room_transition_requested(next_room_index: int)
 
 const FLOOR_Y := ArenaGridOverlay.FLOOR_Y
 const ARENA_HALF_WIDTH := ArenaGridOverlay.ARENA_HALF_WIDTH
@@ -24,21 +26,45 @@ var floating_text: FloatingTextLayer
 var combat_audio: CombatAudio
 var impact_overlay: ImpactOverlay
 var arena_grid: ArenaGridOverlay
+var world_bounds: Node2D
 var prop_container: Node2D
+var hazard_container: Node2D
+var projectile_container: Node2D
+var gate_container: Node2D
 var enemy_container: Node2D
 var combat_hud: CombatHUD
 var debug_hud: DebugHUD
 var session: ArenaSession
+
+var left_gate: RoomGate
+var right_gate: RoomGate
 
 var _current_wave: int = 1
 var _gauntlet_active: bool = false
 var _gauntlet_stage: int = 0
 var _gauntlet_transition_frames: int = 0
 
+# Chapter 1 《月湖残亭》 6-room linear campaign state
+var chapter_active: bool = false
+var chapter_rooms: Array[CombatRoomData] = []
+var chapter_room_index: int = 0
+var current_room: CombatRoomData = null
+var room_locked: bool = false
+var room_cleared: bool = false
+var _room_wave_index: int = 0
+var _room_wave_delay_frames: int = 0
+var _room_transition_sent: bool = false
+var _current_half_width: float = ARENA_HALF_WIDTH
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	_build_world_bounds()
+	chapter_rooms = CombatRoomData.build_chapter1_rooms()
+
+	world_bounds = Node2D.new()
+	world_bounds.name = "WorldBounds"
+	add_child(world_bounds)
+	_rebuild_world_bounds(ARENA_HALF_WIDTH, _default_platforms(), false, 0.0, 0.0)
 
 	arena_grid = ArenaGridOverlay.new()
 	add_child(arena_grid)
@@ -61,10 +87,18 @@ func _ready() -> void:
 	combat_audio = CombatAudio.new()
 	add_child(combat_audio)
 
+	hazard_container = Node2D.new()
+	hazard_container.name = "HazardContainer"
+	add_child(hazard_container)
+
 	prop_container = Node2D.new()
 	prop_container.name = "PropContainer"
 	add_child(prop_container)
-	_build_breakable_props()
+	_build_default_props()
+
+	gate_container = Node2D.new()
+	gate_container.name = "GateContainer"
+	add_child(gate_container)
 
 	enemy_container = Node2D.new()
 	enemy_container.name = "EnemyContainer"
@@ -78,7 +112,15 @@ func _ready() -> void:
 	player.weapon_trail = weapon_trail
 	player.enemy_container = enemy_container
 	player.prop_container = prop_container
+	player.active_platforms = _default_platforms()
+	player.arena_half_width = ARENA_HALF_WIDTH
 	add_child(player)
+
+	# Mount ProjectileContainer AFTER Player so dash/dodge input resolves before enemy projectiles on the same 60Hz tick!
+	projectile_container = Node2D.new()
+	projectile_container.name = "ProjectileContainer"
+	add_child(projectile_container)
+	player.projectile_container = projectile_container
 	scarf_trail.anchor_node = player
 	player.reset_to_spawn(PLAYER_SPAWN)
 
@@ -130,7 +172,6 @@ func _ready() -> void:
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 
 	spawn_wave(1)
-	# Embedded arenas (including the simulation runner) are controlled by their host.
 	if get_tree().current_scene == self:
 		open_frontend()
 
@@ -138,8 +179,6 @@ func _ready() -> void:
 func open_frontend() -> void:
 	if session != null:
 		return
-	# The prototype's effects and debug layers used ALWAYS for manual frame stepping.
-	# They must also freeze for a real menu pause. Only the session stays interactive.
 	for child in find_children("*", "", true, false):
 		if child.process_mode == Node.PROCESS_MODE_ALWAYS:
 			child.process_mode = Node.PROCESS_MODE_INHERIT
@@ -148,10 +187,36 @@ func open_frontend() -> void:
 	add_child(session)
 
 
-func _build_breakable_props() -> void:
+func _default_platforms() -> Array[Dictionary]:
+	return [
+		{"x": -340.0, "y": PLATFORM_Y, "width": PLATFORM_WIDTH, "tier": 1},
+		{"x": 340.0, "y": PLATFORM_Y, "width": PLATFORM_WIDTH, "tier": 1},
+	]
+
+
+func _clear_container(container: Node) -> void:
+	if container == null:
+		return
+	for child: Node in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+func _build_default_props() -> void:
+	_clear_container(prop_container)
 	for px: float in PROP_XS:
 		var prop := BreakableProp.new()
+		prop.prop_kind = BreakableProp.PropKind.LANTERN_PILLAR
 		prop.position = Vector2(px, FLOOR_Y)
+		prop_container.add_child(prop)
+
+
+func _build_room_props(specs: Array[Dictionary]) -> void:
+	_clear_container(prop_container)
+	for spec: Dictionary in specs:
+		var prop := BreakableProp.new()
+		prop.prop_kind = int(spec.get("kind", BreakableProp.PropKind.LANTERN_PILLAR)) as BreakableProp.PropKind
+		prop.position = Vector2(float(spec.get("x", 0.0)), float(spec.get("y", FLOOR_Y)))
 		prop_container.add_child(prop)
 
 
@@ -163,22 +228,18 @@ func _reset_breakable_props() -> void:
 			(child as BreakableProp).reset_prop()
 
 
-func _build_world_bounds() -> void:
-	var bounds := Node2D.new()
-	bounds.name = "WorldBounds"
-	add_child(bounds)
+func _rebuild_world_bounds(half_width: float, platforms: Array[Dictionary], has_gap: bool, gap_start: float, gap_end: float) -> void:
+	_current_half_width = half_width
+	_clear_container(world_bounds)
 
-	var floor_body := StaticBody2D.new()
-	floor_body.name = "FloorStatic"
-	floor_body.collision_layer = 1 << 0
-	floor_body.collision_mask = 0
-	var floor_col := CollisionShape2D.new()
-	var floor_rect := RectangleShape2D.new()
-	floor_rect.size = Vector2(ARENA_HALF_WIDTH * 2.0 + 160.0, 120.0)
-	floor_col.shape = floor_rect
-	floor_col.position = Vector2(0.0, FLOOR_Y + 60.0)
-	floor_body.add_child(floor_col)
-	bounds.add_child(floor_body)
+	if has_gap:
+		# Split floor into left & right bridge decks around misty chasm gap
+		var left_w := (half_width + 80.0) + gap_start
+		var right_w := (half_width + 80.0) - gap_end
+		_add_floor_slab("FloorLeft", (-half_width - 80.0) + left_w * 0.5, left_w)
+		_add_floor_slab("FloorRight", gap_end + right_w * 0.5, right_w)
+	else:
+		_add_floor_slab("FloorStatic", 0.0, half_width * 2.0 + 160.0)
 
 	for side: int in [-1, 1]:
 		var wall := StaticBody2D.new()
@@ -187,27 +248,74 @@ func _build_world_bounds() -> void:
 		wall.collision_mask = 0
 		var col := CollisionShape2D.new()
 		var rect := RectangleShape2D.new()
-		rect.size = Vector2(64.0, 1100.0)
+		rect.size = Vector2(64.0, 1280.0)
 		col.shape = rect
-		col.position = Vector2(float(side) * (ARENA_HALF_WIDTH + 32.0), FLOOR_Y - 480.0)
+		col.position = Vector2(float(side) * (half_width + 32.0), FLOOR_Y - 560.0)
 		wall.add_child(col)
-		bounds.add_child(wall)
+		world_bounds.add_child(wall)
 
 	# Elevated One-Way Wooden Dojo Platforms (Layer 9 = 1 << 8, S+Space / Down+A drop-through)
-	for plat_x: float in PLATFORM_XS:
+	for i in range(platforms.size()):
+		var p: Dictionary = platforms[i]
+		var px: float = float(p.get("x", 0.0))
+		var py: float = float(p.get("y", PLATFORM_Y))
+		var pw: float = float(p.get("width", PLATFORM_WIDTH))
 		var plat := StaticBody2D.new()
-		plat.name = "OneWayPlatform_%d" % int(plat_x)
+		plat.name = "OneWayPlatform_%d" % i
 		plat.collision_layer = 1 << 8
 		plat.collision_mask = 0
 		var p_col := CollisionShape2D.new()
 		var p_rect := RectangleShape2D.new()
-		p_rect.size = Vector2(PLATFORM_WIDTH, 16.0)
+		p_rect.size = Vector2(pw, 16.0)
 		p_col.shape = p_rect
-		p_col.position = Vector2(plat_x, PLATFORM_Y + 8.0)
+		p_col.position = Vector2(px, py + 8.0)
 		p_col.one_way_collision = true
 		p_col.one_way_collision_margin = 8.0
 		plat.add_child(p_col)
-		bounds.add_child(plat)
+		world_bounds.add_child(plat)
+
+
+func _add_floor_slab(slab_name: String, center_x: float, width: float) -> void:
+	var floor_body := StaticBody2D.new()
+	floor_body.name = slab_name
+	floor_body.collision_layer = 1 << 0
+	floor_body.collision_mask = 0
+	var floor_col := CollisionShape2D.new()
+	var floor_rect := RectangleShape2D.new()
+	floor_rect.size = Vector2(width, 120.0)
+	floor_col.shape = floor_rect
+	floor_col.position = Vector2(center_x, FLOOR_Y + 60.0)
+	floor_body.add_child(floor_col)
+	world_bounds.add_child(floor_body)
+
+
+func _setup_room_gates(room: CombatRoomData) -> void:
+	_clear_container(gate_container)
+	left_gate = null
+	right_gate = null
+	if room == null:
+		return
+	var has_next := chapter_room_index < chapter_rooms.size() - 1
+	left_gate = RoomGate.new()
+	left_gate.position = Vector2(-room.half_width + 58.0, FLOOR_Y)
+	left_gate.is_exit = false
+	left_gate.locked = false
+	gate_container.add_child(left_gate)
+
+	right_gate = RoomGate.new()
+	right_gate.position = Vector2(room.half_width - 58.0, FLOOR_Y)
+	right_gate.is_exit = has_next
+	right_gate.locked = false
+	gate_container.add_child(right_gate)
+
+
+func _set_room_gates_locked(locked_state: bool) -> void:
+	room_locked = locked_state
+	if left_gate != null:
+		left_gate.set_locked(locked_state)
+	if right_gate != null:
+		right_gate.set_locked(locked_state)
+	CombatDirector.room_gate_changed.emit(locked_state)
 
 
 func _input(event: InputEvent) -> void:
@@ -239,22 +347,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_F5, KEY_R:
 			reset_arena()
 		KEY_1:
-			_gauntlet_active = false
 			spawn_wave(1)
 		KEY_2:
-			_gauntlet_active = false
 			spawn_wave(2)
 		KEY_3:
-			_gauntlet_active = false
 			spawn_wave(3)
 		KEY_4:
-			_gauntlet_active = false
 			spawn_wave(4)
 		KEY_5:
 			start_combat_gauntlet()
 		KEY_6:
-			_gauntlet_active = false
 			spawn_wave(6)
+		KEY_7:
+			spawn_wave(7)
+		KEY_8:
+			spawn_wave(8)
+		KEY_9:
+			start_chapter_campaign(0)
 
 
 func _physics_process(_delta: float) -> void:
@@ -266,13 +375,48 @@ func _physics_process(_delta: float) -> void:
 		if _gauntlet_transition_frames == 0:
 			_spawn_gauntlet_stage(_gauntlet_stage)
 
+	if chapter_active and current_room != null:
+		_tick_chapter_room()
+
+
+func _tick_chapter_room() -> void:
+	# Soft recovery on C1 broken bridge gap (non-lethal -10 HP mercy teleport to deck lip)
+	if current_room.has_bridge_gap and player.state != PlayerController.State.DEAD and player.global_position.y > FLOOR_Y + 92.0:
+		var safe_x := current_room.gap_start_x - 36.0 if player.global_position.x <= (current_room.gap_start_x + current_room.gap_end_x) * 0.5 else current_room.gap_end_x + 36.0
+		player.global_position = Vector2(safe_x, FLOOR_Y - 6.0)
+		player.velocity = Vector2.ZERO
+		player.runtime.hp = maxi(1, player.runtime.hp - 10)
+		player.reset_physics_interpolation()
+		if floating_text != null:
+			floating_text.spawn_text("坠湖回跃 -10", player.global_position + Vector2(0.0, -96.0), Vector2(0.0, -56.0), Color(0.58, 0.84, 1.0), 16, 0.72)
+
+	# Lock-in trigger when player advances past room threshold
+	if not room_locked and not room_cleared and not current_room.waves.is_empty():
+		if player.global_position.x >= current_room.lock_trigger_x:
+			_set_room_gates_locked(true)
+			_room_wave_index = 0
+			_spawn_chapter_wave(0)
+
+	# Delayed next-wave spawn inside current locked room
+	if _room_wave_delay_frames > 0:
+		_room_wave_delay_frames -= 1
+		if _room_wave_delay_frames == 0:
+			_spawn_chapter_wave(_room_wave_index)
+
+	# Unlocked exit gate transition to next room in Chapter 1
+	if room_cleared and not _room_transition_sent and chapter_room_index < chapter_rooms.size() - 1:
+		if player.global_position.x >= current_room.exit_x:
+			_room_transition_sent = true
+			if session != null:
+				chapter_room_transition_requested.emit(chapter_room_index + 1)
+			else:
+				load_chapter_room(chapter_room_index + 1, true)
+
 
 func _clear_step_flag() -> void:
 	CombatDirector.consume_single_step_flag()
 
 
-## Air-Slam AoE shockwave splash (Ninja Gaiden Izuna Drop crowd pushback):
-## when a slammed enemy impacts the floor, stagger & push back other nearby enemies.
 func _on_slam_impacted(slammed_enemy: Node, impact_pos: Vector2) -> void:
 	var splash := HitEffectData.new()
 	splash.damage = 8
@@ -297,7 +441,34 @@ func _on_slam_impacted(slammed_enemy: Node, impact_pos: Vector2) -> void:
 				floating_text.spawn_text("震荡!", other.global_position + Vector2(0.0, -96.0), Vector2(float(push_dir) * 40.0, -90.0), Color(1.0, 0.72, 0.34), 15, 0.62)
 
 
-func _on_prop_shattered(_prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
+func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
+	var kind := BreakableProp.PropKind.LANTERN_PILLAR
+	if prop is BreakableProp:
+		kind = (prop as BreakableProp).prop_kind
+
+	match kind:
+		BreakableProp.PropKind.OIL_BRAZIER:
+			var hz := HazardZone.new()
+			hz.global_position = Vector2(impact_pos.x, FLOOR_Y)
+			hz.enemy_container = enemy_container
+			hz.floating_text = floating_text
+			hazard_container.add_child(hz)
+			CombatDirector.hazard_zone_spawned.emit(hz.global_position, hz.zone_width, 3.5)
+			CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2.ZERO)
+			if floating_text != null:
+				floating_text.spawn_text("火油爆燃! 锁死回韧", Vector2(impact_pos.x, FLOOR_Y - 120.0), Vector2(0.0, -48.0), Color(1.0, 0.62, 0.20), 17, 0.82, true)
+			return
+		BreakableProp.PropKind.SHOJI_SCREEN:
+			if floating_text != null:
+				floating_text.spawn_text("破障!", impact_pos + Vector2(0.0, -48.0), Vector2(float(hit_dir) * 40.0, -54.0), Color(0.95, 0.92, 0.84), 16, 0.56)
+			return
+		BreakableProp.PropKind.TEA_SHRINE:
+			var heal_amt := 30
+			player.runtime.hp = mini(player.runtime.max_hp, player.runtime.hp + heal_amt)
+			CombatDirector.player_healed.emit(heal_amt, impact_pos)
+			return
+
+	# Default LANTERN_PILLAR: +28 bonus poise shatter shock-burst
 	var burst := HitEffectData.new()
 	burst.damage = 14
 	burst.poise_damage = 28
@@ -326,6 +497,24 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	var is_elite := enemy is EnemyController and (enemy as EnemyController).archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
 	if remaining == 0 or is_elite:
 		CombatDirector.trigger_kill_slowmo(pos)
+
+	if chapter_active and current_room != null:
+		if remaining == 0 and room_locked:
+			if _room_wave_index + 1 < current_room.waves.size():
+				_room_wave_index += 1
+				_room_wave_delay_frames = 45
+				CombatDirector.wave_status_changed.emit("%s · 波次推进" % current_room.room_title, "下一波敌人即将进场", Color(1.0, 0.78, 0.36))
+			else:
+				room_cleared = true
+				_set_room_gates_locked(false)
+				if current_room.is_boss_room or chapter_room_index >= chapter_rooms.size() - 1:
+					CombatDirector.wave_status_changed.emit("月湖残亭 · 全章通关!", "归鞘结算 · 恭喜通关首章", Color(1.0, 0.86, 0.36))
+					encounter_won.emit(pos)
+				else:
+					wave_cleared.emit(chapter_room_index + 1)
+					CombatDirector.wave_status_changed.emit("%s · 结界解封" % current_room.room_title, "向右跨过金灯门框进入下一区域", Color(0.46, 0.96, 0.76))
+		return
+
 	if remaining == 0 and (not _gauntlet_active or _gauntlet_stage == 3):
 		encounter_won.emit(pos)
 	if not _gauntlet_active:
@@ -339,10 +528,100 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 			CombatDirector.wave_status_changed.emit("第 %d 波清空!" % (_gauntlet_stage - 1), "生命恢复 +25 · 下一波即将进场", Color(0.42, 0.94, 0.72))
 		else:
 			_gauntlet_active = false
-			CombatDirector.wave_status_changed.emit("演武通关 · VICTORY", "按 5 再战三连实战 · 按 1 返回木桩练习", Color(1.0, 0.84, 0.32))
+			CombatDirector.wave_status_changed.emit("演武通关 · VICTORY", "按 5 再战三连实战 · 按 9 进入月湖残亭闯关", Color(1.0, 0.84, 0.32))
+
+
+func start_chapter_campaign(room_idx: int = 0) -> void:
+	_current_wave = 9
+	_gauntlet_active = false
+	_gauntlet_transition_frames = 0
+	chapter_active = true
+	load_chapter_room(room_idx, false)
+
+
+func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
+	var clamped_idx := clampi(room_idx, 0, maxi(0, chapter_rooms.size() - 1))
+	chapter_room_index = clamped_idx
+	current_room = chapter_rooms[clamped_idx]
+	chapter_active = true
+	room_locked = false
+	room_cleared = current_room.waves.is_empty()
+	_room_wave_index = 0
+	_room_wave_delay_frames = 0
+	_room_transition_sent = false
+
+	var saved_hp := player.runtime.hp
+	_clear_enemies()
+	_clear_container(projectile_container)
+	_clear_container(hazard_container)
+	slash_vfx.clear_all()
+	afterimage_pool.clear_all()
+	weapon_trail.clear_all()
+	floating_text.clear_all()
+	impact_overlay.clear_all()
+	CombatDirector.hit_registry.clear()
+
+	_rebuild_world_bounds(current_room.half_width, current_room.platforms, current_room.has_bridge_gap, current_room.gap_start_x, current_room.gap_end_x)
+	arena_grid.apply_room_visuals(current_room)
+	_build_room_props(current_room.props)
+	_setup_room_gates(current_room)
+
+	player.active_platforms = current_room.platforms.duplicate(true)
+	player.arena_half_width = current_room.half_width
+	player.reset_to_spawn(Vector2(current_room.player_spawn_x, FLOOR_Y))
+	if preserve_hp and saved_hp > 0:
+		player.runtime.hp = clampi(saved_hp, 1, player.runtime.max_hp)
+
+	camera_rig.set_room_bounds(-current_room.half_width, current_room.half_width, current_room.ceiling_y, 720.0)
+	camera_rig.snap_to_target()
+	arena_grid.sync_camera()
+
+	CombatDirector.wave_status_changed.emit(current_room.room_title, current_room.room_subtitle, Color(0.92, 0.84, 0.56))
+	chapter_room_entered.emit(current_room)
+
+
+func _spawn_chapter_wave(wave_idx: int) -> void:
+	if current_room == null or wave_idx < 0 or wave_idx >= current_room.waves.size():
+		return
+	_clear_enemies()
+	_clear_container(projectile_container)
+	var w: Dictionary = current_room.waves[wave_idx]
+	var enemies_list: Array = w.get("enemies", [])
+	for spec_raw in enemies_list:
+		var spec: Dictionary = spec_raw
+		var kind := int(spec.get("kind", EnemyController.Archetype.STRIKER_GRUNT)) as EnemyController.Archetype
+		var pos := Vector2(float(spec.get("x", 180.0)), float(spec.get("y", FLOOR_Y)))
+		_spawn_enemy(kind, pos)
+	CombatDirector.wave_status_changed.emit(
+		String(w.get("banner", current_room.room_title)),
+		String(w.get("sub", current_room.room_subtitle)),
+		w.get("color", Color(0.95, 0.82, 0.45))
+	)
+
+
+func _ensure_default_arena_layout() -> void:
+	chapter_active = false
+	current_room = null
+	room_locked = false
+	room_cleared = false
+	_room_wave_delay_frames = 0
+	_room_transition_sent = false
+	_clear_container(gate_container)
+	_clear_container(hazard_container)
+	_clear_container(projectile_container)
+	left_gate = null
+	right_gate = null
+	var def_plats := _default_platforms()
+	_rebuild_world_bounds(ARENA_HALF_WIDTH, def_plats, false, 0.0, 0.0)
+	arena_grid.reset_to_default_arena()
+	player.active_platforms = def_plats
+	player.arena_half_width = ARENA_HALF_WIDTH
+	camera_rig.set_room_bounds(-ARENA_HALF_WIDTH, ARENA_HALF_WIDTH, -340.0, 720.0)
+	_build_default_props()
 
 
 func start_combat_gauntlet() -> void:
+	_ensure_default_arena_layout()
 	_current_wave = 5
 	_gauntlet_active = true
 	_gauntlet_stage = 1
@@ -354,6 +633,7 @@ func start_combat_gauntlet() -> void:
 
 func _spawn_gauntlet_stage(stage: int) -> void:
 	_clear_enemies()
+	_clear_container(projectile_container)
 	match stage:
 		1:
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, FLOOR_Y))
@@ -377,10 +657,19 @@ func _clear_enemies() -> void:
 
 
 func spawn_wave(wave_id: int) -> void:
+	if wave_id == 9:
+		start_chapter_campaign(0)
+		return
+	_gauntlet_active = false
+	if chapter_active or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9]:
+		_ensure_default_arena_layout()
+	else:
+		_clear_container(projectile_container)
+		_clear_container(hazard_container)
+		_reset_breakable_props()
 	_current_wave = wave_id
 	_gauntlet_transition_frames = 0
 	_clear_enemies()
-	_reset_breakable_props()
 
 	match wave_id:
 		1:
@@ -400,6 +689,22 @@ func spawn_wave(wave_id: int) -> void:
 		6:
 			_spawn_enemy(EnemyController.Archetype.SHADOW_RONIN, Vector2(220.0, FLOOR_Y))
 			CombatDirector.wave_status_changed.emit("精英对决 · 影武者", "小心影步反击，见红闪时抢攻或闪避", Color(0.98, 0.32, 0.56))
+		7:
+			_build_room_props([
+				{"kind": BreakableProp.PropKind.BAMBOO_SPRING, "x": 0.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": -495.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 495.0, "y": FLOOR_Y},
+			])
+			_spawn_enemy(EnemyController.Archetype.SKY_TENGU, Vector2(210.0, FLOOR_Y - 195.0))
+			CombatDirector.wave_status_changed.emit("空战演武 · 妖鸦", "踩翠竹跳垫、空中瞬闪或风路踩头瞬破韧坠地", Color(0.76, 0.56, 1.0))
+		8:
+			_build_room_props([
+				{"kind": BreakableProp.PropKind.SHOJI_SCREEN, "x": 40.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": 200.0, "y": FLOOR_Y},
+			])
+			_spawn_enemy(EnemyController.Archetype.BOW_ASHIGARU, Vector2(340.0, PLATFORM_Y))
+			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(220.0, FLOOR_Y))
+			CombatDirector.wave_status_changed.emit("远程演武 · 高台弓手与火油盆", "借障子门挡箭或瞬步闪箭一闪 · 击碎火油盆灼烧削韧", Color(0.55, 0.94, 0.72))
 
 
 func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyController:
@@ -409,6 +714,8 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyControl
 	enemy.slash_vfx = slash_vfx
 	enemy.afterimage_pool = afterimage_pool
 	enemy.prop_container = prop_container
+	enemy.projectile_container = projectile_container
+	enemy.arena_half_width = _current_half_width
 	enemy.global_position = pos
 	enemy_container.add_child(enemy)
 	enemy.configure_archetype(kind, pos)
@@ -418,7 +725,7 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyControl
 
 
 func reset_arena(wave_id: int = 0) -> void:
-	if wave_id in [1, 2, 3, 4, 5, 6]:
+	if wave_id in [1, 2, 3, 4, 5, 6, 7, 8, 9]:
 		_current_wave = wave_id
 	CombatDirector.reset_arena_state()
 	impact_overlay.clear_all()
@@ -426,11 +733,15 @@ func reset_arena(wave_id: int = 0) -> void:
 	afterimage_pool.clear_all()
 	weapon_trail.clear_all()
 	floating_text.clear_all()
-	_reset_breakable_props()
-	player.reset_to_spawn(PLAYER_SPAWN)
-	camera_rig.snap_to_target()
-	if _current_wave == 5:
+	_clear_container(projectile_container)
+	_clear_container(hazard_container)
+	if _current_wave == 9:
+		start_chapter_campaign(0)
+	elif _current_wave == 5:
 		start_combat_gauntlet()
 	else:
 		_gauntlet_active = false
+		_ensure_default_arena_layout()
+		player.reset_to_spawn(PLAYER_SPAWN)
+		camera_rig.snap_to_target()
 		spawn_wave(_current_wave)

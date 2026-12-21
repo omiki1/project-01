@@ -418,5 +418,233 @@ func _run_all() -> void:
 			break
 	_assert(reached_from_floor, "Tanagra reachability: single ground jump lands cleanly on elevated balcony (y=%.1f)" % _player.global_position.y)
 
+	# T25 (M1): Itay Keren Platform Locking keeps camera Y steady (< 4px drift) on a normal ground hop!
+	_arena.reset_arena(1)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	_arena.camera_rig.snap_to_target()
+	await _step_frames(4)
+	var cam_y_base := _arena.camera_rig.global_position.y
+	_player.inject_test_input(&"jump")
+	var max_cam_drift := 0.0
+	for _f in range(36):
+		await _step_frames(1)
+		max_cam_drift = maxf(max_cam_drift, absf(_arena.camera_rig.global_position.y - cam_y_base))
+	_assert(max_cam_drift < 4.0, "M1 Platform Locking: normal single jump keeps camera Y drift < 4px (got %.2fpx)" % max_cam_drift)
+
+	# T26 (M1): Thorson Ledge Corner Correction snaps player grazing 8px below L1 balcony outer edge!
+	_arena.reset_arena(1)
+	_player.global_position = Vector2(232.0, CombatArena.PLATFORM_Y + 8.0)
+	_player.velocity = Vector2(120.0, -35.0)
+	_player.runtime.is_grounded = false
+	_player.state = PlayerController.State.JUMP_RISE
+	_player.reset_physics_interpolation()
+	await _step_frames(2)
+	_assert(_player.runtime.is_grounded and absf(_player.global_position.y - CombatArena.PLATFORM_Y) <= 2.0, "M1 Corner Correction: grazing 8px below L1 edge snaps cleanly onto balcony (y=%.1f)" % _player.global_position.y)
+
+	# T27 (M1): Asymmetric Hitstop freezes target +2f longer than attacker on heavy strikes (>= 5f)!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var d_asym := _arena.enemy_container.get_child(0) as EnemyController
+	var asym_eff := HitEffectData.new()
+	asym_eff.damage = 18
+	asym_eff.poise_damage = 28
+	asym_eff.hitstop_frames = 6
+	asym_eff.hitstun_frames = 18
+	var asym_out := d_asym.receive_hit(asym_eff, 1, &"ground_breaker_xxy", _player.global_position)
+	_assert(d_asym.runtime.hitstop_frames == int(asym_out.get("attacker_hitstop", 0)) + 2, "M1 Asymmetric Hitstop: heavy strike freezes target +2f longer (target=%d, attacker=%d)" % [d_asym.runtime.hitstop_frames, int(asym_out.get("attacker_hitstop", 0))])
+
+	# T28 (M2): SkyTengu hovers mid-air, is lockable by Air Blink Chase, and Enemy Step shatters its 20 poise!
+	_arena.reset_arena(7)
+	await _step_frames(4)
+	var tengu := _arena.enemy_container.get_child(0) as EnemyController
+	var tengu_hover_y := tengu.global_position.y
+	_player.global_position = Vector2(-40.0, CombatArena.FLOOR_Y - 120.0)
+	_player.velocity = Vector2(0.0, -100.0)
+	_player.runtime.is_grounded = false
+	_player.runtime.air_dash_remaining = 1
+	_player.reset_physics_interpolation()
+	_player.inject_test_input(&"dash")
+	await _step_frames(3)
+	var dist_to_tengu := _player.global_position.distance_to(tengu.global_position)
+	_assert(tengu_hover_y < CombatArena.FLOOR_Y - 140.0 and dist_to_tengu < 95.0, "M2 SkyTengu hovers (y=%.1f) and Air Blink Chase locks directly beside it (dist=%.1f)" % [tengu_hover_y, dist_to_tengu])
+	_player.global_position = tengu.global_position + Vector2(0.0, -70.0)
+	_player.runtime.is_grounded = false
+	_player.inject_test_input(&"jump")
+	await _step_frames(2)
+	_assert(tengu.runtime.poise == 0 and tengu.runtime.poise_broken_frames > 0, "M2 SkyTengu: Enemy Step stomp instantaneously shatters 20 poise (poise=%d)" % tengu.runtime.poise)
+
+	# T29 (M2): Ranged Soft Token (cap=1, 36f stagger), Shoji Arrow Block, and Projectile Perfect Dodge!
+	CombatDirector.reset_arena_state()
+	var rtok1 := CombatDirector.request_ranged_token(8001)
+	var rtok2_soon := CombatDirector.request_ranged_token(8002)
+	CombatDirector.physics_frame += CombatDirector.MIN_RANGED_STAGGER_FRAMES
+	var rtok2_capped := CombatDirector.request_ranged_token(8002)
+	CombatDirector.release_ranged_token(8001)
+	var rtok2_ok := CombatDirector.request_ranged_token(8002)
+	CombatDirector.release_ranged_token(8002)
+	_assert(rtok1 and (not rtok2_soon) and (not rtok2_capped) and rtok2_ok and CombatDirector.get_active_ranged_token_count() == 0, "M2 Ranged Soft Token enforces MAX_RANGED_TOKENS=1 and 36f stagger")
+
+	_arena.reset_arena(8)
+	await _step_frames(2)
+	var shoji := _arena.prop_container.get_child(0) as BreakableProp
+	var arrow_cover := Projectile.new()
+	arrow_cover.kind = Projectile.Kind.ARROW
+	arrow_cover.velocity = Vector2(-600.0, 0.0)
+	arrow_cover.target_player = _player
+	arrow_cover.prop_container = _arena.prop_container
+	arrow_cover.slash_vfx = _arena.slash_vfx
+	arrow_cover.global_position = Vector2(shoji.global_position.x + 36.0, CombatArena.FLOOR_Y - 56.0)
+	_arena.projectile_container.add_child(arrow_cover)
+	await _step_frames(8)
+	_assert(shoji.broken and not is_instance_valid(arrow_cover), "M2+M3 Shoji Screen blocks enemy sniper arrow and shatters cleanly")
+
+	# Projectile Perfect Dodge test
+	_player.global_position = Vector2(-120.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	await _step_frames(2)
+	var arrow_dodge := Projectile.new()
+	arrow_dodge.kind = Projectile.Kind.ARROW
+	arrow_dodge.velocity = Vector2(-600.0, 0.0)
+	arrow_dodge.target_player = _player
+	arrow_dodge.prop_container = _arena.prop_container
+	arrow_dodge.slash_vfx = _arena.slash_vfx
+	arrow_dodge.global_position = Vector2(-80.0, CombatArena.FLOOR_Y - 54.0)
+	_arena.projectile_container.add_child(arrow_dodge)
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(3)
+	_assert(_player.state == PlayerController.State.PERFECT_DODGE_WINDOW and arrow_dodge.dodged_by_player, "M2 Projectile Perfect Dodge triggers slow-mo counter window on sniper arrow")
+
+	# T30 (M3): Oil Brazier shatters into burning HazardZone that drains guard poise & locks recovery!
+	_arena.reset_arena(8)
+	await _step_frames(2)
+	var oil_prop := _arena.prop_container.get_child(1) as BreakableProp
+	var oil_guard := _arena.enemy_container.get_child(1) as EnemyController
+	oil_guard.global_position = Vector2(oil_prop.global_position.x, CombatArena.FLOOR_Y)
+	oil_guard.reset_physics_interpolation()
+	var g_poise_start := oil_guard.runtime.poise
+	oil_prop.take_hit(1, 1)
+	await _step_frames(64)
+	_assert(_arena.hazard_container.get_child_count() >= 1 and oil_guard.runtime.poise <= g_poise_start - 12 and oil_guard.runtime.poise_recover_delay_frames > 0, "M3 Oil Brazier spawns HazardZone draining poise (%d -> %d) and locking regen" % [g_poise_start, oil_guard.runtime.poise])
+
+	# T31 (M3): Dash-Through Shoji Screen auto-shatters with zero slowdown!
+	_arena.reset_arena(8)
+	await _step_frames(2)
+	var shoji_dash := _arena.prop_container.get_child(0) as BreakableProp
+	_player.global_position = Vector2(shoji_dash.global_position.x - 44.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(10)
+	_assert(shoji_dash.broken and _player.global_position.x > shoji_dash.global_position.x + 30.0, "M3 Dash-Through auto-shatters Shoji Screen without slowing player (x=%.1f)" % _player.global_position.x)
+
+	# T32 (M3): Bamboo Spring launches player past L2 (y <= 310) & Tea Shrine heals +30 HP!
+	_arena.reset_arena(7)
+	await _step_frames(2)
+	var spring_prop := _arena.prop_container.get_child(0) as BreakableProp
+	_player.global_position = Vector2(spring_prop.global_position.x, CombatArena.FLOOR_Y - 12.0)
+	_player.velocity = Vector2(0.0, 20.0)
+	_player.reset_physics_interpolation()
+	var spring_peak_y := CombatArena.FLOOR_Y
+	for _f in range(34):
+		await _step_frames(1)
+		spring_peak_y = minf(spring_peak_y, _player.global_position.y)
+	_assert(spring_peak_y <= 310.0, "M3 Bamboo Spring launches player cleanly up to L2 height (peak_y=%.1f)" % spring_peak_y)
+
+	_arena.start_chapter_campaign(3) # C1 Broken Bridge with Tea Shrine
+	await _step_frames(2)
+	var shrine := _arena.prop_container.get_child(0) as BreakableProp
+	_player.runtime.hp = 60
+	shrine.take_hit(1, 1)
+	_assert(shrine.broken and _player.runtime.hp == 90, "M3 Tea Shrine heals player +30 HP on break (60 -> %d)" % _player.runtime.hp)
+
+	# T33 (M5): Chapter 1 《月湖残亭》 6-room campaign lock-in, waves, gate unlock, and HP carryover!
+	_arena.start_chapter_campaign(0)
+	await _step_frames(2)
+	_assert(_arena.chapter_active and _arena.chapter_room_index == 0 and _arena.room_cleared, "M5 Chapter 1 R0 starts unlocked as Opening Vista corridor")
+	_player.global_position = Vector2(_arena.current_room.exit_x + 12.0, CombatArena.FLOOR_Y)
+	await _step_frames(2)
+	_assert(_arena.chapter_room_index == 1 and not _arena.room_locked, "M5 Passing R0 exit loads R1 临湖演武庭")
+	_player.global_position = Vector2(_arena.current_room.lock_trigger_x + 24.0, CombatArena.FLOOR_Y)
+	await _step_frames(2)
+	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 2, "M5 Crossing R1 threshold locks RoomGates and spawns Wave 1")
+	var ch1_lethal := HitEffectData.new()
+	ch1_lethal.damage = 9999
+	ch1_lethal.poise_damage = 500
+	for _w in range(2):
+		for e_node in _arena.enemy_container.get_children():
+			if e_node is EnemyController:
+				(e_node as EnemyController).receive_hit(ch1_lethal, 1, &"flash_counter")
+		await _step_frames(50)
+	_assert(_arena.room_cleared and not _arena.right_gate.locked, "M5 Clearing all R1 waves unlocks RoomGates")
+	_player.runtime.hp = 72
+	_player.global_position = Vector2(_arena.current_room.exit_x + 14.0, CombatArena.FLOOR_Y)
+	await _step_frames(2)
+	_assert(_arena.chapter_room_index == 2 and _player.runtime.hp == 72 and _arena.current_room.has_bamboo_mid, "M5 Entering R2 竹影回廊院 carries over HP (72) and activates bamboo midground")
+	_arena.load_chapter_room(4, true) # R3 垂檐登塔亭
+	await _step_frames(2)
+	_assert(_arena.current_room.platforms.size() == 3 and _arena.current_room.ceiling_y <= -500.0, "M5 R3 垂檐登塔亭 configures 3-tier L0/L1/L2 vertical tower layout")
+
+	# T34-T36 (M4): Procedural PersonaBots automated combat balance proof (LightSpam / AirJuggle / Counter)!
+	# 1. LightSpamBot vs ShadowRonin: proves mindless mashing triggers ShadowRonin backstep counter!
+	_arena.reset_arena(6)
+	await _step_frames(2)
+	var b_ronin := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(100.0, CombatArena.FLOOR_Y)
+	b_ronin.global_position = Vector2(165.0, CombatArena.FLOOR_Y)
+	var spam_evades: Array[int] = [0]
+	var spam_evade_cb := func(_e: Node, _a: Vector2, _b: Vector2) -> void: spam_evades[0] += 1
+	CombatDirector.enemy_evaded.connect(spam_evade_cb)
+	var ronin_hp0 := b_ronin.runtime.hp
+	for f_i in range(180):
+		PersonaBots.step_light_spam_bot(_player, b_ronin, f_i)
+		await _step_frames(1)
+	CombatDirector.enemy_evaded.disconnect(spam_evade_cb)
+	var spam_ronin_dmg := ronin_hp0 - b_ronin.runtime.hp
+	_assert(spam_evades[0] >= 1, "M4 LightSpamBot triggers ShadowRonin evasive counter (evades=%d, dmg=%d)" % [spam_evades[0], spam_ronin_dmg])
+
+	# 2. AirJuggleBot vs TrainingDummy: proves anti-infinite gravity cap prevents runaway air juggles!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var b_dummy := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(24.0, CombatArena.FLOOR_Y)
+	b_dummy.global_position = Vector2(88.0, CombatArena.FLOOR_Y)
+	var peak_juggle_pts := 0
+	var saw_forced_knockdown := false
+	for f_i in range(210):
+		PersonaBots.step_air_juggle_bot(_player, b_dummy, f_i)
+		await _step_frames(1)
+		peak_juggle_pts = maxi(peak_juggle_pts, b_dummy.runtime.juggle_points)
+		if b_dummy.state == EnemyController.State.KNOCKDOWN:
+			saw_forced_knockdown = true
+			break
+	_assert(saw_forced_knockdown and peak_juggle_pts <= 7, "M4 AirJuggleBot hits anti-infinite cap and forces knockdown (peak_juggle=%d)" % peak_juggle_pts)
+
+	# 3. CounterBot vs LightSpamBot benchmark on ArmoredGuard: proves high-skill poise break outperforms mashing >= 35%!
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_spam := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(100.0, CombatArena.FLOOR_Y)
+	g_spam.global_position = Vector2(165.0, CombatArena.FLOOR_Y)
+	var g_hp0 := g_spam.runtime.hp
+	for f_i in range(210):
+		PersonaBots.step_light_spam_bot(_player, g_spam, f_i)
+		await _step_frames(1)
+	var light_guard_dmg := g_hp0 - g_spam.runtime.hp
+
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_counter := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(100.0, CombatArena.FLOOR_Y)
+	g_counter.global_position = Vector2(165.0, CombatArena.FLOOR_Y)
+	var g_hp1 := g_counter.runtime.hp
+	for f_i in range(210):
+		PersonaBots.step_counter_bot(_player, g_counter, f_i)
+		await _step_frames(1)
+	var counter_guard_dmg := g_hp1 - g_counter.runtime.hp
+	_assert(counter_guard_dmg >= int(round(float(maxi(1, light_guard_dmg)) * 1.35)), "M4 CounterBot significantly outperforms LightSpamBot on ArmoredGuard (%d vs %d dmg)" % [counter_guard_dmg, light_guard_dmg])
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

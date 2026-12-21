@@ -26,10 +26,16 @@ signal prop_shattered(prop: Node, world_pos: Vector2, hit_dir: int)
 signal enemy_defeated(enemy: Node, world_pos: Vector2)
 signal impact_flash_requested(intensity: float, color: Color, speed_lines: bool)
 signal wave_status_changed(banner_text: String, sub_text: String, accent_color: Color)
+signal hazard_zone_spawned(world_pos: Vector2, width: float, duration: float)
+signal player_healed(amount: int, world_pos: Vector2)
+signal bamboo_sprung(actor: Node, world_pos: Vector2)
+signal room_gate_changed(locked: bool)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const MAX_MELEE_TOKENS := 2
 const MIN_ATTACK_STAGGER_FRAMES := 14
+const MAX_RANGED_TOKENS := 1
+const MIN_RANGED_STAGGER_FRAMES := 36
 
 var physics_frame: int = 0
 var hit_registry: HitRegistry = HitRegistry.new()
@@ -52,6 +58,8 @@ var _perfect_dodge_slowmo_active: bool = false
 var _slowmo_token: int = 0
 var _active_attack_tokens: Dictionary = {}
 var _last_token_grant_frame: int = -999
+var _active_ranged_tokens: Dictionary = {}
+var _last_ranged_grant_frame: int = -999
 
 
 func _ready() -> void:
@@ -259,6 +267,34 @@ func get_active_token_count() -> int:
 	return _active_attack_tokens.size()
 
 
+func request_ranged_token(enemy_id: int) -> bool:
+	if _active_ranged_tokens.has(enemy_id):
+		return true
+	if (physics_frame - _last_ranged_grant_frame) < MIN_RANGED_STAGGER_FRAMES:
+		return false
+	if _active_ranged_tokens.size() >= MAX_RANGED_TOKENS:
+		return false
+	_active_ranged_tokens[enemy_id] = true
+	_last_ranged_grant_frame = physics_frame
+	return true
+
+
+func release_ranged_token(enemy_id: int) -> void:
+	_active_ranged_tokens.erase(enemy_id)
+
+
+func get_active_ranged_token_count() -> int:
+	return _active_ranged_tokens.size()
+
+
+func trigger_joy_rumble(weak: float, strong: float, duration: float) -> void:
+	if DisplayServer.get_name() == "headless" or last_input_device != &"gamepad":
+		return
+	var pads := Input.get_connected_joypads()
+	for pad_id: int in pads:
+		Input.start_joy_vibration(pad_id, weak, strong, duration)
+
+
 func trigger_kill_slowmo(_world_pos: Vector2, duration_sec: float = 0.16, scale_factor: float = 0.28) -> void:
 	camera_impulse_requested.emit(0.52, 0.07, 0.0, Vector2.ZERO)
 	impact_flash_requested.emit(0.56, Color(1.0, 0.42, 0.34), true)
@@ -291,6 +327,8 @@ func reset_arena_state() -> void:
 	end_slowmo()
 	_active_attack_tokens.clear()
 	_last_token_grant_frame = -999
+	_active_ranged_tokens.clear()
+	_last_ranged_grant_frame = -999
 	time_scale_index = 0
 	single_step_requested = false
 	Engine.time_scale = 1.0

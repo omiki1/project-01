@@ -6,6 +6,8 @@ enum Archetype {
 	STRIKER_GRUNT,
 	ARMORED_GUARD,
 	SHADOW_RONIN,
+	SKY_TENGU,
+	BOW_ASHIGARU,
 }
 
 enum State {
@@ -67,6 +69,12 @@ var _evade_cooldown_frames: int = 0
 var _evade_dir: int = -1
 var _spam_pressure_count: int = 0
 var _spam_decay_frames: int = 0
+var _hover_base_y: float = 370.0
+var _dive_velocity: Vector2 = Vector2.ZERO
+var _aim_dir: Vector2 = Vector2.LEFT
+var _aim_locked: bool = false
+var _ranged_shot_queued: bool = false
+var _bow_backhop_cooldown: int = 0
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -87,6 +95,8 @@ var target_player: PlayerController = null
 var slash_vfx: SlashVfx = null
 var afterimage_pool: AfterimagePool = null
 var prop_container: Node = null
+var projectile_container: Node = null
+var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
 
 
 func _ready() -> void:
@@ -136,8 +146,13 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 	_evade_cooldown_frames = 0
 	_spam_pressure_count = 0
 	_spam_decay_frames = 0
+	_aim_locked = false
+	_ranged_shot_queued = false
+	_bow_backhop_cooldown = 0
+	_hover_base_y = minf(p_spawn.y, CombatArena.FLOOR_Y - 190.0)
 	collision_mask = (1 << 0) | (1 << 8)
 	CombatDirector.release_attack_token(get_instance_id())
+	CombatDirector.release_ranged_token(get_instance_id())
 
 	var sprite_scale := 2.0
 	var tint := Color.WHITE
@@ -181,10 +196,38 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			attack_box_offset = Vector2(72.0, -52.0)
 			sprite_scale = 2.05
 			tint = Color(0.88, 0.56, 0.72, 1.0)
+		Archetype.SKY_TENGU:
+			runtime.reset(110, 20, -1)
+			move_speed = 240.0
+			attack_range = 250.0
+			telegraph_frames = 24
+			active_frames = 12
+			recovery_frames = 22
+			attack_damage = 14
+			attack_box_size = Vector2(96.0, 74.0)
+			attack_box_offset = Vector2(28.0, -44.0)
+			sprite_scale = 1.85
+			tint = Color(0.56, 0.44, 0.66, 1.0)
+		Archetype.BOW_ASHIGARU:
+			runtime.reset(95, 0, -1)
+			move_speed = 165.0
+			attack_range = 520.0
+			telegraph_frames = 36
+			active_frames = 4
+			recovery_frames = 24
+			attack_damage = 14
+			attack_box_size = Vector2(72.0, 56.0)
+			attack_box_offset = Vector2(46.0, -52.0)
+			sprite_scale = 1.92
+			tint = Color(0.76, 0.84, 0.76, 1.0)
 
 	if animator != null:
-		# Martial Hero 1 faces right in source sheet (+1).
-		animator.setup_sprite_set("res://assets/sprites/enemy_samurai", ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
+		var sheet_dir := "res://assets/sprites/enemy_samurai"
+		if archetype == Archetype.BOW_ASHIGARU and ResourceLoader.exists("res://assets/sprites/enemy_bow/Idle.png"):
+			sheet_dir = "res://assets/sprites/enemy_bow"
+		elif archetype == Archetype.SKY_TENGU and ResourceLoader.exists("res://assets/sprites/enemy_tengu/Idle.png"):
+			sheet_dir = "res://assets/sprites/enemy_tengu"
+		animator.setup_sprite_set(sheet_dir, ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
 		animator.set_facing(runtime.facing)
 		animator.set_poise_outline(runtime.poise > 0)
 	if hitbox != null:
@@ -204,11 +247,16 @@ func get_archetype_label() -> String:
 			return "重甲兵 Guard"
 		Archetype.SHADOW_RONIN:
 			return "影武精英 Ronin"
+		Archetype.SKY_TENGU:
+			return "空战妖鸦 Tengu"
+		Archetype.BOW_ASHIGARU:
+			return "高台弓手 Archer"
 	return "Enemy"
 
 
 func _exit_tree() -> void:
 	CombatDirector.release_attack_token(get_instance_id())
+	CombatDirector.release_ranged_token(get_instance_id())
 
 
 func get_state_name() -> String:
@@ -237,6 +285,8 @@ func step_combat_tick(delta: float) -> void:
 		_jump_cooldown_frames -= 1
 	if _evade_cooldown_frames > 0:
 		_evade_cooldown_frames -= 1
+	if _bow_backhop_cooldown > 0:
+		_bow_backhop_cooldown -= 1
 	if _spam_decay_frames > 0:
 		_spam_decay_frames -= 1
 		if _spam_decay_frames == 0:
@@ -326,15 +376,26 @@ func step_combat_tick(delta: float) -> void:
 		CombatDirector.wall_bounced.emit(self, global_position + Vector2(0.0, -52.0), normal_x)
 		CombatDirector.camera_impulse_requested.emit(0.45, 0.04, 0.0, Vector2(-normal_x * 14.0, 0.0))
 
-	# Knockback Prop Shatter: slamming a launched/hitstunned enemy into a dojo lantern pillar shatters it!
-	if prop_container != null and absf(pre_move_vx) >= 165.0 and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE]:
+	# Knockback Prop Shatter + Bamboo Spring bounce for launched enemies!
+	if prop_container != null:
 		var my_rect := hurtbox.get_world_rect()
 		for p_child: Node in prop_container.get_children():
-			if p_child is BreakableProp:
-				var prop := p_child as BreakableProp
-				if not prop.broken and my_rect.intersects(prop.get_world_rect()):
-					prop.take_hit(2, 1 if pre_move_vx > 0.0 else -1)
+			if not (p_child is BreakableProp):
+				continue
+			var prop := p_child as BreakableProp
+			if prop.prop_kind == BreakableProp.PropKind.BAMBOO_SPRING and prop.spring_cooldown_frames <= 0 \
+				and state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE, State.SLAMMED_FALL] \
+				and my_rect.intersects(prop.get_world_rect()):
+				if prop.trigger_spring(self):
+					velocity.y = -720.0
+					runtime.is_grounded = false
+					_enter_state(State.LAUNCHED)
 					break
+			elif not prop.broken and prop.is_destructible() and absf(pre_move_vx) >= 165.0 \
+				and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE] \
+				and my_rect.intersects(prop.get_world_rect()):
+				prop.take_hit(2, 1 if pre_move_vx > 0.0 else -1)
+				break
 
 	# Landing transitions for airborne hurt states
 	if now_floor:
@@ -372,7 +433,7 @@ func step_combat_tick(delta: float) -> void:
 
 func _tick_idle(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"Idle")
 
 	if archetype == Archetype.TRAINING_DUMMY:
@@ -392,6 +453,16 @@ func _tick_approach(delta: float) -> void:
 	var dy := target_player.global_position.y - global_position.y # negative when player is higher
 	runtime.facing = 1 if dx >= 0.0 else -1
 	animator.set_facing(runtime.facing)
+
+	# Specialized Air Archetype: SkyTengu hovers without gravity at ~3m and dives or fires darts
+	if archetype == Archetype.SKY_TENGU:
+		_tick_sky_tengu_approach(delta, dx, dy)
+		return
+
+	# Specialized Ranged Archetype: BowAshigaru holds high perch, backhops if crowded, snipes with ranged token
+	if archetype == Archetype.BOW_ASHIGARU:
+		_tick_bow_ashigaru_approach(delta, dx, dy)
+		return
 
 	# Drop down through elevated one-way platform if player is below
 	if is_on_floor() and global_position.y < CombatArena.FLOOR_Y - 40.0 and dy > 60.0 and _drop_through_frames <= 0:
@@ -425,12 +496,88 @@ func _tick_approach(delta: float) -> void:
 			velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
 			animator.play(&"Idle")
 
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	# Lateral crowd-spacing repulsion: prevent melee mobs from overlapping onto one blob
+	var sep_vx := _compute_sibling_repulsion_vx()
+	if absf(sep_vx) > 0.1:
+		velocity.x += sep_vx
+
+	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+
+
+func _compute_sibling_repulsion_vx() -> float:
+	var parent := get_parent()
+	if parent == null:
+		return 0.0
+	var push := 0.0
+	for sibling: Node in parent.get_children():
+		if sibling == self or not (sibling is EnemyController):
+			continue
+		var other := sibling as EnemyController
+		if other.state == State.DEAD or other.archetype == Archetype.SKY_TENGU:
+			continue
+		if absf(other.global_position.y - global_position.y) > 48.0:
+			continue
+		var sdx := global_position.x - other.global_position.x
+		var dist := absf(sdx)
+		if dist < 44.0:
+			var sign_x := 1.0 if sdx >= 0.0 else -1.0
+			if dist < 1.0:
+				sign_x = 1.0 if get_instance_id() > other.get_instance_id() else -1.0
+			push += sign_x * (44.0 - dist) * 3.8
+	return clampf(push, -140.0, 140.0)
+
+
+func _tick_sky_tengu_approach(delta: float, dx: float, _dy: float) -> void:
+	var hover_target_y := _hover_base_y + sin(float(CombatDirector.physics_frame) * 0.08 + float(get_instance_id() % 7)) * 16.0
+	velocity.y = clampf((hover_target_y - global_position.y) * 5.2, -260.0, 260.0)
+	var adx := absf(dx)
+	if adx > 240.0:
+		velocity.x = move_toward(velocity.x, float(runtime.facing) * move_speed, 900.0 * delta)
+	elif adx < 135.0:
+		velocity.x = move_toward(velocity.x, -float(runtime.facing) * move_speed * 0.75, 900.0 * delta)
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
+	animator.play(&"Jump")
+
+	if _attack_cooldown_frames <= 0 and absf(global_position.y - hover_target_y) < 55.0:
+		if adx <= 265.0 and CombatDirector.request_attack_token(get_instance_id(), false):
+			_ranged_shot_queued = false
+			_start_enemy_attack()
+		elif adx > 210.0 and adx <= 480.0 and CombatDirector.request_ranged_token(get_instance_id()):
+			_ranged_shot_queued = true
+			_start_enemy_attack()
+
+
+func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
+	var adx := absf(dx)
+	# Evasive back-hop if player rushes into melee range!
+	if is_on_floor() and adx <= 115.0 and _bow_backhop_cooldown <= 0:
+		var away := -runtime.facing
+		var margin := arena_half_width - 96.0
+		if not ((away < 0 and global_position.x < -margin) or (away > 0 and global_position.x > margin)):
+			_bow_backhop_cooldown = 95
+			velocity = Vector2(float(away) * 380.0, -240.0)
+			runtime.is_grounded = false
+			_enter_state(State.LEAPING)
+			return
+
+	if adx > attack_range:
+		velocity.x = float(runtime.facing) * move_speed
+		animator.play(&"Run")
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
+		animator.play(&"Idle")
+		if _attack_cooldown_frames <= 0 and adx >= 85.0 and is_on_floor():
+			if CombatDirector.request_ranged_token(get_instance_id()):
+				_ranged_shot_queued = true
+				_start_enemy_attack()
+
+	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 
 
 func _tick_jump_telegraph(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"Idle")
 	animator.set_squash_stretch(1.24, 0.76, runtime.facing)
 	if _state_frame >= 7:
@@ -457,7 +604,7 @@ func _tick_leaping(delta: float) -> void:
 
 func _tick_evade_backstep(delta: float) -> void:
 	velocity.x = float(_evade_dir) * 620.0
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"Run")
 	animator.set_squash_stretch(1.24, 0.80, runtime.facing)
 	animator.set_lean_angle(0.22 * float(_evade_dir))
@@ -481,11 +628,29 @@ func _start_enemy_attack() -> void:
 
 func _tick_attack_telegraph(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	if archetype == Archetype.SKY_TENGU:
+		velocity.y = move_toward(velocity.y, -48.0 if _state_frame < 12 else 0.0, 900.0 * delta)
+	else:
+		velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.set_normalized_frame(clampf(float(_state_frame) / float(telegraph_frames) * 0.55, 0.0, 0.55))
 	animator.set_squash_stretch(0.90, 1.08, runtime.facing)
 
-	if not _telegraph_glint_fired and _state_frame >= int(telegraph_frames * 0.45):
+	# BowAshigaru / SkyTengu ranged aim tracking (tracks first 24f, locks final 12f so player can cleanly dodge!)
+	if _ranged_shot_queued and target_player != null:
+		var origin := global_position + Vector2(float(runtime.facing) * 20.0, -56.0)
+		var target_pt := target_player.global_position + Vector2(0.0, -48.0)
+		var lock_frame := maxi(6, telegraph_frames - 12)
+		if _state_frame <= lock_frame:
+			_aim_locked = false
+			var raw_dir := (target_pt - origin)
+			_aim_dir = raw_dir.normalized() if raw_dir.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
+			runtime.facing = 1 if _aim_dir.x >= 0.0 else -1
+			animator.set_facing(runtime.facing)
+		else:
+			_aim_locked = true
+
+	var glint_at := maxi(4, telegraph_frames - 12) if _ranged_shot_queued else int(telegraph_frames * 0.45)
+	if not _telegraph_glint_fired and _state_frame >= glint_at:
 		_telegraph_glint_fired = true
 		var glint_pos := global_position + Vector2(22.0 * float(runtime.facing), -76.0)
 		animator.trigger_hit_flash(3, Color(1.0, 0.16, 0.27, 1.0))
@@ -494,14 +659,39 @@ func _tick_attack_telegraph(delta: float) -> void:
 			slash_vfx.spawn_telegraph_glint(glint_pos)
 
 	if _state_frame >= telegraph_frames:
+		if archetype == Archetype.SKY_TENGU and not _ranged_shot_queued and target_player != null:
+			var dive_vec := (target_player.global_position + Vector2(0.0, -32.0) - global_position)
+			_dive_velocity = (dive_vec.normalized() if dive_vec.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.6)) * 560.0
 		_enter_state(State.ATTACK_ACTIVE)
 
 
 func _tick_attack_active(delta: float) -> void:
-	velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
-	animator.set_normalized_frame(0.78)
-	animator.set_squash_stretch(1.12, 0.94, runtime.facing)
+	if _ranged_shot_queued:
+		velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
+		if archetype != Archetype.SKY_TENGU:
+			velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		else:
+			velocity.y = move_toward(velocity.y, 0.0, 900.0 * delta)
+		animator.set_normalized_frame(0.78)
+		if _state_frame == 1:
+			_fire_projectile()
+		if _state_frame >= 4:
+			_ranged_shot_queued = false
+			_aim_locked = false
+			_enter_state(State.ATTACK_RECOVERY)
+		return
+
+	if archetype == Archetype.SKY_TENGU:
+		velocity = _dive_velocity
+		animator.set_normalized_frame(0.78)
+		animator.set_squash_stretch(1.18, 0.86, runtime.facing)
+		if _state_frame % 3 == 0 and afterimage_pool != null and animator != null:
+			afterimage_pool.spawn_ghost(animator.sprite, Color(0.95, 0.22, 0.44, 0.72), 0.20)
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
+		velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		animator.set_normalized_frame(0.78)
+		animator.set_squash_stretch(1.12, 0.94, runtime.facing)
 
 	if _state_frame == 1:
 		var seg := HitboxSegmentData.new()
@@ -519,24 +709,48 @@ func _tick_attack_active(delta: float) -> void:
 		if slash_vfx != null:
 			slash_vfx.spawn_slash(hitbox.get_world_rect(), runtime.facing, &"heavy")
 
-	if _state_frame >= active_frames:
+	if _state_frame >= active_frames or (archetype == Archetype.SKY_TENGU and is_on_floor()):
 		hitbox.deactivate()
 		animator.reset_transform_scale(runtime.facing)
 		_enter_state(State.ATTACK_RECOVERY)
 
 
+func _fire_projectile() -> void:
+	if projectile_container == null:
+		return
+	var proj := Projectile.new()
+	proj.kind = Projectile.Kind.FEATHER_DART if archetype == Archetype.SKY_TENGU else Projectile.Kind.ARROW
+	var speed := 540.0 if archetype == Archetype.SKY_TENGU else 740.0
+	proj.velocity = _aim_dir * speed
+	proj.damage = attack_damage
+	proj.owner_enemy = self
+	proj.attack_instance_id = runtime.active_attack_instance_id
+	proj.target_player = target_player
+	proj.prop_container = prop_container
+	proj.slash_vfx = slash_vfx
+	proj.arena_half_width = arena_half_width
+	proj.global_position = global_position + Vector2(float(runtime.facing) * 24.0, -56.0)
+	projectile_container.add_child(proj)
+	CombatDirector.swing_started.emit(self, &"light")
+	if slash_vfx != null:
+		slash_vfx.spawn_spark_burst(proj.global_position, _aim_dir * 180.0, 7, Color(1.0, 0.92, 0.78), Color(1.0, 0.28, 0.34))
+
+
 func _tick_attack_recovery(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	if archetype == Archetype.SKY_TENGU:
+		velocity.y = move_toward(velocity.y, 0.0, 1200.0 * delta)
+	else:
+		velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.set_normalized_frame(0.95)
 	if _state_frame >= recovery_frames:
-		_attack_cooldown_frames = 42 if archetype == Archetype.STRIKER_GRUNT else 65
+		_attack_cooldown_frames = 42 if archetype == Archetype.STRIKER_GRUNT else (58 if archetype == Archetype.BOW_ASHIGARU else 65)
 		_enter_state(State.IDLE)
 
 
 func _tick_ground_hitstun(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
-	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"TakeHit")
 	runtime.hitstun_frames -= 1
 	if runtime.hitstun_frames <= 0:
@@ -590,6 +804,9 @@ func _enter_state(next_state: State) -> void:
 	_state_frame = 0
 	if next_state not in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
 		CombatDirector.release_attack_token(get_instance_id())
+		CombatDirector.release_ranged_token(get_instance_id())
+		_aim_locked = false
+		_ranged_shot_queued = false
 	if next_state != State.ATTACK_ACTIVE and hitbox != null:
 		hitbox.deactivate()
 	if animator != null:
@@ -599,6 +816,26 @@ func _enter_state(next_state: State) -> void:
 func mark_back_exposed(frames: int = 45) -> void:
 	runtime.exposed_back_frames = maxi(runtime.exposed_back_frames, frames)
 	queue_redraw()
+
+
+## M3 Burning Oil HazardZone DoT: deals steady poise + HP burn and locks poise auto-recovery!
+func apply_burn_tick(dmg: int, poise_dmg: int) -> void:
+	if state == State.DEAD:
+		return
+	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
+	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - maxi(1, dmg))
+	if animator != null:
+		animator.trigger_hit_flash(2, Color(1.0, 0.56, 0.18, 1.0))
+	if runtime.max_poise > 0 and runtime.poise > 0:
+		runtime.poise = maxi(0, runtime.poise - poise_dmg)
+		if runtime.poise == 0:
+			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
+			CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
+	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
+		_dead_cleanup_frames = 0
+		_enter_state(State.DEAD)
+		animator.play(&"Death", true)
+		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
 
 
 func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO) -> Dictionary:
@@ -611,17 +848,20 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
 
 	# Rapid Poise-Break Multipliers:
-	# Path 1: Counter-Break (2.2x poise & 1.25x dmg when striking enemy during ATTACK_TELEGRAPH!)
-	var is_counter_break := state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and (effect.poise_damage >= 14 or effect.is_launcher or move_id == &"enemy_step_stomp")
-	# Path 3: Back-Break (2.0x poise when attacking from behind OR after Dash-Through exposure!)
-	var struck_from_behind := attacker_facing == runtime.facing
+	# Path 1: Counter-Break (2.2x poise & 1.25x dmg when striking enemy during ATTACK_TELEGRAPH with heavy/breaker!)
+	var is_counter_break := state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and (effect.poise_damage >= 20 or effect.is_launcher or move_id == &"enemy_step_stomp")
+	# Path 3: Back-Break (2.0x poise when genuinely attacking from behind OR after Dash-Through exposure!)
+	# Require attacker_pos to be meaningfully behind our center (>= 16px) so light-attack lunge overlap never grants free Back-Break!
+	var struck_from_behind := attacker_facing == runtime.facing and (attacker_pos == Vector2.ZERO or (attacker_pos.x - global_position.x) * float(runtime.facing) < -16.0)
 	var is_back_break := (not is_counter_break) and (runtime.exposed_back_frames > 0 or (struck_from_behind and runtime.max_poise > 0 and runtime.poise > 0))
 	if is_back_break:
 		runtime.exposed_back_frames = 0
 
 	# Elite Evasive Counter AI (ShadowRonin): backstep-dodges repeated grounded spam when holding poise!
-	if archetype == Archetype.SHADOW_RONIN and runtime.poise > 0 and _evade_cooldown_frames <= 0 and is_on_floor() \
-		and state in [State.IDLE, State.APPROACH, State.GROUND_HITSTUN, State.ATTACK_RECOVERY] \
+	var ronin_evade_state := state in [State.IDLE, State.APPROACH, State.GROUND_HITSTUN, State.ATTACK_RECOVERY] \
+		or (state == State.ATTACK_TELEGRAPH and _state_frame < 10)
+	if archetype == Archetype.SHADOW_RONIN and runtime.poise > 0 and _evade_cooldown_frames <= 0 and (is_on_floor() or runtime.is_grounded) \
+		and ronin_evade_state \
 		and not is_counter_break and not is_back_break \
 		and move_id not in [&"flash_counter", &"ground_iaido_hold_y", &"enemy_step_stomp", &"prop_shatter"]:
 		_spam_pressure_count += 1
@@ -631,7 +871,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			_evade_cooldown_frames = 140
 			runtime.invuln_frames = 10
 			var away_dir := attacker_facing # Away from attacker facing +1 is +1 (right); flip if near wall!
-			var wall_margin := ArenaGridOverlay.ARENA_HALF_WIDTH - 150.0
+			var wall_margin := arena_half_width - 150.0
 			if (away_dir < 0 and global_position.x < -wall_margin) or (away_dir > 0 and global_position.x > wall_margin):
 				away_dir = -away_dir
 			_evade_dir = away_dir
@@ -651,9 +891,13 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	var poise_mult := 2.2 if is_counter_break else (2.0 if is_back_break else 1.0)
 	var effective_poise_dmg := int(round(float(effect.poise_damage + bonus_poise) * poise_mult))
 
-	# Poise-broken damage amplification (1.35x) + Counter bonus (1.25x)
+	# Armored Guard Mitigation (0.45x while super-armor holds) vs Poise-Broken Amplification (1.35x)
+	# Creates a clean 3.0x DPS incentive rewarding intentional poise-break over mindless light-mashing!
 	var dmg_mult := 1.0
-	if runtime.max_poise > 0 and runtime.poise_broken_frames > 0:
+	var armor_will_hold := runtime.max_poise > 0 and runtime.poise > effective_poise_dmg and not is_counter_break
+	if armor_will_hold:
+		dmg_mult *= 0.45
+	elif runtime.max_poise > 0 and runtime.poise_broken_frames > 0:
 		dmg_mult *= 1.35
 	if is_counter_break:
 		dmg_mult *= 1.25
@@ -695,7 +939,10 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			"attacker_hitstop": attacker_hitstop,
 		}
 
-	runtime.hitstop_frames = attacker_hitstop
+	# M1 Asymmetric Hitstop: heavy strikes (>= 5f) freeze target +2f longer than attacker
+	# so the player enjoys snappy jump-cancel / dash-cancel tempo leadership!
+	var target_hitstop := attacker_hitstop + (2 if effect.hitstop_frames >= 5 else 0)
+	runtime.hitstop_frames = target_hitstop
 	hitbox.deactivate()
 	if effect.causes_wall_bounce:
 		_wall_bounce_armed = true
@@ -819,6 +1066,49 @@ func _draw() -> void:
 		var ct := clampf(float(_state_frame) / float(maxi(1, telegraph_frames)), 0.0, 1.0)
 		var rad := lerpf(36.0, 14.0, ct)
 		draw_arc(Vector2(18.0 * float(runtime.facing), -62.0), rad, 0.0, TAU, 20, Color(1.0, 0.22, 0.28, 0.85), 2.0, true)
+
+	# Distinct feathered ink-wash silhouettes so SkyTengu & BowAshigaru blend seamlessly with pixel art!
+	if archetype == Archetype.SKY_TENGU:
+		var flap := sin(float(CombatDirector.physics_frame) * 0.24) * 16.0
+		if state == State.ATTACK_TELEGRAPH:
+			flap = -26.0
+		for side in [-1.0, 1.0]:
+			var root := Vector2(side * 8.0, -54.0)
+			var mid := Vector2(side * 34.0, -72.0 + flap * 0.75)
+			var tip := Vector2(side * 58.0, -60.0 + flap)
+			# Layered serrated primary flight feathers (ink-indigo body + subtle crimson tips)
+			for f_idx in range(4):
+				var u := float(f_idx) / 3.0
+				var base_pt := root.lerp(mid, 0.35 + u * 0.65)
+				var f_tip := tip + Vector2(-side * float(f_idx) * 9.0, float(f_idx) * 10.5 - flap * 0.15)
+				var f_mid := (base_pt + f_tip) * 0.5 + Vector2(0.0, -5.0)
+				var feather := PackedVector2Array([
+					base_pt + Vector2(0.0, -4.0), f_mid, f_tip, base_pt + Vector2(0.0, 6.0),
+				])
+				draw_colored_polygon(feather, Color("131624") if f_idx % 2 == 0 else Color("1c192d"))
+				draw_line(f_mid, f_tip, Color("b8324c"), 1.6, true)
+			# Upper wing crest with cool moonlight rim
+			draw_polyline(PackedVector2Array([root, mid, tip]), Color("7aa0cc"), 1.6, true)
+		# Crimson tengu eye glint
+		draw_circle(Vector2(float(runtime.facing) * 8.0, -70.0), 3.0, Color(1.0, 0.24, 0.36, 0.96))
+	elif archetype == Archetype.BOW_ASHIGARU:
+		var f := float(runtime.facing)
+		# Tall curved Japanese Yumi longbow arc + quiver silhouette
+		var bow_pts := PackedVector2Array([
+			Vector2(f * 14.0, -96.0), Vector2(f * 26.0, -74.0),
+			Vector2(f * 28.0, -54.0), Vector2(f * 22.0, -32.0), Vector2(f * 12.0, -14.0),
+		])
+		draw_polyline(bow_pts, Color("10131f"), 5.0, true)
+		draw_polyline(bow_pts, Color("c4a06c"), 2.2, true)
+		draw_line(Vector2(f * 14.0, -96.0), Vector2(f * 12.0, -14.0), Color(0.92, 0.90, 0.82, 0.72), 1.2)
+		# Crimson laser sniper sightline during telegraph (tracks -> locks final 12f!)
+		if state == State.ATTACK_TELEGRAPH and _ranged_shot_queued:
+			var origin := Vector2(f * 22.0, -56.0)
+			var end_pt := origin + _aim_dir * 520.0
+			var line_col := Color(1.0, 0.16, 0.28, 0.96) if _aim_locked else Color(1.0, 0.36, 0.38, 0.48)
+			draw_line(origin, end_pt, line_col, 2.8 if _aim_locked else 1.4, true)
+			if _aim_locked:
+				draw_line(origin, end_pt, Color(1.0, 0.92, 0.88, 0.85), 1.0, true)
 
 	if CombatDirector.show_hitboxes:
 		var body_rect := Rect2(Vector2(-20.0, -96.0), Vector2(40.0, 96.0))

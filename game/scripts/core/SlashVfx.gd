@@ -98,6 +98,8 @@ func _ready() -> void:
 	CombatDirector.anti_air_triggered.connect(_on_anti_air)
 	CombatDirector.prop_shattered.connect(_on_prop_shattered)
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
+	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
+	CombatDirector.player_healed.connect(_on_player_healed)
 
 
 func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName) -> void:
@@ -235,7 +237,25 @@ func _on_anti_air(_target: Node, world_pos: Vector2) -> void:
 	spawn_spark_burst(world_pos, Vector2(0.0, -280.0), 16, Color(0.65, 0.98, 1.0), Color(1.0, 0.92, 0.48))
 
 
-func _on_prop_shattered(_prop: Node, world_pos: Vector2, hit_dir: int) -> void:
+func _on_prop_shattered(prop: Node, world_pos: Vector2, hit_dir: int) -> void:
+	var kind := BreakableProp.PropKind.LANTERN_PILLAR
+	if prop is BreakableProp:
+		kind = (prop as BreakableProp).prop_kind
+	if kind == BreakableProp.PropKind.SHOJI_SCREEN:
+		spawn_spark_burst(world_pos, Vector2(float(hit_dir) * 220.0, -160.0), 16, Color(0.95, 0.93, 0.88), Color(0.74, 0.70, 0.62))
+		_spawn_custom_debris(world_pos, hit_dir, Color(0.92, 0.89, 0.82), Color(0.20, 0.18, 0.24), 14)
+		return
+	if kind == BreakableProp.PropKind.TEA_SHRINE:
+		spawn_impact_star(world_pos, 72.0, Color(0.92, 1.0, 0.96), Color(0.36, 0.91, 0.71), 0.26)
+		spawn_shockwave(world_pos, 96.0, Color(0.36, 0.91, 0.71), 0.28)
+		spawn_spark_burst(world_pos, Vector2(0.0, -240.0), 18, Color(0.88, 1.0, 0.94), Color(0.30, 0.86, 0.66))
+		return
+	if kind == BreakableProp.PropKind.OIL_BRAZIER:
+		spawn_impact_star(world_pos, 76.0, Color(1.0, 0.94, 0.66), Color(1.0, 0.52, 0.14), 0.26)
+		spawn_shockwave(Vector2(world_pos.x, FLOOR_Y - 12.0), 132.0, Color(1.0, 0.56, 0.16), 0.30)
+		spawn_spark_burst(world_pos, Vector2(float(hit_dir) * 180.0, -280.0), 22, Color(1.0, 0.92, 0.52), Color(1.0, 0.46, 0.12))
+		_spawn_custom_debris(world_pos, hit_dir, Color(0.24, 0.28, 0.30), Color(1.0, 0.66, 0.22), 10)
+		return
 	# Ground-hugging ember shockwave + rotating crimson-wood splinters & stone chunks (never clips below floor!)
 	spawn_impact_star(world_pos + Vector2(0.0, -8.0), 62.0, Color(1.0, 0.94, 0.72), Color(1.0, 0.48, 0.16), 0.22)
 	var gw := ActiveEffect.new()
@@ -249,6 +269,30 @@ func _on_prop_shattered(_prop: Node, world_pos: Vector2, hit_dir: int) -> void:
 	spawn_dust_ring(Vector2(world_pos.x, FLOOR_Y), 1.35)
 	spawn_spark_burst(Vector2(world_pos.x, FLOOR_Y - 46.0), Vector2(float(hit_dir) * 210.0, -310.0), 18, Color(1.0, 0.90, 0.48), Color(1.0, 0.48, 0.16))
 	_spawn_prop_debris(Vector2(world_pos.x, FLOOR_Y - 48.0), hit_dir)
+
+
+func _on_bamboo_sprung(_actor: Node, world_pos: Vector2) -> void:
+	spawn_shockwave(world_pos, 92.0, Color(0.36, 0.94, 0.64), 0.24)
+	spawn_spark_burst(world_pos, Vector2(0.0, -320.0), 14, Color(0.84, 1.0, 0.90), Color(0.28, 0.78, 0.50))
+
+
+func _on_player_healed(_amount: int, world_pos: Vector2) -> void:
+	spawn_shockwave(world_pos, 84.0, Color(0.36, 0.91, 0.71), 0.28)
+	spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 12, Color(0.86, 1.0, 0.94), Color(0.36, 0.91, 0.71))
+
+
+func _spawn_custom_debris(origin: Vector2, hit_dir: int, col: Color, edge: Color, count: int) -> void:
+	for _i in range(count):
+		var d := DebrisChunk.new()
+		d.pos = origin + Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-32.0, 18.0))
+		d.vel = Vector2(float(hit_dir) * _rng.randf_range(90.0, 290.0) + _rng.randf_range(-120.0, 120.0), _rng.randf_range(-360.0, -120.0))
+		d.rot = _rng.randf_range(0.0, TAU)
+		d.ang_vel = _rng.randf_range(-14.0, 14.0)
+		d.half_size = Vector2(_rng.randf_range(5.0, 10.0), _rng.randf_range(2.5, 5.5))
+		d.color = col
+		d.edge_color = edge
+		d.duration = _rng.randf_range(0.45, 0.70)
+		_debris.append(d)
 
 
 func _spawn_prop_debris(origin: Vector2, hit_dir: int) -> void:

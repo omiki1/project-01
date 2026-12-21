@@ -17,6 +17,7 @@ var _finish_elapsed := 0.0
 var _sheath_elapsed := -1.0
 var _sword := SwordReturn.new()
 var _victory_pending := false
+var _pending_chapter_room := -1
 
 
 func _ready() -> void:
@@ -26,6 +27,8 @@ func _ready() -> void:
 	arena.player.add_child(_sword)
 	arena.encounter_won.connect(_on_victory)
 	arena.wave_cleared.connect(_on_wave_cleared)
+	arena.chapter_room_entered.connect(_on_chapter_room_entered)
+	arena.chapter_room_transition_requested.connect(_on_chapter_room_transition)
 	CombatDirector.combo_changed.connect(_on_combo)
 	CombatDirector.enemy_defeated.connect(_on_kill)
 	CombatDirector.perfect_dodge_triggered.connect(_on_dodge)
@@ -62,6 +65,16 @@ func _change(page: int, mode := 0) -> void:
 func _swap_scene() -> void:
 	if _destination == Page.RESULT:
 		CombatDirector.end_slowmo()
+	if _pending_chapter_room >= 0 and _destination == Page.BATTLE:
+		var target_idx := _pending_chapter_room
+		_pending_chapter_room = -1
+		_sword.hide()
+		_victory_pending = false
+		arena.load_chapter_room(target_idx, true)
+		arena.camera_rig.force_update_scroll()
+		arena.arena_grid.sync_camera()
+		_open(Page.BATTLE)
+		return
 	if _destination == Page.BATTLE or _destination == Page.TITLE:
 		_sword.hide()
 		_victory_pending = false
@@ -118,6 +131,17 @@ func _on_dodge(who: Node, _enemy: Node) -> void:
 func _on_wave_cleared(stage: int) -> void:
 	menu.cleared = stage
 	menu.wave_time = 0.85
+
+
+func _on_chapter_room_entered(room: CombatRoomData) -> void:
+	menu.room_banner_title = room.room_title
+	menu.room_banner_sub = room.room_subtitle
+	menu.room_banner_time = 2.4
+
+
+func _on_chapter_room_transition(next_room_idx: int) -> void:
+	_pending_chapter_room = next_room_idx
+	_change(Page.BATTLE, 9)
 
 
 func _on_victory(at: Vector2) -> void:
@@ -188,7 +212,7 @@ func _back() -> void:
 		Page.RESULT:
 			_change(Page.TITLE)
 		Page.QUIT:
-			_open(Page.TITLE, 3)
+			_open(Page.TITLE, 4)
 
 
 func _accept() -> void:
@@ -203,6 +227,8 @@ func _accept() -> void:
 			_back()
 		"challenge":
 			_change(Page.BATTLE, 5)
+		"chapter":
+			_change(Page.BATTLE, 9)
 		"modes":
 			_open(Page.MODES)
 		"scroll":
@@ -271,7 +297,7 @@ func _input(event: InputEvent) -> void:
 		elif key in [KEY_R, KEY_F5]:
 			_change(Page.BATTLE)
 		return
-	if key >= KEY_1 and key <= KEY_6 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
+	if key >= KEY_1 and key <= KEY_9 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
 		_change(Page.BATTLE, key - KEY_1 + 1)
 	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:
 		_change(Page.BATTLE)

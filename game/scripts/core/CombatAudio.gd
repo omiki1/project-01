@@ -48,6 +48,9 @@ func _ready() -> void:
 	CombatDirector.anti_air_triggered.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"hit_launcher", -2.5, 1.25))
 	CombatDirector.prop_shattered.connect(func(_pr: Node, _p: Vector2, _d: int) -> void: play_clip(&"hit_slam", -2.0, 1.15))
 	CombatDirector.perfect_dodge_triggered.connect(func(_p: Node, _e: Node) -> void: play_clip(&"perfect_dodge", -2.0))
+	CombatDirector.bamboo_sprung.connect(func(_a: Node, _p: Vector2) -> void: play_clip(&"hit_launcher", -3.0, 1.32))
+	CombatDirector.player_healed.connect(func(_amt: int, _p: Vector2) -> void: play_clip(&"telegraph_ping", -4.5, 0.92))
+	CombatDirector.room_gate_changed.connect(func(locked: bool) -> void: play_clip(&"hit_slam" if locked else &"poise_break", -2.5, 0.78 if locked else 1.25))
 
 
 func _on_swing_started(_actor: Node, tag: StringName) -> void:
