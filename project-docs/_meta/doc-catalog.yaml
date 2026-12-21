@@ -172,6 +172,15 @@ documents:
     canonical: true
     updated: "2026-12-21"
 
+  - id: iter-chapter1-level-and-art-unification-20261221
+    title: 首章《月湖残亭》关卡设计与美术资产统一方案
+    type: iteration-design
+    topic: chapter1-level-and-art-unification
+    path: project-docs/iterations/首章关卡与美术资产方案/2026-12-21-首章关卡设计与美术资产统一方案.md
+    status: active
+    canonical: true
+    updated: "2026-12-21"
+
   # ── deploy/ 运维与环境配置 ───────────────────────────────────────────────
   - id: deploy-godot4-local-dev-env-20261221
     title: Godot 4.8 本地开发与测试环境配置
@@ -242,6 +251,15 @@ documents:
     type: report
     topic: 2d-act-art-asset-unification
     path: project-docs/reports/2026-12-21-2D动作游戏美术资产设计统一与视觉管线深度调研.md
+    status: completed
+    canonical: true
+    updated: "2026-12-21"
+
+  - id: report-2d-act-level-design-methodology-20261221
+    title: 2D 高速动作游戏（ACT）关卡设计方法论深度调研报告
+    type: report
+    topic: 2d-act-level-design-methodology
+    path: project-docs/reports/2026-12-21-2D高速动作游戏关卡设计方法论深度调研.md
     status: completed
     canonical: true
     updated: "2026-12-21"
