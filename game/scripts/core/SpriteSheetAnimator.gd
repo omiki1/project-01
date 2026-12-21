@@ -28,6 +28,9 @@ var _facing: int = 1
 var _bob_time: float = 0.0
 var _poise_outline: bool = false
 var _charge_glow: float = 0.0
+var _aura_color: Color = Color(0.32, 0.96, 1.0, 1.0)
+var _aura_timer: float = 0.0
+var _aura_duration: float = 0.32
 
 
 func _ready() -> void:
@@ -183,12 +186,23 @@ func set_charge_glow(ratio: float) -> void:
 	_sync_outline_shader()
 
 
+func trigger_aura(color: Color, duration_sec: float = 0.36) -> void:
+	_aura_color = color
+	_aura_duration = maxf(0.08, duration_sec)
+	_aura_timer = _aura_duration
+	_sync_outline_shader()
+
+
 func _sync_outline_shader() -> void:
 	if shader_mat == null:
 		return
 	if _charge_glow > 0.05:
 		shader_mat.set_shader_parameter("outline_color", Color(1.0, 0.84, 0.30, 1.0))
 		shader_mat.set_shader_parameter("outline_strength", _charge_glow)
+	elif _aura_timer > 0.01:
+		var strength := clampf(_aura_timer / _aura_duration, 0.0, 1.0)
+		shader_mat.set_shader_parameter("outline_color", _aura_color)
+		shader_mat.set_shader_parameter("outline_strength", strength)
 	elif _poise_outline:
 		shader_mat.set_shader_parameter("outline_color", Color(0.86, 0.62, 0.22, 1.0))
 		shader_mat.set_shader_parameter("outline_strength", 1.0)
@@ -225,6 +239,10 @@ func tick_visual(delta: float, frozen: bool, shake_offset: Vector2 = Vector2.ZER
 		_flash_frames_remaining -= 1
 		if _flash_frames_remaining == 0 and shader_mat != null:
 			shader_mat.set_shader_parameter("flash_modifier", 0.0)
+
+	if _aura_timer > 0.0:
+		_aura_timer = maxf(0.0, _aura_timer - delta)
+		_sync_outline_shader()
 
 	if frozen or not _animations.has(_current_anim):
 		return

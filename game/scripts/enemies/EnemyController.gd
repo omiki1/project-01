@@ -739,6 +739,7 @@ func _fire_projectile() -> void:
 	proj.owner_enemy = self
 	proj.attack_instance_id = runtime.active_attack_instance_id
 	proj.target_player = target_player
+	proj.enemy_container = get_parent()
 	proj.prop_container = prop_container
 	proj.slash_vfx = slash_vfx
 	proj.arena_half_width = arena_half_width
@@ -775,17 +776,20 @@ func _tick_air_juggled(delta: float) -> void:
 	var grav_scale := runtime.juggle_gravity_scale()
 	velocity.y = minf(velocity.y + GRAVITY * grav_scale * delta, MAX_FALL_SPEED)
 	animator.play(&"TakeHit" if velocity.y < 0.0 else &"Fall")
+	animator.set_lean_angle(clampf(-velocity.y / 1350.0, -0.34, 0.34) * float(runtime.facing))
 
 
 func _tick_slammed_fall(delta: float) -> void:
 	velocity.y = minf(velocity.y + GRAVITY * 1.9 * delta, 1200.0)
 	animator.play(&"Fall")
+	animator.set_lean_angle(0.42 * float(runtime.facing))
 
 
 func _tick_ground_bounce(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 320.0 * delta)
 	velocity.y = minf(velocity.y + GRAVITY * 1.15 * delta, MAX_FALL_SPEED)
 	animator.play(&"TakeHit")
+	animator.set_lean_angle(clampf(-velocity.y / 1100.0, -0.38, 0.38) * float(runtime.facing))
 
 
 func _tick_knockdown(delta: float) -> void:
@@ -829,6 +833,31 @@ func _enter_state(next_state: State) -> void:
 func mark_back_exposed(frames: int = 45) -> void:
 	runtime.exposed_back_frames = maxi(runtime.exposed_back_frames, frames)
 	queue_redraw()
+
+
+## Blade Clash stagger (拼刀弹反): cancels enemy's active swing, shatters heavy poise, and opens a wide punish window!
+func receive_blade_clash(player_facing: int, poise_dmg: int = 45) -> Dictionary:
+	hitbox.deactivate()
+	CombatDirector.release_attack_token(get_instance_id())
+	CombatDirector.release_ranged_token(get_instance_id())
+	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
+	var poise_broken_now := false
+	if runtime.max_poise > 0 and runtime.poise > 0:
+		runtime.poise = maxi(0, runtime.poise - poise_dmg)
+		if runtime.poise == 0:
+			poise_broken_now = true
+			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
+			CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
+	runtime.hitstun_frames = 28
+	runtime.hitstop_frames = 8
+	velocity = Vector2(float(player_facing) * 280.0, -70.0 if is_on_floor() else -180.0)
+	_enter_state(State.GROUND_HITSTUN if is_on_floor() else State.AIR_JUGGLED)
+	if animator != null:
+		animator.trigger_hit_flash(4, Color(1.0, 0.90, 0.42, 1.0))
+		animator.impulse_squash(0.80, 1.22)
+		animator.set_lean_angle(-0.28 * float(player_facing))
+		animator.play(&"TakeHit", true)
+	return {"poise_broken": poise_broken_now}
 
 
 ## M3 Burning Oil HazardZone DoT: deals steady poise + HP burn and locks poise auto-recovery!
@@ -922,7 +951,14 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 
 	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - actual_damage)
 	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.38, 0.32) if is_counter_break else Color.WHITE)
-	animator.impulse_squash(0.84, 1.18)
+	if effect.is_launcher:
+		animator.impulse_squash(0.76, 1.28)
+		animator.set_lean_angle(-0.30 * float(attacker_facing))
+	elif effect.is_ground_slam:
+		animator.impulse_squash(1.26, 0.76)
+	else:
+		animator.impulse_squash(0.84, 1.18)
+		animator.set_lean_angle(-0.22 * float(attacker_facing))
 
 	var attacker_hitstop := effect.hitstop_frames + (3 if is_counter_break else 0)
 	var launched := false
@@ -1007,7 +1043,12 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 func _resolve_enemy_hitbox() -> void:
 	if not hitbox.active or hitbox.current_effect == null or target_player == null:
 		return
-	if target_player.state == PlayerController.State.DEAD or not target_player.hurtbox.monitorable:
+	if target_player.state == PlayerController.State.DEAD:
+		return
+	# Order-independent Blade Clash check BEFORE dealing damage to player!
+	if target_player.try_clash_enemy_attack(self, hitbox.get_world_rect()):
+		return
+	if not target_player.hurtbox.monitorable:
 		return
 	if not hitbox.get_world_rect().intersects(target_player.hurtbox.get_world_rect()):
 		return

@@ -51,6 +51,8 @@ func _ready() -> void:
 	CombatDirector.player_healed.connect(_on_player_healed)
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 
 
 func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringName) -> void:
@@ -143,6 +145,14 @@ func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_s
 		_spawn_unique_callout("双技连携 · " + title + "  -0.6s", pos, Vector2(0.0, -64.0), Color(1.0, 0.92, 0.42), 20, 0.92)
 	else:
 		_spawn_unique_callout("奥义 · " + title, pos, Vector2(0.0, -60.0), col, 18, 0.82)
+
+
+func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:
+	_spawn_unique_callout("拼刀弹反!  -0.8s 冷却", world_pos + Vector2(0.0, -92.0), Vector2(0.0, -68.0), Color(1.0, 0.92, 0.42), 20, 0.90)
+
+
+func _on_projectile_deflected(_player: Node, _proj: Node, world_pos: Vector2) -> void:
+	_spawn_unique_callout("斩矢弹返!", world_pos + Vector2(0.0, -68.0), Vector2(0.0, -64.0), Color(0.36, 0.98, 1.0), 19, 0.82)
 
 
 func _spawn_unique_callout(text: String, pos: Vector2, vel: Vector2, color: Color, font_size: int, duration: float) -> void:

@@ -75,6 +75,16 @@ class DebrisChunk:
 	var duration: float = 0.58
 
 
+class InkDroplet:
+	extends RefCounted
+	var pos: Vector2
+	var vel: Vector2
+	var radius: float = 5.0
+	var color: Color = Color(0.05, 0.07, 0.12, 0.92)
+	var age: float = 0.0
+	var duration: float = 0.40
+
+
 class DelayedCut:
 	extends RefCounted
 	var delay: float = 0.08
@@ -100,6 +110,7 @@ var _sprite_fx: Array[SpriteFx] = []
 var _vfx_sheets: Dictionary = {}
 var _sparks: Array[SparkParticle] = []
 var _debris: Array[DebrisChunk] = []
+var _ink_drops: Array[InkDroplet] = []
 var _delayed_cuts: Array[DelayedCut] = []
 var _additive_layer: AdditiveCanvas
 var _rng := RandomNumberGenerator.new()
@@ -136,6 +147,8 @@ func _ready() -> void:
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
 	CombatDirector.player_healed.connect(_on_player_healed)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 
 
 func _load_vfx_sheets() -> void:
@@ -200,6 +213,7 @@ func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName
 			# Delayed anime Judgement-Cut secondary cross-slashing detonation
 			schedule_delayed_cut(world_pos + Vector2(float(facing) * 14.0, -10.0), -0.68 * float(facing), 240.0, Color(1.0, 0.98, 0.86), Color(1.0, 0.64, 0.18), facing, 0.065, 10)
 			schedule_delayed_cut(world_pos + Vector2(-float(facing) * 8.0, 6.0), 0.78 * float(facing), 215.0, Color(1.0, 0.96, 0.80), Color(1.0, 0.34, 0.16), facing, 0.115, 10)
+			spawn_ink_splatter(world_pos, Vector2(float(facing) * 280.0, -110.0), 10, false)
 		&"flash_counter":
 			spawn_impact_star(world_pos, 88.0, Color(1.0, 1.0, 1.0), Color(0.24, 0.96, 1.0), 0.24)
 			spawn_cut_line(world_pos, -0.16 * float(facing), 310.0, Color(1.0, 1.0, 1.0), Color(0.22, 0.96, 1.0), 0.26)
@@ -227,6 +241,7 @@ func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName
 			spawn_sprite_fx(&"fx_fire_burst", world_pos + Vector2(0.0, -6.0), facing, Vector2(1.6, 1.6), 0.0, 0.30, Color(1.0, 0.64, 0.28, 0.86))
 			schedule_delayed_cut(world_pos + Vector2(0.0, -12.0), 0.76 * float(facing), 240.0, Color(1.0, 0.96, 0.88), Color(1.0, 0.24, 0.28), facing, 0.065, 10)
 			schedule_delayed_cut(world_pos + Vector2(0.0, 8.0), -0.68 * float(facing), 220.0, Color(1.0, 0.92, 0.76), Color(1.0, 0.56, 0.20), facing, 0.115, 10)
+			spawn_ink_splatter(world_pos, Vector2(float(facing) * 290.0, -140.0), 12, true)
 		&"flurry":
 			spawn_impact_star(world_pos, 68.0, Color(1.0, 0.95, 0.80), Color(1.0, 0.36, 0.26), 0.19)
 			spawn_cut_line(world_pos, _rng.randf_range(-0.85, 0.85), 195.0, Color(1.0, 0.96, 0.84), Color(1.0, 0.38, 0.22), 0.21)
@@ -257,6 +272,7 @@ func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName
 			spawn_shockwave(world_pos, 78.0, Color(1.0, 0.70, 0.28), 0.20)
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 280.0, -145.0), 12, Color(1.0, 0.80, 0.34), Color(1.0, 0.38, 0.22))
 			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.02, 1.02), _rng.randf_range(-0.4, 0.4), 0.21, Color(1.0, 0.80, 0.44, 0.92))
+			spawn_ink_splatter(world_pos, Vector2(float(facing) * 220.0, -120.0), 7, false)
 		_:
 			spawn_impact_star(world_pos, 46.0, Color(0.95, 0.99, 1.0), Color(0.32, 0.92, 1.0), 0.14)
 			spawn_cut_line(world_pos, _rng.randf_range(-0.48, 0.48), 125.0, Color(0.96, 0.99, 1.0), Color(0.36, 0.92, 1.0), 0.16)
@@ -423,6 +439,28 @@ func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_s
 			spawn_sprite_fx(&"hit_star_explode", pos, 1, Vector2(1.5, 1.5), 0.0, 0.26, col)
 
 
+func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:
+	spawn_impact_star(world_pos, 118.0, Color(1.0, 0.98, 0.86), Color(1.0, 0.76, 0.24), 0.28)
+	spawn_cut_line(world_pos, 0.62, 235.0, Color(1.0, 1.0, 0.94), Color(1.0, 0.78, 0.26), 0.26)
+	spawn_cut_line(world_pos, -0.62, 235.0, Color(1.0, 1.0, 0.94), Color(0.36, 0.94, 1.0), 0.26)
+	spawn_shockwave(world_pos, 138.0, Color(1.0, 0.86, 0.36), 0.30)
+	spawn_spark_burst(world_pos, Vector2(0.0, -180.0), 22, Color(1.0, 0.96, 0.78), Color(1.0, 0.68, 0.20))
+	spawn_sprite_fx(&"fx_spark_ring", world_pos, 1, Vector2(2.8, 2.8), 0.0, 0.22, Color(1.0, 0.92, 0.52, 0.98))
+	spawn_sprite_fx(&"hit_star_explode", world_pos, 1, Vector2(1.42, 1.42), 0.0, 0.26, Color(1.0, 0.90, 0.56, 0.95))
+	spawn_ink_splatter(world_pos, Vector2(0.0, -140.0), 9, false)
+
+
+func _on_projectile_deflected(player: Node, _proj: Node, world_pos: Vector2) -> void:
+	var facing := 1
+	if player is PlayerController:
+		facing = (player as PlayerController).runtime.facing
+	spawn_impact_star(world_pos, 84.0, Color(0.96, 1.0, 1.0), Color(0.28, 0.96, 1.0), 0.22)
+	spawn_cut_line(world_pos, -0.52 * float(facing), 175.0, Color(1.0, 1.0, 1.0), Color(0.30, 0.96, 1.0), 0.22)
+	spawn_shockwave(world_pos, 92.0, Color(0.32, 0.96, 1.0), 0.24)
+	spawn_spark_burst(world_pos, Vector2(float(facing) * 260.0, -120.0), 14, Color(0.84, 1.0, 1.0), Color(1.0, 0.88, 0.42))
+	spawn_sprite_fx(&"fx_spark_ring", world_pos, facing, Vector2(2.3, 2.3), 0.0, 0.20, Color(0.56, 0.98, 1.0, 0.98))
+
+
 func _spawn_custom_debris(origin: Vector2, hit_dir: int, col: Color, edge: Color, count: int) -> void:
 	for _i in range(count):
 		var d := DebrisChunk.new()
@@ -467,9 +505,11 @@ func _spawn_prop_debris(origin: Vector2, hit_dir: int) -> void:
 
 
 func _on_enemy_defeated(_enemy: Node, world_pos: Vector2) -> void:
-	spawn_impact_star(world_pos, 98.0, Color(1.0, 0.55, 0.58), Color(0.92, 0.22, 0.34), 0.32)
-	spawn_shockwave(world_pos, 114.0, Color(0.96, 0.34, 0.44), 0.36)
+	spawn_impact_star(world_pos, 108.0, Color(1.0, 0.62, 0.62), Color(0.92, 0.22, 0.34), 0.34)
+	spawn_shockwave(world_pos, 128.0, Color(0.96, 0.34, 0.44), 0.36)
 	spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 26, Color(1.0, 0.42, 0.50), Color(0.32, 0.24, 0.42))
+	spawn_sprite_fx(&"hit_crimson_splash", world_pos, 1, Vector2(1.65, 1.65), _rng.randf_range(-0.4, 0.4), 0.32, Color(1.0, 0.36, 0.36, 0.96))
+	spawn_ink_splatter(world_pos, Vector2(0.0, -180.0), 16, true)
 
 
 func schedule_delayed_cut(
@@ -499,7 +539,7 @@ func get_pending_delayed_count() -> int:
 
 
 func _process(delta: float) -> void:
-	if _effects.is_empty() and _sprite_fx.is_empty() and _sparks.is_empty() and _debris.is_empty() and _delayed_cuts.is_empty():
+	if _effects.is_empty() and _sprite_fx.is_empty() and _sparks.is_empty() and _debris.is_empty() and _ink_drops.is_empty() and _delayed_cuts.is_empty():
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 
@@ -557,6 +597,20 @@ func _process(delta: float) -> void:
 				d.ang_vel *= 0.65
 			alive_debris.append(d)
 	_debris = alive_debris
+
+	var alive_ink: Array[InkDroplet] = []
+	for ink: InkDroplet in _ink_drops:
+		ink.age += real_delta
+		if ink.age < ink.duration:
+			ink.vel.y += 760.0 * real_delta
+			ink.vel *= pow(0.30, real_delta)
+			ink.pos += ink.vel * real_delta
+			if ink.pos.y > FLOOR_Y - 2.0:
+				ink.pos.y = FLOOR_Y - 2.0
+				ink.vel.y = 0.0
+				ink.vel.x *= 0.45
+			alive_ink.append(ink)
+	_ink_drops = alive_ink
 
 	queue_redraw()
 	if _additive_layer != null:
@@ -730,12 +784,42 @@ func spawn_shockwave(world_pos: Vector2, max_radius: float, col: Color, dur: flo
 func spawn_ground_crack(world_pos: Vector2, scale_f: float) -> void:
 	var fx := ActiveEffect.new()
 	fx.kind = &"ground_crack"
-	fx.pos = Vector2(world_pos.x, FLOOR_Y)
+	fx.pos = Vector2(world_pos.x, minf(world_pos.y, FLOOR_Y))
 	fx.scale_factor = scale_f
 	fx.duration = 1.8
 	fx.primary_color = Color(0.06, 0.07, 0.10, 0.88)
 	fx.secondary_color = Color(1.0, 0.60, 0.22, 0.80)
 	_effects.append(fx)
+	_redraw_both()
+
+
+func spawn_air_jump_ring(world_pos: Vector2) -> void:
+	var fx := ActiveEffect.new()
+	fx.kind = &"air_jump_ring"
+	fx.pos = world_pos + Vector2(0.0, -4.0)
+	fx.scale_factor = 74.0
+	fx.duration = 0.24
+	fx.primary_color = Color(0.92, 0.99, 1.0, 0.92)
+	fx.secondary_color = Color(0.32, 0.94, 1.0, 0.66)
+	_effects.append(fx)
+	spawn_spark_burst(world_pos, Vector2(0.0, 120.0), 8, Color(0.82, 0.98, 1.0), Color(0.30, 0.88, 1.0))
+	_redraw_both()
+
+
+func spawn_ink_splatter(origin: Vector2, bias_vel: Vector2, count: int = 8, include_crimson: bool = false) -> void:
+	for i in range(count):
+		var drop := InkDroplet.new()
+		drop.pos = origin + Vector2(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-10.0, 10.0))
+		var ang := _rng.randf_range(0.0, TAU)
+		var spd := _rng.randf_range(95.0, 340.0)
+		drop.vel = Vector2(cos(ang), sin(ang)) * spd + bias_vel * _rng.randf_range(0.35, 0.85)
+		drop.radius = _rng.randf_range(3.2, 8.2)
+		if include_crimson and i % 3 == 0:
+			drop.color = Color(0.76, 0.14, 0.20, 0.94)
+		else:
+			drop.color = Color(0.05, 0.06, 0.11, 0.92)
+		drop.duration = _rng.randf_range(0.24, 0.46)
+		_ink_drops.append(drop)
 	_redraw_both()
 
 
@@ -767,7 +851,7 @@ func spawn_spark_burst(origin: Vector2, bias_vel: Vector2, count: int, col_a: Co
 func spawn_dust_ring(world_pos: Vector2, scale_factor: float = 1.0) -> void:
 	var fx := ActiveEffect.new()
 	fx.kind = &"dust_ring"
-	fx.pos = Vector2(world_pos.x, FLOOR_Y)
+	fx.pos = Vector2(world_pos.x, minf(world_pos.y, FLOOR_Y))
 	fx.rect = Rect2(fx.pos - Vector2(68.0 * scale_factor, 18.0), Vector2(136.0 * scale_factor, 36.0))
 	fx.scale_factor = scale_factor
 	fx.duration = 0.32
@@ -793,6 +877,7 @@ func clear_all() -> void:
 	_sprite_fx.clear()
 	_sparks.clear()
 	_debris.clear()
+	_ink_drops.clear()
 	_delayed_cuts.clear()
 	_redraw_both()
 
@@ -844,6 +929,16 @@ func _draw() -> void:
 		draw_colored_polygon(poly, Color(d.color.r, d.color.g, d.color.b, d.color.a * da))
 		draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]]), Color(d.edge_color.r, d.edge_color.g, d.edge_color.b, d.edge_color.a * da), 1.4, true)
 
+	# Sumi-e opaque ink-wash brush droplets behind additive blade luminance for crisp contrast
+	for ink: InkDroplet in _ink_drops:
+		var it := clampf(ink.age / ink.duration, 0.0, 1.0)
+		var ia := (1.0 - it * it) * ink.color.a
+		var r := ink.radius * lerpf(1.15, 0.25, it)
+		var col := Color(ink.color.r, ink.color.g, ink.color.b, ia)
+		var tail := ink.pos - ink.vel * 0.024
+		draw_line(tail, ink.pos, col, maxf(1.2, r * 1.15), true)
+		draw_circle(ink.pos, r, col)
+
 
 ## Additive-blended pass (BLEND_MODE_ADD): radiant luminous blade trails, stars, beams, pillars & sparks!
 func _draw_additive(canvas: Node2D) -> void:
@@ -893,6 +988,16 @@ func _draw_additive(canvas: Node2D) -> void:
 					pts_inner.append(fx.pos + Vector2(cos(ang) * rx * 0.72, sin(ang) * ry * 0.72))
 				canvas.draw_polyline(pts, Color(s_col.r, s_col.g, s_col.b, s_col.a * 0.85), lerpf(7.0, 1.5, t), true)
 				canvas.draw_polyline(pts_inner, Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.90), lerpf(3.4, 0.8, t), true)
+			&"air_jump_ring":
+				# Crisp double-jump elliptical wind-step ring beneath feet
+				var rx := lerpf(18.0, fx.scale_factor, pow(t, 0.45))
+				var ry := rx * 0.28
+				var ring := PackedVector2Array()
+				for s in range(25):
+					var ang := (float(s) / 24.0) * TAU
+					ring.append(fx.pos + Vector2(cos(ang) * rx, sin(ang) * ry))
+				canvas.draw_polyline(ring, s_col, lerpf(6.0, 1.2, t), true)
+				canvas.draw_polyline(ring, p_col, lerpf(2.4, 0.6, t), true)
 			&"glint_star":
 				var pulse := sin(t * PI)
 				var sz := fx.scale_factor * lerpf(0.25, 1.15, pulse)

@@ -19,6 +19,7 @@ var hitstun_frames: int = 0
 var juggle_points: int = 0
 var ground_bounce_used: bool = false
 var air_dash_remaining: int = 1
+var air_jumps_remaining: int = 1
 var air_combo_used: bool = false
 var active_attack_instance_id: int = 0
 
@@ -40,12 +41,14 @@ func reset(p_max_hp: int, p_max_poise: int, p_facing: int = 1) -> void:
 	juggle_points = 0
 	ground_bounce_used = false
 	air_dash_remaining = 1
+	air_jumps_remaining = 1
 	air_combo_used = false
 
 
 func on_landed() -> void:
 	is_grounded = true
 	air_dash_remaining = 1
+	air_jumps_remaining = 1
 	air_combo_used = false
 
 

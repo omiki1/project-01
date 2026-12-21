@@ -13,7 +13,9 @@ class GhostSlot:
 	var age: float = 1.0
 	var duration: float = 0.20
 	var base_color: Color = Color(0.22, 0.95, 1.0, 0.72)
+	var end_color: Color = Color(0.14, 0.26, 0.78, 0.0)
 	var base_scale: Vector2 = Vector2.ONE
+	var drift_vel: Vector2 = Vector2.ZERO
 
 
 var _slots: Array[GhostSlot] = []
@@ -38,7 +40,7 @@ func _ready() -> void:
 		_slots.append(slot)
 
 
-func spawn_ghost(source_sprite: Sprite2D, tint: Color = Color(0.22, 0.95, 1.0, 0.72), duration: float = 0.20) -> void:
+func spawn_ghost(source_sprite: Sprite2D, tint: Color = Color(0.22, 0.95, 1.0, 0.72), duration: float = 0.20, drift: Vector2 = Vector2.ZERO) -> void:
 	if source_sprite == null or source_sprite.texture == null or _slots.is_empty():
 		return
 	var slot: GhostSlot = _slots[_next_idx]
@@ -58,6 +60,14 @@ func spawn_ghost(source_sprite: Sprite2D, tint: Color = Color(0.22, 0.95, 1.0, 0
 	slot.sprite.visible = true
 	slot.sprite.reset_physics_interpolation()
 	slot.base_color = tint
+	# Shift hot silhouettes toward deep indigo/crimson as they dissolve (anime chromatic echo!)
+	if tint.r > 0.85 and tint.g < 0.65:
+		slot.end_color = Color(0.48, 0.08, 0.26, 0.0)
+	elif tint.r > 0.85 and tint.g >= 0.65:
+		slot.end_color = Color(0.96, 0.34, 0.14, 0.0)
+	else:
+		slot.end_color = Color(0.16, 0.28, 0.86, 0.0)
+	slot.drift_vel = drift
 	slot.duration = duration
 	slot.age = 0.0
 
@@ -77,8 +87,11 @@ func _process(delta: float) -> void:
 			continue
 		var t := clampf(slot.age / slot.duration, 0.0, 1.0)
 		var alpha := pow(1.0 - t, 1.35) * slot.base_color.a
-		slot.sprite.modulate = Color(slot.base_color.r, slot.base_color.g, slot.base_color.b, alpha)
-		var expand := 1.0 + t * 0.055
+		var cur_rgb := slot.base_color.lerp(slot.end_color, pow(t, 0.85))
+		slot.sprite.modulate = Color(cur_rgb.r, cur_rgb.g, cur_rgb.b, alpha)
+		if slot.drift_vel.length_squared() > 0.1:
+			slot.sprite.global_position += slot.drift_vel * real_delta * (1.0 - t * 0.6)
+		var expand := 1.0 + t * 0.075
 		slot.sprite.scale = Vector2(slot.base_scale.x * expand, slot.base_scale.y * expand)
 
 

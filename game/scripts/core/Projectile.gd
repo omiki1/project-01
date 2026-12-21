@@ -16,10 +16,12 @@ var damage: int = 12
 var owner_enemy: Node = null
 var attack_instance_id: int = 0
 var dodged_by_player: bool = false
+var reflected_by_player: bool = false
 var max_lifetime_frames: int = 150
 var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
 
 var target_player: PlayerController = null
+var enemy_container: Node = null
 var prop_container: Node = null
 var slash_vfx: SlashVfx = null
 
@@ -45,6 +47,27 @@ func _ready() -> void:
 
 func get_world_rect() -> Rect2:
 	return Rect2(global_position - _box_size * 0.5, _box_size)
+
+
+## Katana Slash-Deflect (斩矢弹返): reverses incoming arrow/dart into a lethal player-owned counter bolt!
+func deflect_by_player(player: PlayerController) -> bool:
+	if reflected_by_player:
+		return false
+	reflected_by_player = true
+	dodged_by_player = true
+	target_player = player
+	_age_frames = 0
+	var spd := maxf(velocity.length() * 1.45, 780.0)
+	var ret_dir := -velocity.normalized()
+	if ret_dir.length_squared() < 0.01:
+		ret_dir = Vector2(float(player.runtime.facing), 0.0)
+	if is_instance_valid(owner_enemy) and owner_enemy is Node2D:
+		var to_owner := ((owner_enemy as Node2D).global_position + Vector2(0.0, -52.0) - global_position).normalized()
+		if to_owner.length_squared() > 0.01:
+			ret_dir = ret_dir.lerp(to_owner, 0.72).normalized()
+	velocity = ret_dir * spd
+	queue_redraw()
+	return true
 
 
 func _physics_process(delta: float) -> void:
@@ -78,9 +101,42 @@ func _physics_process(delta: float) -> void:
 				_impact_and_free(true)
 				return
 
-	# Player hurtbox check (skipped if player is in Perfect Dodge window or already dodged)
+	# Reflected player counter-bolt: strikes enemies for heavy damage + poise break!
+	if reflected_by_player:
+		if enemy_container != null:
+			for child: Node in enemy_container.get_children():
+				if not (child is EnemyController):
+					continue
+				var enemy := child as EnemyController
+				if enemy.state == EnemyController.State.DEAD or enemy.hurtbox == null:
+					continue
+				if my_rect.intersects(enemy.hurtbox.get_world_rect()):
+					var r_eff := HitEffectData.new()
+					r_eff.damage = 38
+					r_eff.poise_damage = 45
+					r_eff.hitstun_frames = 24
+					r_eff.hitstop_frames = 6
+					r_eff.is_launcher = true
+					r_eff.launch_velocity = Vector2(120.0, -420.0)
+					r_eff.ground_knockback = Vector2(240.0, -140.0)
+					r_eff.air_knockback = Vector2(220.0, -240.0)
+					r_eff.camera_shake_trauma = 0.52
+					r_eff.camera_punch_px = 14.0
+					r_eff.hit_flash_frames = 3
+					var hit_dir := 1 if velocity.x >= 0.0 else -1
+					var out := enemy.receive_hit(r_eff, hit_dir, &"deflected_projectile", global_position)
+					if not bool(out.get("ignored", false)):
+						CombatDirector.record_player_hit(target_player, enemy, r_eff, &"deflected_projectile", "斩矢弹返", global_position, hit_dir, out)
+					_impact_and_free(true)
+					return
+		queue_redraw()
+		return
+
+	# Player blade-deflect / perfect dodge / hurtbox checks
 	if not dodged_by_player and target_player != null \
 		and target_player.state != PlayerController.State.DEAD:
+		if target_player.try_deflect_projectile(self):
+			return
 		if target_player.runtime.perfect_dodge_window_frames > 0:
 			var d_rect := Rect2(target_player.global_position + Vector2(-39.0, -110.0), Vector2(78.0, 110.0))
 			if my_rect.intersects(d_rect):
@@ -104,15 +160,22 @@ func _physics_process(delta: float) -> void:
 
 func _impact_and_free(spawn_sparks: bool) -> void:
 	if spawn_sparks and slash_vfx != null:
-		var col := Color(1.0, 0.36, 0.32) if kind == Kind.ARROW else Color(1.0, 0.24, 0.44)
-		slash_vfx.spawn_spark_burst(global_position, -velocity.normalized() * 140.0 + Vector2(0.0, -70.0), 8, Color(1.0, 0.94, 0.80), col)
+		var col := Color(0.32, 0.96, 1.0) if reflected_by_player else (Color(1.0, 0.36, 0.32) if kind == Kind.ARROW else Color(1.0, 0.24, 0.44))
+		slash_vfx.spawn_spark_burst(global_position, -velocity.normalized() * 140.0 + Vector2(0.0, -70.0), 12 if reflected_by_player else 8, Color(1.0, 0.94, 0.80), col)
 	queue_free()
 
 
 func _draw() -> void:
 	var ang := velocity.angle()
 	draw_set_transform(Vector2.ZERO, ang)
-	if kind == Kind.ARROW:
+	if reflected_by_player:
+		# Electric cyan-gold deflected counter-bolt streak!
+		draw_line(Vector2(-68.0, 0.0), Vector2(20.0, 0.0), Color(0.24, 0.94, 1.0, 0.45), 11.0, true)
+		draw_line(Vector2(-44.0, 0.0), Vector2(22.0, 0.0), Color(0.88, 1.0, 1.0, 0.96), 3.6, true)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(26.0, 0.0), Vector2(8.0, -7.0), Vector2(12.0, 0.0), Vector2(8.0, 7.0),
+		]), Color(1.0, 0.96, 0.72, 1.0))
+	elif kind == Kind.ARROW:
 		# Glowing crimson-gold fletched samurai arrow with crisp flight streak
 		draw_line(Vector2(-48.0, 0.0), Vector2(14.0, 0.0), Color(1.0, 0.22, 0.30, 0.38), 5.0, true)
 		draw_line(Vector2(-24.0, 0.0), Vector2(16.0, 0.0), Color(0.16, 0.14, 0.18, 0.95), 4.0, true)

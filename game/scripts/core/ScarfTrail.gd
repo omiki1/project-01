@@ -67,18 +67,32 @@ func _draw() -> void:
 		return
 	var base_col := Color(0.86, 0.16, 0.22, 0.94)
 	var edge_col := Color(1.0, 0.44, 0.36, 0.85)
-	if accent_mode == &"charge":
-		base_col = Color(1.0, 0.68, 0.18, 0.96)
-		edge_col = Color(1.0, 0.95, 0.62, 0.95)
-	elif accent_mode == &"flash":
-		base_col = Color(0.24, 0.92, 1.0, 0.96)
-		edge_col = Color(0.92, 1.0, 1.0, 0.95)
+	var glow_col := Color(0.0, 0.0, 0.0, 0.0)
+	match accent_mode:
+		&"charge":
+			base_col = Color(1.0, 0.68, 0.18, 0.96)
+			edge_col = Color(1.0, 0.95, 0.62, 0.95)
+			glow_col = Color(1.0, 0.72, 0.22, 0.30)
+		&"flash":
+			base_col = Color(0.24, 0.92, 1.0, 0.96)
+			edge_col = Color(0.92, 1.0, 1.0, 0.95)
+			glow_col = Color(0.24, 0.94, 1.0, 0.34)
+		&"flow_s":
+			base_col = Color(0.96, 0.26, 0.20, 0.96)
+			edge_col = Color(1.0, 0.84, 0.34, 0.95)
+			glow_col = Color(1.0, 0.50, 0.18, 0.26)
+		&"flow_ss":
+			base_col = Color(1.0, 0.36, 0.24, 0.98)
+			edge_col = Color(1.0, 0.96, 0.72, 0.98)
+			glow_col = Color(1.0, 0.82, 0.28, 0.36)
 
 	for i in range(NODE_COUNT - 1):
 		var t := float(i) / float(NODE_COUNT - 1)
 		var width := lerpf(8.8, 2.4, t)
 		var a := _points[i]
 		var b := _points[i + 1]
+		if glow_col.a > 0.01:
+			draw_line(a, b, glow_col, width * 1.95, true)
 		draw_line(a, b, base_col, width, true)
 		draw_circle(b, width * 0.48, base_col)
 		draw_line(a + Vector2(0.0, -width * 0.28), b + Vector2(0.0, -width * 0.25), edge_col, maxf(1.0, width * 0.22), true)

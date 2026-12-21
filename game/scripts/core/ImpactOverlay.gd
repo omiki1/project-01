@@ -26,6 +26,9 @@ func _ready() -> void:
 
 	CombatDirector.impact_flash_requested.connect(_on_impact_flash)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
+	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 
 
 func clear_all() -> void:
@@ -61,6 +64,42 @@ func _on_perfect_dodge(_p: Node, _e: Node) -> void:
 	_tear_angle = -0.10
 	_cinema_alpha = maxf(_cinema_alpha, 0.82)
 	_line_seed += 1.17
+	queue_redraw()
+
+
+func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
+	var meta := CustomComboManager.get_skill_meta(skill_id)
+	var col: Color = meta.get("color", Color(0.32, 0.96, 1.0))
+	_speed_lines_alpha = maxf(_speed_lines_alpha, 0.62 if is_synergy else 0.36)
+	_speed_lines_color = Color(1.0, 0.90, 0.42) if is_synergy else col
+	_flash_alpha = maxf(_flash_alpha, 0.14 if is_synergy else 0.08)
+	_flash_color = col
+	if is_synergy:
+		_tear_alpha = maxf(_tear_alpha, 0.82)
+		_tear_color = Color(1.0, 0.92, 0.46)
+		_tear_angle = -0.14 if fmod(_line_seed, 2.0) < 1.0 else 0.14
+	_line_seed += 0.91
+	queue_redraw()
+
+
+func _on_blade_clashed(_player: Node, _enemy: Node, _world_pos: Vector2) -> void:
+	_flash_alpha = maxf(_flash_alpha, 0.22)
+	_flash_color = Color(1.0, 0.94, 0.62)
+	_speed_lines_alpha = maxf(_speed_lines_alpha, 0.68)
+	_speed_lines_color = Color(1.0, 0.88, 0.42)
+	_tear_alpha = maxf(_tear_alpha, 0.88)
+	_tear_color = Color(1.0, 0.92, 0.56)
+	_tear_angle = 0.18
+	_line_seed += 1.31
+	queue_redraw()
+
+
+func _on_projectile_deflected(_player: Node, _proj: Node, _world_pos: Vector2) -> void:
+	_flash_alpha = maxf(_flash_alpha, 0.14)
+	_flash_color = Color(0.45, 0.98, 1.0)
+	_speed_lines_alpha = maxf(_speed_lines_alpha, 0.44)
+	_speed_lines_color = Color(0.32, 0.96, 1.0)
+	_line_seed += 0.83
 	queue_redraw()
 
 

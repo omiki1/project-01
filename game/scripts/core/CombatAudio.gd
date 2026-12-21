@@ -101,6 +101,8 @@ func _ready() -> void:
 	CombatDirector.player_damaged.connect(func(_p: Node, _dmg: int) -> void: play_clip(&"player_hurt", -1.8, 1.0))
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 
 
 func _ensure_master_limiter() -> void:
@@ -159,18 +161,6 @@ func _on_swing_started(_actor: Node, tag: StringName) -> void:
 	match tag:
 		&"iaido_beam":
 			play_clip(&"sword_draw", -1.5, 1.04)
-
-
-func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
-	if is_synergy:
-		play_clip(&"sword_sheath", -2.0, 1.14)
-	match skill_id:
-		&"skill_iaido_judgement", &"skill_thunder_flash":
-			play_clip(&"sword_draw", -1.5, 1.08)
-		&"skill_blade_tempest":
-			play_clip(&"dash_whoosh", -2.5, 0.92)
-		_:
-			play_clip(&"swing_heavy", -2.5, 1.06)
 			play_clip(&"swing_heavy", -3.5, 1.12)
 		&"flash_counter", &"phantom":
 			play_clip(&"sword_draw", -2.0, 1.14)
@@ -189,6 +179,27 @@ func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_
 			play_clip(&"dash_whoosh", -6.5, 1.02)
 		_:
 			play_clip(&"swing_light", -7.0, 1.0)
+
+
+func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
+	if is_synergy:
+		play_clip(&"sword_sheath", -2.0, 1.14)
+	match skill_id:
+		&"skill_iaido_judgement", &"skill_thunder_flash":
+			play_clip(&"sword_draw", -1.5, 1.08)
+		&"skill_blade_tempest":
+			play_clip(&"dash_whoosh", -2.5, 0.92)
+		_:
+			play_clip(&"swing_heavy", -2.5, 1.06)
+
+
+func _on_blade_clashed(_player: Node, _enemy: Node, _world_pos: Vector2) -> void:
+	play_clip(&"steel_clash", -0.4, 1.12)
+	play_clip(&"sword_sheath", -3.0, 1.18)
+
+
+func _on_projectile_deflected(_player: Node, _proj: Node, _world_pos: Vector2) -> void:
+	play_clip(&"steel_clash", -1.2, 1.32)
 
 
 func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) -> void:

@@ -155,26 +155,59 @@ func _draw_smooth_chain(chain: Array) -> void:
 	if total < 2:
 		return
 
+	var half_w := PackedFloat32Array()
+	half_w.resize(total)
+	for i in range(total):
+		var chain_u := float(i) / float(total - 1)
+		var head_taper := clampf((1.0 - chain_u) * 6.5, 0.08, 1.0)
+		var tail_taper := pow(chain_u, 0.82)
+		var taper := pow(lives[i], 1.15) * tail_taper * head_taper
+		half_w[i] = widths[i] * taper
+
+	# Draw mathematically convex per-segment trapezoid strips (zero bowtie self-intersections, zero additive beads!)
 	for i in range(1, total):
 		var a := pts[i - 1]
 		var b := pts[i]
-		if a.distance_squared_to(b) < 0.25:
+		var seg := b - a
+		var seg_len_sq := seg.length_squared()
+		if seg_len_sq < 1.0:
 			continue
-		var chain_u := float(i) / float(total - 1)
-		# Smoothly taper both tail (0.0) and blade-tip head (1.0) so zero blunt caps appear
-		var head_taper := clampf((1.0 - chain_u) * 6.0, 0.12, 1.0)
-		var tail_taper := pow(chain_u, 0.85)
-		var taper := pow(lives[i], 1.15) * tail_taper * head_taper
-		var w := widths[i] * taper
-		if w <= 0.30:
+		var wa := half_w[i - 1]
+		var wb := half_w[i]
+		if wa <= 0.40 and wb <= 0.40:
 			continue
+		var t_dir := seg / sqrt(seg_len_sq)
+		var seg_n := Vector2(-t_dir.y, t_dir.x)
 
-		var g_col := Color(glows[i].r, glows[i].g, glows[i].b, glows[i].a * taper)
-		var m_col := Color(mids[i].r, mids[i].g, mids[i].b, mids[i].a * taper)
-		var c_col := Color(cores[i].r, cores[i].g, cores[i].b, cores[i].a * taper)
+		var taper_a := clampf(lives[i - 1] * pow(float(i - 1) / float(total - 1), 0.7), 0.0, 1.0)
+		var taper_b := clampf(lives[i] * pow(float(i) / float(total - 1), 0.7), 0.0, 1.0)
+		var alpha_s := maxf(taper_a, taper_b)
+		var g_col := Color(glows[i].r, glows[i].g, glows[i].b, glows[i].a * alpha_s * 0.85)
+		var m_col := Color(mids[i].r, mids[i].g, mids[i].b, mids[i].a * alpha_s * 0.92)
+		var c_col := Color(cores[i].r, cores[i].g, cores[i].b, cores[i].a * alpha_s)
 
-		draw_line(a, b, g_col, w * 2.15, true)
-		draw_circle(b, w * 0.92, g_col)
-		draw_line(a, b, m_col, w * 1.05, true)
-		draw_circle(b, w * 0.44, m_col)
-		draw_line(a, b, c_col, maxf(1.0, w * 0.34), true)
+		_draw_convex_ribbon_seg(a, b, seg_n, wa * 1.45, wb * 1.45, g_col)
+		_draw_convex_ribbon_seg(a, b, seg_n, wa * 0.72, wb * 0.72, m_col)
+		# Razor specular edge along leading blade spine
+		draw_line(a + seg_n * (wa * 0.28), b + seg_n * (wb * 0.28), c_col, maxf(1.2, (wa + wb) * 0.16), true)
+
+	# Crisp blade-tip specular star glint on fresh leading head
+	var tip_life := lives[total - 1]
+	if tip_life > 0.35:
+		var tip := pts[total - 1]
+		var tip_col := cores[total - 1]
+		var star_r := widths[total - 1] * tip_life * 0.75
+		var c_tip := Color(tip_col.r, tip_col.g, tip_col.b, tip_life * 0.85)
+		draw_line(tip + Vector2(-star_r, 0.0), tip + Vector2(star_r, 0.0), c_tip, 1.8, true)
+		draw_line(tip + Vector2(0.0, -star_r), tip + Vector2(0.0, star_r), c_tip, 1.8, true)
+
+
+func _draw_convex_ribbon_seg(a: Vector2, b: Vector2, n: Vector2, wa: float, wb: float, col: Color) -> void:
+	if wa < 0.35:
+		if wb >= 0.35:
+			draw_colored_polygon(PackedVector2Array([a, b + n * wb, b - n * wb]), col)
+		return
+	if wb < 0.35:
+		draw_colored_polygon(PackedVector2Array([a + n * wa, b, a - n * wa]), col)
+		return
+	draw_colored_polygon(PackedVector2Array([a + n * wa, b + n * wb, b - n * wb, a - n * wa]), col)

@@ -32,6 +32,8 @@ signal bamboo_sprung(actor: Node, world_pos: Vector2)
 signal room_gate_changed(locked: bool)
 signal player_damaged(player: Node, damage: int)
 signal skill_casted(actor: Node, slot: StringName, skill_id: StringName, is_chain_synergy: bool)
+signal blade_clashed(player: Node, enemy: Node, world_pos: Vector2)
+signal projectile_deflected(player: Node, projectile: Node, world_pos: Vector2)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const MAX_MELEE_TOKENS := 2
@@ -145,6 +147,17 @@ func get_combo_rank() -> String:
 	if combo_count >= 1:
 		return "D"
 	return ""
+
+
+## Flow-State style rank bonus: higher ranks accelerate I / O active skill cooldown recovery!
+func get_flow_cooldown_scale() -> float:
+	if combo_count >= 16:
+		return 1.30
+	if combo_count >= 11:
+		return 1.20
+	if combo_count >= 7:
+		return 1.10
+	return 1.00
 
 
 func record_player_hit(

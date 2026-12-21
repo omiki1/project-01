@@ -811,5 +811,105 @@ func _run_all() -> void:
 		]
 	)
 
+	# T44 (Blade Clash / 拼刀弹反): Swinging heavy into ArmoredGuard active blade cancels attack, shatters 45 poise, protects player, and refunds -0.8s CD!
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_clash := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	g_clash.global_position = Vector2(96.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	g_clash.reset_physics_interpolation()
+	_player.skill_i_cd = 2.0
+	var p_hp_pre := _player.runtime.hp
+	var g_poise_pre := g_clash.runtime.poise
+	var clash_seen: Array[bool] = [false]
+	var clash_cb := func(_p: Node, _e: Node, _pos: Vector2) -> void: clash_seen[0] = true
+	CombatDirector.blade_clashed.connect(clash_cb)
+	# Player initiates heavy swing; activate guard's melee blade right as player enters active clash swing!
+	_player.inject_test_input(&"attack_heavy", Vector2i(1, 0))
+	await _step_frames(8)
+	var c_seg := HitboxSegmentData.new()
+	c_seg.box_offset = g_clash.attack_box_offset
+	c_seg.box_size = g_clash.attack_box_size
+	var c_eff := HitEffectData.new()
+	c_eff.damage = 22
+	c_seg.effect = c_eff
+	g_clash.state = EnemyController.State.ATTACK_ACTIVE
+	g_clash._state_frame = 1
+	g_clash.hitbox.activate(g_clash, 991, c_seg, &"enemy_attack", "Guard Slash", -1)
+	await _step_frames(6)
+	CombatDirector.blade_clashed.disconnect(clash_cb)
+	_assert(
+		clash_seen[0] and _player.runtime.hp == p_hp_pre and g_clash.runtime.poise == g_poise_pre - 45 and _player.skill_i_cd <= 1.22,
+		"Blade Clash cancels guard swing, deals 45 poise (%d -> %d), takes 0 dmg, and refunds -0.8s CD (cd=%.2f)" % [
+			g_poise_pre, g_clash.runtime.poise, _player.skill_i_cd
+		]
+	)
+
+	# T45 (Projectile Slash-Deflect / 斩矢弹返): Slashing an incoming arrow reflects it back to strike BowAshigaru!
+	_arena.reset_arena(8)
+	await _step_frames(2)
+	var bow_e := _arena.enemy_container.get_child(0) as EnemyController
+	# Open lane west of the Wave 8 Shoji Screen (x=40) so arrow flies cleanly onto the player's katana!
+	_player.global_position = Vector2(-260.0, CombatArena.FLOOR_Y)
+	bow_e.global_position = Vector2(-40.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	bow_e.reset_physics_interpolation()
+	var bow_hp0 := bow_e.runtime.hp
+	var defl_seen: Array[bool] = [false]
+	var defl_cb := func(_p: Node, _pr: Node, _pos: Vector2) -> void: defl_seen[0] = true
+	CombatDirector.projectile_deflected.connect(defl_cb)
+	var arr := Projectile.new()
+	arr.kind = Projectile.Kind.ARROW
+	arr.velocity = Vector2(-560.0, 0.0)
+	arr.damage = 14
+	arr.owner_enemy = bow_e
+	arr.target_player = _player
+	arr.enemy_container = _arena.enemy_container
+	arr.prop_container = _arena.prop_container
+	arr.slash_vfx = _arena.slash_vfx
+	arr.global_position = Vector2(-160.0, CombatArena.FLOOR_Y - 52.0)
+	_arena.projectile_container.add_child(arr)
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	await _step_frames(28)
+	CombatDirector.projectile_deflected.disconnect(defl_cb)
+	_assert(
+		defl_seen[0] and bow_e.runtime.hp < bow_hp0,
+		"Projectile Slash-Deflect reflects arrow back to damage BowAshigaru (deflected=%s, hp %d -> %d)" % [
+			defl_seen[0], bow_hp0, bow_e.runtime.hp
+		]
+	)
+
+	# T46 (Double Jump / 二段跳): Pressing Jump mid-air consumes air_jumps_remaining and boosts upward cleanly!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	_player.inject_test_input(&"jump")
+	await _step_frames(14)
+	var mid_y := _player.global_position.y
+	_player.inject_test_input(&"jump")
+	await _step_frames(14)
+	var peak_dj_y := _player.global_position.y
+	_assert(
+		_player.runtime.air_jumps_remaining == 0 and peak_dj_y < mid_y - 60.0 and peak_dj_y < 365.0,
+		"Double Jump consumes air jump and vaults higher cleanly (mid_y=%.1f -> peak_y=%.1f)" % [mid_y, peak_dj_y]
+	)
+
+	# T47 (Flow-State Cooldown Acceleration / 连击势能): SS Rank accelerates I/O cooldown recovery by 1.30x!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	CombatDirector.combo_count = 16
+	CombatDirector.combo_decay_frames = 150
+	_player.skill_i_cd = 3.0
+	await _step_frames(60)
+	var flow_cd_after := _player.skill_i_cd
+	CombatDirector.reset_combo()
+	_assert(
+		CombatDirector.get_flow_cooldown_scale() == 1.0 and flow_cd_after <= 1.76,
+		"Flow-State SS Rank accelerates I/O skill cooldown recovery by 1.30x (3.00s -> %.2fs in 1s)" % flow_cd_after
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

@@ -25,9 +25,9 @@ const GUIDE = [
 	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy", &"air_cyclone_lift"], "name": "滞空风车→回风", "kb": "空 J→K→J", "pad": "空 X→Y→X", "note": "磁吸双旋接再浮空"},
 	{"moves": [&"air_x3", &"air_x4"], "name": "空三旋→绝影十字", "kb": "空 J·J·J·J", "pad": "空 X·X·X·X", "note": "四段滞空暗影连斩"},
 	{"moves": [&"air_slam_y", &"air_helm_y"], "name": "螺旋坠地斩", "kb": "空连→K / 空 K", "pad": "空连→Y / 空 Y", "note": "砸地弹地+火焰震波"},
-	{"moves": [&"flash_counter"], "name": "极限一闪", "kb": "红闪 L→J/K", "pad": "红闪 B→X/Y", "note": "慢放瞬碎满韧性"},
+	{"moves": [&"flash_counter"], "name": "一闪 / 拼刀弹矢", "kb": "红闪 L→J / 对刀斩矢", "pad": "红闪 B→X / 对刀斩矢", "note": "反击破韧+减双技CD"},
 	{"moves": [&"__rapid_break"], "name": "破招 / 穿背", "kb": "红闪抢重 / 瞬步穿背", "pad": "红闪抢Y / 瞬步穿背", "note": "破韧 ×2.2 / ×2.0"},
-	{"moves": [&"enemy_step_stomp"], "name": "风路踩头 / 瞬闪", "kb": "空中贴头 Space / L", "pad": "空中贴头 A / B", "note": "踩头破韧 / 瞬追浮空"},
+	{"moves": [&"enemy_step_stomp"], "name": "踩头 / 二段跳", "kb": "空 Space / 瞬追 L", "pad": "空 A / 瞬追 B", "note": "踩头破韧 / 二段腾空"},
 ]
 
 var player: PlayerController
@@ -232,6 +232,10 @@ func _draw_combo() -> void:
 	draw_rect(Rect2(right - 190, y + 11, 190, 4), INK)
 	draw_rect(Rect2(right - 190 * decay, y + 11, 190 * decay, 3), accent)
 	_text(Vector2(right, y + 37), _recent_moves, 14, PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
+	var flow_scale := CombatDirector.get_flow_cooldown_scale()
+	if flow_scale > 1.01:
+		var pct := int(round((flow_scale - 1.0) * 100.0))
+		_text(Vector2(right, y + 57), "势能激昂  ·  双技冷却加速 +%d%%" % pct, 12, accent, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _rank_color(rank: String) -> Color:

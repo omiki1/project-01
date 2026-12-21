@@ -41,12 +41,25 @@ func _ready() -> void:
 	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 	CombatDirector.camera_impulse_requested.connect(_on_camera_impulse)
 	CombatDirector.hit_resolved.connect(_on_hit)
+	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+
+
+func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:
+	if _focus_time >= 0:
+		return
+	_strike_time = 0.0
+	_impact = world_pos
 
 
 func _on_hit(attacker: Node, victim: Node, _effect: HitEffectData, move_id: StringName) -> void:
 	if attacker != target_node or not victim is Node2D or _focus_time >= 0 or _strike_time >= 0:
 		return
-	if move_id in [&"ground_x4", &"ground_iaido_hold_y", &"air_slam_y", &"flash_counter"]:
+	if move_id in [
+		&"ground_x4", &"ground_x5", &"ground_x4_y", &"ground_heavy_y3", &"ground_flurry_y2",
+		&"ground_iaido_hold_y", &"iaido_aftershock", &"air_slam_y", &"air_x4", &"flash_counter",
+		&"skill_crimson_cleave", &"skill_iaido_judgement", &"skill_thunder_flash",
+		&"skill_meteor_drop", &"skill_phantom_barrage",
+	]:
 		_strike_time = 0.0
 		_impact = (victim as Node2D).global_position + Vector2(0, -50)
 
