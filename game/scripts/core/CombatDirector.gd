@@ -20,11 +20,16 @@ signal back_break_triggered(target: Node, world_pos: Vector2)
 signal enemy_stepped(player: Node, target: Node, world_pos: Vector2)
 signal blink_chased(player: Node, from_pos: Vector2, to_pos: Vector2)
 signal telegraph_pinged(enemy: Node, world_pos: Vector2)
+signal enemy_evaded(enemy: Node, from_pos: Vector2, to_pos: Vector2)
+signal anti_air_triggered(target: Node, world_pos: Vector2)
+signal prop_shattered(prop: Node, world_pos: Vector2, hit_dir: int)
 signal enemy_defeated(enemy: Node, world_pos: Vector2)
 signal impact_flash_requested(intensity: float, color: Color, speed_lines: bool)
 signal wave_status_changed(banner_text: String, sub_text: String, accent_color: Color)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
+const MAX_MELEE_TOKENS := 2
+const MIN_ATTACK_STAGGER_FRAMES := 14
 
 var physics_frame: int = 0
 var hit_registry: HitRegistry = HitRegistry.new()
@@ -45,6 +50,8 @@ var auto_chase_enabled: bool = true
 
 var _perfect_dodge_slowmo_active: bool = false
 var _slowmo_token: int = 0
+var _active_attack_tokens: Dictionary = {}
+var _last_token_grant_frame: int = -999
 
 
 func _ready() -> void:
@@ -230,9 +237,50 @@ func trigger_perfect_dodge_slowmo(player: Node, enemy: Node, duration_sec: float
 		)
 
 
+func request_attack_token(enemy_id: int, is_elite: bool = false) -> bool:
+	if _active_attack_tokens.has(enemy_id):
+		return true
+	var stagger_ok := (physics_frame - _last_token_grant_frame) >= MIN_ATTACK_STAGGER_FRAMES
+	if not stagger_ok and not (is_elite and _active_attack_tokens.is_empty()):
+		return false
+	var cap := MAX_MELEE_TOKENS + (1 if is_elite else 0)
+	if _active_attack_tokens.size() >= cap:
+		return false
+	_active_attack_tokens[enemy_id] = true
+	_last_token_grant_frame = physics_frame
+	return true
+
+
+func release_attack_token(enemy_id: int) -> void:
+	_active_attack_tokens.erase(enemy_id)
+
+
+func get_active_token_count() -> int:
+	return _active_attack_tokens.size()
+
+
+func trigger_kill_slowmo(_world_pos: Vector2, duration_sec: float = 0.16, scale_factor: float = 0.28) -> void:
+	camera_impulse_requested.emit(0.52, 0.07, 0.0, Vector2.ZERO)
+	impact_flash_requested.emit(0.56, Color(1.0, 0.42, 0.34), true)
+	if DisplayServer.get_name() == "headless" or _perfect_dodge_slowmo_active or not is_inside_tree():
+		return
+	_slowmo_token += 1
+	var my_token := _slowmo_token
+	Engine.time_scale = scale_factor
+	var timer := get_tree().create_timer(duration_sec, true, false, true)
+	timer.timeout.connect(func() -> void:
+		if my_token != _slowmo_token or _perfect_dodge_slowmo_active:
+			return
+		var base_ts: float = TIME_SCALES[time_scale_index]
+		Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
+	)
+
+
 func reset_arena_state() -> void:
 	_slowmo_token += 1
 	_perfect_dodge_slowmo_active = false
+	_active_attack_tokens.clear()
+	_last_token_grant_frame = -999
 	time_scale_index = 0
 	single_step_requested = false
 	Engine.time_scale = 1.0

@@ -114,12 +114,16 @@ func _ready() -> void:
 	_rank_label.text = "S"
 	_rank_label.add_theme_font_size_override("font_size", 42)
 	_rank_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
+	_rank_label.add_theme_constant_override("outline_size", 5)
+	_rank_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.96))
 	top_combo_row.add_child(_rank_label)
 
 	_combo_label = Label.new()
 	_combo_label.text = "0 HITS"
 	_combo_label.add_theme_font_size_override("font_size", 22)
 	_combo_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	_combo_label.add_theme_constant_override("outline_size", 4)
+	_combo_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.96))
 	_combo_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	top_combo_row.add_child(_combo_label)
 
@@ -143,7 +147,9 @@ func _ready() -> void:
 	_chain_label.clip_text = true
 	_chain_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_chain_label.add_theme_font_size_override("font_size", 11)
-	_chain_label.add_theme_color_override("font_color", Color(0.84, 0.90, 0.98, 0.92))
+	_chain_label.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0, 0.96))
+	_chain_label.add_theme_constant_override("outline_size", 4)
+	_chain_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.96))
 	_combo_box.add_child(_chain_label)
 
 	# Centered Wave / Encounter Banner (top-center, clear of left Combo Guide & right DebugHUD)
@@ -201,7 +207,7 @@ func _ready() -> void:
 	hint.offset_top = -32.0
 	hint.offset_right = 1260.0
 	hint.offset_bottom = -8.0
-	hint.text = "Tab 出招表 | 1 木桩 2 轻兵 3 重甲 4 混编 5 三连实战 | R/F5 重置 | F1 判定框/标尺 F2 帧调试 F3 慢放 F4 单帧"
+	hint.text = "Tab 出招表 | S+Space 下落高台 | 1 木桩 2 轻兵 3 重甲 4 混编 5 三连实战 6 影武精英 | R/F5 重置 | F1-F4 调试"
 	hint.add_theme_font_size_override("font_size", 12)
 	hint.add_theme_color_override("font_color", Color(0.74, 0.82, 0.90, 0.88))
 	add_child(hint)

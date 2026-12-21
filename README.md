@@ -2,7 +2,7 @@
 
 基于 Godot 4 的 2D 横板高速动作游戏（ACT），主打轻重派生连段（`X -> Y` 挑空起手）、5 路快速破韧、短促滞空小连段、空中瞬影追击、高速闪避取消与极限一闪反击。
 
-当前仓库已完成**文档体系沉淀与 Godot 4.8 最小战斗原型**：`project-docs/` 沉淀了遵循文档治理协议（`2026-11-03-v3.6`）的战斗方案、实战经验与验收报告；`game/` 包含可直接运行的 4 层视差月夜水墨演武场（`CombatArena.tscn`）、CC0 武士动作素材、20 招 `.tres` 招式表、5 路快速破韧机制与 33 项 60Hz 无头回归测试。本地启动与测试命令见 [Godot 4.8 本地开发与测试环境配置](project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md)。
+当前仓库已完成**文档体系沉淀、Godot 4.8 高速战斗原型与下一阶段关卡/AI 演进规划**：`project-docs/` 沉淀了遵循文档治理协议（`2026-11-03-v3.6`）的战斗契约、两轮行业调研、实战经验、验收报告与阶段 4–7 场景/美术/关卡/AI 规划；`game/` 包含可直接运行的 4 层视差月夜水墨演武场（`CombatArena.tscn`）、双侧单向高台、可破灯笼石木柱、20 招 `.tres` 招式表、5 路快速破韧、跳跃轻兵、闪避反击影武精英（按 `6`）、攻击令牌群战调度、实时刀尖光带与 44 项 60Hz 无头回归测试。本地启动与测试命令见 [Godot 4.8 本地开发与测试环境配置](project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md)。
 
 ## 文档入口
 
@@ -21,5 +21,7 @@
 - **Godot 2D 战斗架构与数据驱动选型（L1 决策）**：[project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md](project-docs/decisions/2026-12-21-Godot2D战斗架构与数据驱动选型.md)
 - **Godot 4 2D 高速动作原型实战经验（L1 经验）**：[project-docs/learnings/2026-12-21-Godot4-2D高速动作原型工程实战经验.md](project-docs/learnings/2026-12-21-Godot4-2D高速动作原型工程实战经验.md)
 - **战斗系统与场景架构设计（L2 活跃方案）**：[project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md](project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md)
+- **后续场景、美术、关卡与高阶 AI 演进规划（L2 活跃蓝图）**：[project-docs/iterations/场景关卡与高阶敌人规划/2026-12-21-后续场景美术关卡与AI演进规划.md](project-docs/iterations/场景关卡与高阶敌人规划/2026-12-21-后续场景美术关卡与AI演进规划.md)
 - **2D 高速 ACT 战斗机制与 Godot 4 技术生态调研（L3 调研）**：[project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md](project-docs/reports/2026-12-21-2D高速ACT战斗机制与Godot4技术生态调研.md)
+- **高阶 2D 动作游戏关卡场景与敌人 AI 机制调研（L3 调研）**：[project-docs/reports/2026-12-21-高阶2D动作游戏关卡场景与敌人AI机制调研.md](project-docs/reports/2026-12-21-高阶2D动作游戏关卡场景与敌人AI机制调研.md)
 - **战斗最小原型与高速破韧验收报告（L3 验收）**：[project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md](project-docs/reports/2026-12-21-战斗最小原型与高速破韧验收报告.md)

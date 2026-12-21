@@ -67,6 +67,7 @@ var _prev_move_dir_x: int = 0
 var _hit_shake_sign: float = 1.0
 var _dash_start_x: float = 0.0
 var _dash_exposed_ids: Dictionary = {}
+var _drop_through_frames: int = 0
 
 # Headless/test injection overrides
 var test_mode: bool = false
@@ -88,11 +89,12 @@ var afterimage_pool: AfterimagePool = null
 var scarf_trail: ScarfTrail = null
 var weapon_trail: WeaponBladeTrail = null
 var enemy_container: Node = null
+var prop_container: Node = null
 
 
 func _ready() -> void:
 	collision_layer = 1 << 1 # Layer 2: PlayerBody
-	collision_mask = 1 << 0  # Layer 1: WorldStatic
+	collision_mask = (1 << 0) | (1 << 8) # Layer 1: WorldStatic + Layer 9: OneWayPlatforms
 	floor_snap_length = 8.0
 
 	moves = MoveLibrary.load_or_build_moves()
@@ -162,6 +164,8 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_state_frame = 0
 	_coyote_frames = 0
 	_dash_cooldown_frames = 0
+	_drop_through_frames = 0
+	collision_mask = (1 << 0) | (1 << 8)
 	_perfect_counter_frames = 0
 	_hold_heavy_frames = 0
 	_iaido_charge_frames = 0
@@ -245,6 +249,10 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 
 	if _dash_cooldown_frames > 0:
 		_dash_cooldown_frames -= 1
+	if _drop_through_frames > 0:
+		_drop_through_frames -= 1
+		if _drop_through_frames == 0:
+			collision_mask = (1 << 0) | (1 << 8)
 	if runtime.invuln_frames > 0:
 		runtime.invuln_frames -= 1
 	if runtime.perfect_dodge_window_frames > 0:
@@ -362,6 +370,10 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 		if buffered.action == &"jump":
 			if not runtime.is_grounded and _try_enemy_step_stomp():
 				input_buffer.consume_entry(buffered)
+				return
+			if runtime.is_grounded and buffered.direction_snapshot.y > 0 and global_position.y < CombatArena.FLOOR_Y - 24.0:
+				input_buffer.consume_entry(buffered)
+				_start_platform_drop_through()
 				return
 			if _can_jump():
 				input_buffer.consume_entry(buffered)
@@ -831,6 +843,19 @@ func _start_jump() -> void:
 		slash_vfx.spawn_dust_ring(global_position, 0.75)
 
 
+func _start_platform_drop_through() -> void:
+	_drop_through_frames = 10
+	collision_mask = 1 << 0 # Temporarily ignore Layer 9 one-way platforms; main floor stays solid
+	global_position.y += 3.0
+	velocity.y = 140.0
+	runtime.is_grounded = false
+	_coyote_frames = 0
+	state = State.AIR_FALL
+	_state_frame = 0
+	animator.play(&"Fall", true)
+	animator.impulse_squash(0.88, 1.16)
+
+
 func _start_launch_chase() -> void:
 	velocity.y = LAUNCH_CHASE_VELOCITY
 	velocity.x = float(runtime.facing) * 155.0
@@ -1051,6 +1076,27 @@ func _resolve_active_hitbox() -> void:
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames)))
 		var spark_pos := (attack_rect.get_center() + enemy.hurtbox.get_world_rect().get_center()) * 0.5
 		CombatDirector.record_player_hit(self, enemy, hitbox.current_effect, hitbox.move_id, hitbox.move_label, spark_pos, runtime.facing, outcome)
+
+	# Interactive destructible dojo lantern pillars
+	if prop_container != null:
+		for p_child: Node in prop_container.get_children():
+			if not (p_child is BreakableProp):
+				continue
+			var prop := p_child as BreakableProp
+			if prop.broken or not attack_rect.intersects(prop.get_world_rect()):
+				continue
+			if not CombatDirector.hit_registry.register_hit(
+				get_instance_id(),
+				hitbox.attack_instance_id,
+				hitbox.segment_index,
+				prop.get_instance_id()
+			):
+				continue
+			var weight := 2 if (hitbox.current_effect.poise_damage >= 18 or hitbox.current_effect.is_launcher or hitbox.current_effect.is_ground_slam) else 1
+			var shattered := prop.take_hit(weight, runtime.facing)
+			runtime.hitstop_frames = maxi(runtime.hitstop_frames, 3 if shattered else 2)
+			if slash_vfx != null and not shattered:
+				slash_vfx.spawn_spark_burst(prop.global_position + Vector2(0.0, -54.0), Vector2(float(runtime.facing) * 180.0, -140.0), 10, Color(1.0, 0.84, 0.36), Color(0.72, 0.42, 0.24))
 
 
 func _resolve_perfect_dodge_sensor() -> void:

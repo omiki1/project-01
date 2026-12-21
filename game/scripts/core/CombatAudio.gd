@@ -44,6 +44,9 @@ func _ready() -> void:
 	CombatDirector.enemy_stepped.connect(func(_p: Node, _t: Node, _pos: Vector2) -> void: play_clip(&"hit_heavy", -3.5, 1.38))
 	CombatDirector.blink_chased.connect(func(_p: Node, _a: Vector2, _b: Vector2) -> void: play_clip(&"perfect_dodge", -4.5, 1.45))
 	CombatDirector.telegraph_pinged.connect(func(_e: Node, _p: Vector2) -> void: play_clip(&"telegraph_ping", -5.5))
+	CombatDirector.enemy_evaded.connect(func(_e: Node, _a: Vector2, _b: Vector2) -> void: play_clip(&"whoosh_heavy", -4.5, 1.45))
+	CombatDirector.anti_air_triggered.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"hit_launcher", -2.5, 1.25))
+	CombatDirector.prop_shattered.connect(func(_pr: Node, _p: Vector2, _d: int) -> void: play_clip(&"hit_slam", -2.0, 1.15))
 	CombatDirector.perfect_dodge_triggered.connect(func(_p: Node, _e: Node) -> void: play_clip(&"perfect_dodge", -2.0))
 
 

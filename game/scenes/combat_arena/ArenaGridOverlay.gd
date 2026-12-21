@@ -177,9 +177,15 @@ func _draw() -> void:
 		var rx := float(post_i) * 76.0
 		draw_line(Vector2(rx, FLOOR_Y - 58.0), Vector2(rx, FLOOR_Y), Color(0.15, 0.18, 0.24, 0.65), 3.0)
 
-	# Drifting floor-level ink mist band
+	# Drifting dual-band floor-level moonlit ink mist
 	var mist_shift := sin(_time * 0.42) * 36.0
-	draw_rect(Rect2(-ARENA_HALF_WIDTH + mist_shift, FLOOR_Y - 40.0, ARENA_HALF_WIDTH * 2.0, 40.0), Color(0.20, 0.26, 0.35, 0.15), true)
+	draw_rect(Rect2(-ARENA_HALF_WIDTH + mist_shift, FLOOR_Y - 40.0, ARENA_HALF_WIDTH * 2.0, 40.0), Color(0.20, 0.26, 0.35, 0.14), true)
+	var mist_shift2 := cos(_time * 0.28) * 52.0
+	draw_rect(Rect2(-ARENA_HALF_WIDTH + mist_shift2, FLOOR_Y - 22.0, ARENA_HALF_WIDTH * 2.0, 22.0), Color(0.32, 0.40, 0.54, 0.10), true)
+
+	# Elevated One-Way Wooden Dojo Balconies (x = ±340, y = 414, width = 210px)
+	for plat_x: float in [-340.0, 340.0]:
+		_draw_elevated_dojo_platform(plat_x, FLOOR_Y - 146.0, 210.0)
 
 	# === F1 Engineering Ruler Height Lines (1m..5m) ===
 	if CombatDirector.show_hitboxes:
@@ -312,8 +318,41 @@ func _draw_fluttering_banner(top_anchor: Vector2, seed_f: float) -> void:
 	draw_line(top_anchor + Vector2(sway1 * 0.4, 18.0), top_anchor + Vector2(sway2 * 0.7, h - 22.0), Color(0.85, 0.68, 0.34, 0.35), 2.0)
 
 
+func _draw_elevated_dojo_platform(cx: float, top_y: float, width: float) -> void:
+	var half_w := width * 0.5
+	# Dark timber diagonal support brackets connecting to courtyard beams
+	var bracket_col := Color(0.14, 0.16, 0.22, 0.92)
+	draw_line(Vector2(cx - half_w + 18.0, top_y + 14.0), Vector2(cx - half_w + 46.0, top_y + 42.0), bracket_col, 4.5, true)
+	draw_line(Vector2(cx + half_w - 18.0, top_y + 14.0), Vector2(cx + half_w - 46.0, top_y + 42.0), bracket_col, 4.5, true)
+	draw_rect(Rect2(cx - half_w + 42.0, top_y + 14.0, 8.0, FLOOR_Y - top_y - 14.0), Color(0.11, 0.13, 0.18, 0.55), true)
+	draw_rect(Rect2(cx + half_w - 50.0, top_y + 14.0, 8.0, FLOOR_Y - top_y - 14.0), Color(0.11, 0.13, 0.18, 0.55), true)
+
+	# Beveled wooden deck slab + crimson lacquer underside accent
+	draw_rect(Rect2(cx - half_w, top_y, width, 13.0), Color(0.22, 0.25, 0.32, 0.98), true)
+	draw_rect(Rect2(cx - half_w + 4.0, top_y + 13.0, width - 8.0, 4.0), Color(0.50, 0.16, 0.18, 0.92), true)
+	# Crisp moonlit specular footing line (signals standable one-way ledge!)
+	draw_line(Vector2(cx - half_w, top_y), Vector2(cx + half_w, top_y), Color(0.66, 0.78, 0.92, 0.95), 2.5)
+	for seam in range(-2, 3):
+		var sx := cx + float(seam) * 42.0
+		draw_line(Vector2(sx, top_y + 1.0), Vector2(sx, top_y + 12.0), Color(0.11, 0.13, 0.18, 0.65), 1.2)
+
+	# Tiny warm under-hanging paper lantern on inner edge
+	var lx := cx + (half_w - 14.0 if cx < 0.0 else -half_w + 14.0)
+	var sway := sin(_time * 2.2 + cx * 0.01) * 2.5
+	var ly := top_y + 28.0
+	draw_line(Vector2(lx, top_y + 15.0), Vector2(lx + sway, ly - 7.0), Color(0.45, 0.40, 0.36), 1.2)
+	var flicker := 0.85 + 0.15 * sin(_time * 7.2 + cx)
+	draw_circle(Vector2(lx + sway, ly), 22.0, Color(1.0, 0.54, 0.20, 0.12 * flicker))
+	draw_rect(Rect2(lx + sway - 5.0, ly - 7.0, 10.0, 14.0), Color(0.92, 0.34, 0.20, 0.92), true)
+	draw_rect(Rect2(lx + sway - 2.5, ly - 4.0, 5.0, 8.0), Color(1.0, 0.88, 0.52, 0.92 * flicker), true)
+
+
 func _draw_ground_shadow(actor_pos: Vector2, base_radius: float) -> void:
-	var height := maxf(0.0, FLOOR_Y - actor_pos.y)
+	var surface_y := FLOOR_Y
+	var plat_y := FLOOR_Y - 146.0
+	if actor_pos.y <= plat_y + 6.0 and (absf(actor_pos.x + 340.0) <= 108.0 or absf(actor_pos.x - 340.0) <= 108.0):
+		surface_y = plat_y
+	var height := maxf(0.0, surface_y - actor_pos.y)
 	var factor := clampf(1.0 - height / 360.0, 0.25, 1.0)
 	var rx := base_radius * factor
 	var ry := 6.5 * factor
@@ -321,5 +360,5 @@ func _draw_ground_shadow(actor_pos: Vector2, base_radius: float) -> void:
 	var segs := 16
 	for i in range(segs):
 		var a := float(i) / float(segs) * TAU
-		pts.append(Vector2(actor_pos.x + cos(a) * rx, FLOOR_Y + 2.0 + sin(a) * ry))
+		pts.append(Vector2(actor_pos.x + cos(a) * rx, surface_y + 2.0 + sin(a) * ry))
 	draw_colored_polygon(pts, Color(0.02, 0.03, 0.05, 0.60 * factor))

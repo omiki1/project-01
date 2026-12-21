@@ -332,5 +332,75 @@ func _run_all() -> void:
 	await _step_frames(14)
 	_assert(_arena.slash_vfx.get_pending_delayed_count() == 0, "Delayed anime cross-cuts fire and drain cleanly")
 
+	# T19: Elevated One-Way Wooden Platform landing & S+Space drop-through
+	_arena.reset_arena()
+	_arena.spawn_wave(1)
+	_player.global_position = Vector2(340.0, CombatArena.PLATFORM_Y - 12.0)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	await _step_frames(10)
+	var landed_on_plat := _player.runtime.is_grounded and absf(_player.global_position.y - CombatArena.PLATFORM_Y) <= 6.0
+	_assert(landed_on_plat, "Player lands cleanly on elevated one-way dojo platform (y=%.1f)" % _player.global_position.y)
+	_player.inject_test_input(&"jump", Vector2i(0, 1))
+	await _step_frames(22)
+	_assert(_player.global_position.y >= CombatArena.FLOOR_Y - 6.0, "S+Space drops player cleanly through one-way platform back to main floor (y=%.1f)" % _player.global_position.y)
+
+	# T20: Interactive Destructible Dojo Lantern Pillar shatters & deals +28 poise shock to nearby guard
+	_arena.reset_arena()
+	_arena.spawn_wave(3)
+	await _step_frames(2)
+	var g_prop := _arena.enemy_container.get_child(0) as EnemyController
+	var right_prop := _arena.prop_container.get_child(1) as BreakableProp
+	g_prop.global_position = Vector2(right_prop.global_position.x - 62.0, CombatArena.FLOOR_Y)
+	g_prop.reset_physics_interpolation()
+	var poise_pre := g_prop.runtime.poise
+	right_prop.take_hit(2, 1)
+	_assert(right_prop.broken and g_prop.runtime.poise == poise_pre - 28, "Shattering lantern pillar deals +28 bonus poise damage to nearby ArmoredGuard (%d -> %d)" % [poise_pre, g_prop.runtime.poise])
+
+	# T21: StrikerGrunt vertical leap AI pursues player on elevated platform & triggers Anti-Air on intercept
+	_arena.reset_arena()
+	_arena.spawn_wave(2)
+	await _step_frames(2)
+	var g_leap := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(340.0, CombatArena.PLATFORM_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	g_leap.global_position = Vector2(230.0, CombatArena.FLOOR_Y)
+	g_leap.reset_physics_interpolation()
+	var saw_leap := false
+	for _f in range(22):
+		await _step_frames(1)
+		if g_leap.state == EnemyController.State.LEAPING and g_leap.global_position.y < CombatArena.FLOOR_Y - 24.0:
+			saw_leap = true
+			break
+	_assert(saw_leap, "StrikerGrunt leaps vertically toward player on elevated platform (y=%.1f)" % g_leap.global_position.y)
+	var aa_out := g_leap.receive_hit(light_eff, 1, &"air_x1", _player.global_position)
+	_assert(bool(aa_out.get("launched", false)) and g_leap.state == EnemyController.State.LAUNCHED, "Intercepting leaping StrikerGrunt mid-air triggers Anti-Air instant launch")
+
+	# T22: ShadowRonin elite backstep-dodges repeated grounded spam and chains into counter-slash telegraph
+	_arena.reset_arena()
+	_arena.spawn_wave(6)
+	await _step_frames(2)
+	var ronin := _arena.enemy_container.get_child(0) as EnemyController
+	ronin.global_position = Vector2(60.0, CombatArena.FLOOR_Y)
+	ronin.reset_physics_interpolation()
+	ronin.receive_hit(light_eff, 1, &"ground_x1", Vector2(0.0, CombatArena.FLOOR_Y))
+	var evade_out := ronin.receive_hit(light_eff, 1, &"ground_x2", Vector2(0.0, CombatArena.FLOOR_Y))
+	var evaded_now := bool(evade_out.get("evaded", false)) and ronin.state == EnemyController.State.EVADE_BACKSTEP
+	await _step_frames(14)
+	_assert(evaded_now and ronin.global_position.x > 120.0 and ronin.state == EnemyController.State.ATTACK_TELEGRAPH, "ShadowRonin elite backstep-dodges away (x=%.1f) and chains into red-flash counter telegraph" % ronin.global_position.x)
+
+	# T23: Attack Token Director enforces stagger & max melee cap cleanly
+	CombatDirector.reset_arena_state()
+	var tok1 := CombatDirector.request_attack_token(9001, false)
+	var tok2_too_soon := CombatDirector.request_attack_token(9002, false)
+	CombatDirector.physics_frame += CombatDirector.MIN_ATTACK_STAGGER_FRAMES
+	var tok2_ok := CombatDirector.request_attack_token(9002, false)
+	CombatDirector.physics_frame += CombatDirector.MIN_ATTACK_STAGGER_FRAMES
+	var tok3_capped := CombatDirector.request_attack_token(9003, false)
+	CombatDirector.release_attack_token(9001)
+	CombatDirector.release_attack_token(9002)
+	_assert(tok1 and (not tok2_too_soon) and tok2_ok and (not tok3_capped) and CombatDirector.get_active_token_count() == 0, "Attack Token Director enforces stagger gap, 2-grunt cap, and clean release")
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

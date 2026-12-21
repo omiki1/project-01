@@ -5,11 +5,15 @@ enum Archetype {
 	TRAINING_DUMMY,
 	STRIKER_GRUNT,
 	ARMORED_GUARD,
+	SHADOW_RONIN,
 }
 
 enum State {
 	IDLE,
 	APPROACH,
+	JUMP_TELEGRAPH,
+	LEAPING,
+	EVADE_BACKSTEP,
 	ATTACK_TELEGRAPH,
 	ATTACK_ACTIVE,
 	ATTACK_RECOVERY,
@@ -57,6 +61,12 @@ var _dead_cleanup_frames: int = 0
 var _wall_bounce_armed: bool = false
 var _wall_bounce_used: bool = false
 var _otg_used: bool = false
+var _jump_cooldown_frames: int = 0
+var _drop_through_frames: int = 0
+var _evade_cooldown_frames: int = 0
+var _evade_dir: int = -1
+var _spam_pressure_count: int = 0
+var _spam_decay_frames: int = 0
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -75,11 +85,13 @@ var _body_shape: CollisionShape2D
 
 var target_player: PlayerController = null
 var slash_vfx: SlashVfx = null
+var afterimage_pool: AfterimagePool = null
+var prop_container: Node = null
 
 
 func _ready() -> void:
 	collision_layer = 1 << 2 # Layer 3: EnemyBody
-	collision_mask = 1 << 0  # Layer 1: WorldStatic
+	collision_mask = (1 << 0) | (1 << 8) # Layer 1: WorldStatic + Layer 9: OneWayPlatforms
 	floor_snap_length = 8.0
 
 	_body_shape = CollisionShape2D.new()
@@ -119,6 +131,13 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 	_idle_since_hit_frames = 0
 	_attack_cooldown_frames = 25
 	_telegraph_glint_fired = false
+	_jump_cooldown_frames = 0
+	_drop_through_frames = 0
+	_evade_cooldown_frames = 0
+	_spam_pressure_count = 0
+	_spam_decay_frames = 0
+	collision_mask = (1 << 0) | (1 << 8)
+	CombatDirector.release_attack_token(get_instance_id())
 
 	var sprite_scale := 2.0
 	var tint := Color.WHITE
@@ -150,6 +169,18 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			attack_box_offset = Vector2(72.0, -56.0)
 			sprite_scale = 2.25
 			tint = Color(1.0, 0.88, 0.65, 1.0)
+		Archetype.SHADOW_RONIN:
+			runtime.reset(210, 60, -1)
+			move_speed = 295.0
+			attack_range = 128.0
+			telegraph_frames = 20
+			active_frames = 5
+			recovery_frames = 18
+			attack_damage = 16
+			attack_box_size = Vector2(124.0, 66.0)
+			attack_box_offset = Vector2(72.0, -52.0)
+			sprite_scale = 2.05
+			tint = Color(0.88, 0.56, 0.72, 1.0)
 
 	if animator != null:
 		# Martial Hero 1 faces right in source sheet (+1).
@@ -171,7 +202,13 @@ func get_archetype_label() -> String:
 			return "高速杂兵 Grunt"
 		Archetype.ARMORED_GUARD:
 			return "重甲兵 Guard"
+		Archetype.SHADOW_RONIN:
+			return "影武精英 Ronin"
 	return "Enemy"
+
+
+func _exit_tree() -> void:
+	CombatDirector.release_attack_token(get_instance_id())
 
 
 func get_state_name() -> String:
@@ -196,6 +233,18 @@ func step_combat_tick(delta: float) -> void:
 	_idle_since_hit_frames += 1
 	if _attack_cooldown_frames > 0:
 		_attack_cooldown_frames -= 1
+	if _jump_cooldown_frames > 0:
+		_jump_cooldown_frames -= 1
+	if _evade_cooldown_frames > 0:
+		_evade_cooldown_frames -= 1
+	if _spam_decay_frames > 0:
+		_spam_decay_frames -= 1
+		if _spam_decay_frames == 0:
+			_spam_pressure_count = 0
+	if _drop_through_frames > 0:
+		_drop_through_frames -= 1
+		if _drop_through_frames == 0:
+			collision_mask = (1 << 0) | (1 << 8)
 	if runtime.invuln_frames > 0:
 		runtime.invuln_frames -= 1
 	if runtime.exposed_back_frames > 0:
@@ -225,6 +274,12 @@ func step_combat_tick(delta: float) -> void:
 			_tick_idle(delta)
 		State.APPROACH:
 			_tick_approach(delta)
+		State.JUMP_TELEGRAPH:
+			_tick_jump_telegraph(delta)
+		State.LEAPING:
+			_tick_leaping(delta)
+		State.EVADE_BACKSTEP:
+			_tick_evade_backstep(delta)
 		State.ATTACK_TELEGRAPH:
 			_tick_attack_telegraph(delta)
 		State.ATTACK_ACTIVE:
@@ -270,6 +325,16 @@ func step_combat_tick(delta: float) -> void:
 		_enter_state(State.AIR_JUGGLED)
 		CombatDirector.wall_bounced.emit(self, global_position + Vector2(0.0, -52.0), normal_x)
 		CombatDirector.camera_impulse_requested.emit(0.45, 0.04, 0.0, Vector2(-normal_x * 14.0, 0.0))
+
+	# Knockback Prop Shatter: slamming a launched/hitstunned enemy into a dojo lantern pillar shatters it!
+	if prop_container != null and absf(pre_move_vx) >= 165.0 and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE]:
+		var my_rect := hurtbox.get_world_rect()
+		for p_child: Node in prop_container.get_children():
+			if p_child is BreakableProp:
+				var prop := p_child as BreakableProp
+				if not prop.broken and my_rect.intersects(prop.get_world_rect()):
+					prop.take_hit(2, 1 if pre_move_vx > 0.0 else -1)
+					break
 
 	# Landing transitions for airborne hurt states
 	if now_floor:
@@ -324,22 +389,87 @@ func _tick_approach(delta: float) -> void:
 		_enter_state(State.IDLE)
 		return
 	var dx := target_player.global_position.x - global_position.x
+	var dy := target_player.global_position.y - global_position.y # negative when player is higher
 	runtime.facing = 1 if dx >= 0.0 else -1
 	animator.set_facing(runtime.facing)
+
+	# Drop down through elevated one-way platform if player is below
+	if is_on_floor() and global_position.y < CombatArena.FLOOR_Y - 40.0 and dy > 60.0 and _drop_through_frames <= 0:
+		_drop_through_frames = 10
+		collision_mask = 1 << 0
+		global_position.y += 3.0
+		velocity.y = 120.0
+		return
+
+	# Vertical Leap AI: StrikerGrunt & ShadowRonin leap onto elevated platforms or intercept high players!
+	var can_leap_archetype := archetype in [Archetype.STRIKER_GRUNT, Archetype.SHADOW_RONIN]
+	if can_leap_archetype and is_on_floor() and _jump_cooldown_frames <= 0 and dy < -76.0 and absf(dx) <= 220.0 and absf(dx) >= 20.0:
+		_enter_state(State.JUMP_TELEGRAPH)
+		return
 
 	# Keep pursuing player's landing X even while player is airborne (AC-07 Ninja Gaiden crowd pressure!)
 	if absf(dx) > attack_range * 0.85:
 		velocity.x = float(runtime.facing) * move_speed
 		animator.play(&"Run")
 	else:
-		velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
-		animator.play(&"Idle")
-		var player_reachable_y := absf(target_player.global_position.y - global_position.y) < 72.0
+		var player_reachable_y := absf(dy) < 72.0
 		if _attack_cooldown_frames <= 0 and player_reachable_y:
-			_start_enemy_attack()
-			return
+			var is_elite := archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
+			if CombatDirector.request_attack_token(get_instance_id(), is_elite):
+				_start_enemy_attack()
+				return
+			# Denied token: maintain subtle peripheral circling pressure instead of freezing
+			velocity.x = move_toward(velocity.x, -float(runtime.facing) * 52.0, 1100.0 * delta)
+			animator.play(&"Run")
+		else:
+			velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+			animator.play(&"Idle")
 
 	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+
+
+func _tick_jump_telegraph(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.play(&"Idle")
+	animator.set_squash_stretch(1.24, 0.76, runtime.facing)
+	if _state_frame >= 7:
+		if target_player != null:
+			var dx := target_player.global_position.x - global_position.x
+			runtime.facing = 1 if dx >= 0.0 else -1
+			animator.set_facing(runtime.facing)
+		velocity = Vector2(float(runtime.facing) * 265.0, -640.0)
+		runtime.is_grounded = false
+		_jump_cooldown_frames = 75
+		if slash_vfx != null:
+			slash_vfx.spawn_dust_ring(global_position, 0.65)
+		_enter_state(State.LEAPING)
+
+
+func _tick_leaping(delta: float) -> void:
+	velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.play(&"Jump" if velocity.y < 0.0 else &"Fall")
+	if is_on_floor() and _state_frame >= 6:
+		if slash_vfx != null:
+			slash_vfx.spawn_dust_ring(global_position, 0.55)
+		_enter_state(State.APPROACH)
+
+
+func _tick_evade_backstep(delta: float) -> void:
+	velocity.x = float(_evade_dir) * 620.0
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	animator.play(&"Run")
+	animator.set_squash_stretch(1.24, 0.80, runtime.facing)
+	animator.set_lean_angle(0.22 * float(_evade_dir))
+	if _state_frame % 2 == 0 and afterimage_pool != null and animator != null:
+		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.18, 0.44, 0.90), 0.28)
+	if _state_frame >= 11:
+		velocity.x *= 0.25
+		if target_player != null:
+			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
+			animator.set_facing(runtime.facing)
+		CombatDirector.request_attack_token(get_instance_id(), true)
+		_start_enemy_attack()
 
 
 func _start_enemy_attack() -> void:
@@ -458,6 +588,8 @@ func _tick_wakeup(delta: float) -> void:
 func _enter_state(next_state: State) -> void:
 	state = next_state
 	_state_frame = 0
+	if next_state not in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
+		CombatDirector.release_attack_token(get_instance_id())
 	if next_state != State.ATTACK_ACTIVE and hitbox != null:
 		hitbox.deactivate()
 	if animator != null:
@@ -487,8 +619,37 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	if is_back_break:
 		runtime.exposed_back_frames = 0
 
+	# Elite Evasive Counter AI (ShadowRonin): backstep-dodges repeated grounded spam when holding poise!
+	if archetype == Archetype.SHADOW_RONIN and runtime.poise > 0 and _evade_cooldown_frames <= 0 and is_on_floor() \
+		and state in [State.IDLE, State.APPROACH, State.GROUND_HITSTUN, State.ATTACK_RECOVERY] \
+		and not is_counter_break and not is_back_break \
+		and move_id not in [&"flash_counter", &"ground_iaido_hold_y", &"enemy_step_stomp", &"prop_shatter"]:
+		_spam_pressure_count += 1
+		_spam_decay_frames = 85
+		if _spam_pressure_count >= 2:
+			_spam_pressure_count = 0
+			_evade_cooldown_frames = 140
+			runtime.invuln_frames = 10
+			var away_dir := attacker_facing # Away from attacker facing +1 is +1 (right); flip if near wall!
+			var wall_margin := ArenaGridOverlay.ARENA_HALF_WIDTH - 150.0
+			if (away_dir < 0 and global_position.x < -wall_margin) or (away_dir > 0 and global_position.x > wall_margin):
+				away_dir = -away_dir
+			_evade_dir = away_dir
+			var from_pos := global_position
+			_enter_state(State.EVADE_BACKSTEP)
+			if afterimage_pool != null and animator != null:
+				afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.18, 0.44, 0.94), 0.30)
+			CombatDirector.enemy_evaded.emit(self, from_pos, from_pos + Vector2(float(_evade_dir) * 124.0, 0.0))
+			return {"ignored": true, "evaded": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
+
+	# Anti-Air interception bonus when striking a leaping enemy out of mid-air!
+	var is_anti_air := state == State.LEAPING
+	var bonus_poise := 15 if is_anti_air else 0
+	if is_anti_air:
+		CombatDirector.anti_air_triggered.emit(self, global_position + Vector2(0.0, -56.0))
+
 	var poise_mult := 2.2 if is_counter_break else (2.0 if is_back_break else 1.0)
-	var effective_poise_dmg := int(round(float(effect.poise_damage) * poise_mult))
+	var effective_poise_dmg := int(round(float(effect.poise_damage + bonus_poise) * poise_mult))
 
 	# Poise-broken damage amplification (1.35x) + Counter bonus (1.25x)
 	var dmg_mult := 1.0
@@ -545,7 +706,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		runtime.juggle_points += maxi(1, effect.juggle_cost)
 		velocity = Vector2(effect.slam_velocity.x * float(attacker_facing), effect.slam_velocity.y)
 		_enter_state(State.SLAMMED_FALL)
-	elif effect.is_launcher or (is_counter_break and runtime.poise == 0 and effect.poise_damage >= 20):
+	elif effect.is_launcher or is_anti_air or (is_counter_break and runtime.poise == 0 and effect.poise_damage >= 20):
 		runtime.juggle_points = maxi(1, runtime.juggle_points + maxi(1, effect.juggle_cost))
 		var lift := runtime.juggle_lift_scale()
 		var launch_v := effect.launch_velocity if effect.is_launcher else Vector2(70.0, -540.0)
@@ -599,10 +760,10 @@ func _resolve_enemy_hitbox() -> void:
 func _draw() -> void:
 	# Floating status bars (HP + segmented Poise + Poise-Broken / Back-Weakpoint / Counter-Telegraph markers)
 	var bar_w := 70.0
-	var top_y := -130.0 if archetype == Archetype.ARMORED_GUARD else -114.0
+	var top_y := -130.0 if archetype == Archetype.ARMORED_GUARD else -118.0
 	var hp_ratio := 1.0 if archetype == Archetype.TRAINING_DUMMY else clampf(float(runtime.hp) / float(maxi(1, runtime.max_hp)), 0.0, 1.0)
 	draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y - 1.0, bar_w + 2.0, 8.0), Color(0.04, 0.05, 0.08, 0.90), true)
-	var hp_col := Color(0.36, 0.82, 0.96) if archetype == Archetype.TRAINING_DUMMY else Color(0.94, 0.28, 0.34)
+	var hp_col := Color(0.36, 0.82, 0.96) if archetype == Archetype.TRAINING_DUMMY else (Color(0.92, 0.24, 0.56) if archetype == Archetype.SHADOW_RONIN else Color(0.94, 0.28, 0.34))
 	draw_rect(Rect2(-bar_w * 0.5, top_y, bar_w * hp_ratio, 6.0), hp_col, true)
 
 	if runtime.max_poise > 0:

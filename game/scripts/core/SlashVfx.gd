@@ -29,6 +29,19 @@ class SparkParticle:
 	var gravity: float = 960.0
 
 
+class DebrisChunk:
+	extends RefCounted
+	var pos: Vector2
+	var vel: Vector2
+	var rot: float = 0.0
+	var ang_vel: float = 0.0
+	var half_size: Vector2 = Vector2(8.0, 3.5)
+	var color: Color = Color(0.54, 0.18, 0.20)
+	var edge_color: Color = Color(1.0, 0.72, 0.32)
+	var age: float = 0.0
+	var duration: float = 0.58
+
+
 class DelayedCut:
 	extends RefCounted
 	var delay: float = 0.08
@@ -51,6 +64,7 @@ class AdditiveCanvas:
 
 var _effects: Array[ActiveEffect] = []
 var _sparks: Array[SparkParticle] = []
+var _debris: Array[DebrisChunk] = []
 var _delayed_cuts: Array[DelayedCut] = []
 var _additive_layer: AdditiveCanvas
 var _rng := RandomNumberGenerator.new()
@@ -79,6 +93,9 @@ func _ready() -> void:
 	CombatDirector.back_break_triggered.connect(_on_back_break)
 	CombatDirector.enemy_stepped.connect(_on_enemy_stepped)
 	CombatDirector.blink_chased.connect(_on_blink_chased)
+	CombatDirector.enemy_evaded.connect(_on_enemy_evaded)
+	CombatDirector.anti_air_triggered.connect(_on_anti_air)
+	CombatDirector.prop_shattered.connect(_on_prop_shattered)
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 
 
@@ -196,6 +213,72 @@ func _on_blink_chased(_player: Node, from_pos: Vector2, to_pos: Vector2) -> void
 	_redraw_both()
 
 
+func _on_enemy_evaded(_enemy: Node, from_pos: Vector2, to_pos: Vector2) -> void:
+	spawn_glint_star(from_pos + Vector2(0.0, -56.0), Color(1.0, 0.92, 0.96), Color(1.0, 0.20, 0.44), 58.0, 0.18)
+	spawn_shockwave(from_pos + Vector2(0.0, -52.0), 74.0, Color(1.0, 0.24, 0.48), 0.20)
+	var fx := ActiveEffect.new()
+	fx.kind = &"blink_warp"
+	fx.pos = from_pos
+	fx.rect = Rect2(to_pos, Vector2.ZERO)
+	fx.duration = 0.20
+	fx.primary_color = Color(1.0, 0.90, 0.96, 0.92)
+	fx.secondary_color = Color(1.0, 0.22, 0.46, 0.68)
+	fx.glow_color = Color(0.86, 0.12, 0.34, 0.30)
+	_effects.append(fx)
+	_redraw_both()
+
+
+func _on_anti_air(_target: Node, world_pos: Vector2) -> void:
+	spawn_impact_star(world_pos, 96.0, Color(0.96, 1.0, 1.0), Color(0.24, 0.94, 1.0), 0.24)
+	spawn_shockwave(world_pos, 108.0, Color(0.32, 0.96, 1.0), 0.26)
+	spawn_spark_burst(world_pos, Vector2(0.0, -280.0), 16, Color(0.65, 0.98, 1.0), Color(1.0, 0.92, 0.48))
+
+
+func _on_prop_shattered(_prop: Node, world_pos: Vector2, hit_dir: int) -> void:
+	# Ground-hugging ember shockwave + rotating crimson-wood splinters & stone chunks (never clips below floor!)
+	spawn_impact_star(world_pos + Vector2(0.0, -8.0), 62.0, Color(1.0, 0.94, 0.72), Color(1.0, 0.48, 0.16), 0.22)
+	var gw := ActiveEffect.new()
+	gw.kind = &"ground_wave"
+	gw.pos = Vector2(world_pos.x, FLOOR_Y - 2.0)
+	gw.scale_factor = 148.0
+	gw.duration = 0.30
+	gw.primary_color = Color(1.0, 0.76, 0.28, 0.88)
+	gw.secondary_color = Color(1.0, 0.40, 0.16, 0.58)
+	_effects.append(gw)
+	spawn_dust_ring(Vector2(world_pos.x, FLOOR_Y), 1.35)
+	spawn_spark_burst(Vector2(world_pos.x, FLOOR_Y - 46.0), Vector2(float(hit_dir) * 210.0, -310.0), 18, Color(1.0, 0.90, 0.48), Color(1.0, 0.48, 0.16))
+	_spawn_prop_debris(Vector2(world_pos.x, FLOOR_Y - 48.0), hit_dir)
+
+
+func _spawn_prop_debris(origin: Vector2, hit_dir: int) -> void:
+	for i in range(14):
+		var d := DebrisChunk.new()
+		d.pos = origin + Vector2(_rng.randf_range(-16.0, 16.0), _rng.randf_range(-34.0, 20.0))
+		var vx := float(hit_dir) * _rng.randf_range(90.0, 310.0) + _rng.randf_range(-130.0, 130.0)
+		var vy := _rng.randf_range(-440.0, -170.0)
+		d.vel = Vector2(vx, vy)
+		d.rot = _rng.randf_range(0.0, TAU)
+		d.ang_vel = _rng.randf_range(-14.0, 14.0)
+		if i % 3 == 0:
+			# Dark stone cap/pedestal chunk
+			d.half_size = Vector2(_rng.randf_range(5.5, 9.0), _rng.randf_range(4.5, 7.0))
+			d.color = Color(0.24, 0.27, 0.34, 0.98)
+			d.edge_color = Color(0.66, 0.74, 0.84, 0.85)
+		elif i % 3 == 1:
+			# Crimson-lacquered wood splinter
+			d.half_size = Vector2(_rng.randf_range(10.0, 16.0), _rng.randf_range(2.6, 4.2))
+			d.color = Color(0.62, 0.18, 0.20, 0.98)
+			d.edge_color = Color(1.0, 0.56, 0.30, 0.90)
+		else:
+			# Torn glowing paper-lantern ember scrap
+			d.half_size = Vector2(_rng.randf_range(6.0, 9.5), _rng.randf_range(4.0, 6.0))
+			d.color = Color(1.0, 0.72, 0.24, 0.96)
+			d.edge_color = Color(1.0, 0.96, 0.72, 0.95)
+		d.duration = _rng.randf_range(0.45, 0.75)
+		_debris.append(d)
+	_redraw_both()
+
+
 func _on_enemy_defeated(_enemy: Node, world_pos: Vector2) -> void:
 	spawn_impact_star(world_pos, 98.0, Color(1.0, 0.55, 0.58), Color(0.92, 0.22, 0.34), 0.32)
 	spawn_shockwave(world_pos, 114.0, Color(0.96, 0.34, 0.44), 0.36)
@@ -229,7 +312,7 @@ func get_pending_delayed_count() -> int:
 
 
 func _process(delta: float) -> void:
-	if _effects.is_empty() and _sparks.is_empty() and _delayed_cuts.is_empty():
+	if _effects.is_empty() and _sparks.is_empty() and _debris.is_empty() and _delayed_cuts.is_empty():
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 
@@ -258,12 +341,27 @@ func _process(delta: float) -> void:
 		if sp.age < sp.duration:
 			sp.vel.y += sp.gravity * real_delta
 			sp.pos += sp.vel * real_delta
-			if sp.pos.y > FLOOR_Y:
-				sp.pos.y = FLOOR_Y
+			if sp.pos.y > FLOOR_Y - 2.0:
+				sp.pos.y = FLOOR_Y - 2.0
 				sp.vel.y = -absf(sp.vel.y) * 0.48
 				sp.vel.x *= 0.74
 			alive_sparks.append(sp)
 	_sparks = alive_sparks
+
+	var alive_debris: Array[DebrisChunk] = []
+	for d: DebrisChunk in _debris:
+		d.age += real_delta
+		if d.age < d.duration:
+			d.vel.y += 1180.0 * real_delta
+			d.pos += d.vel * real_delta
+			d.rot += d.ang_vel * real_delta
+			if d.pos.y > FLOOR_Y - 3.0:
+				d.pos.y = FLOOR_Y - 3.0
+				d.vel.y = -absf(d.vel.y) * 0.36
+				d.vel.x *= 0.70
+				d.ang_vel *= 0.65
+			alive_debris.append(d)
+	_debris = alive_debris
 
 	queue_redraw()
 	if _additive_layer != null:
@@ -464,6 +562,7 @@ func spawn_telegraph_glint(world_pos: Vector2) -> void:
 func clear_all() -> void:
 	_effects.clear()
 	_sparks.clear()
+	_debris.clear()
 	_delayed_cuts.clear()
 	_redraw_both()
 
@@ -501,6 +600,18 @@ func _draw() -> void:
 				var wp := fx.pos + Vector2(float(k) * 18.0 * (1.0 + t * 0.6), -lerpf(12.0, 74.0, t) - absf(float(k)) * 8.0)
 				draw_circle(wp, lerpf(18.0, 6.0, t), Color(fx.primary_color.r, fx.primary_color.g, fx.primary_color.b, alpha))
 
+	# Opaque rotating crimson-wood splinters, stone chunks & torn lantern scraps
+	for d: DebrisChunk in _debris:
+		var dt := clampf(d.age / d.duration, 0.0, 1.0)
+		var da := 1.0 if dt < 0.65 else (1.0 - (dt - 0.65) / 0.35)
+		var cs := cos(d.rot)
+		var sn := sin(d.rot)
+		var rx := Vector2(cs, sn) * d.half_size.x
+		var ry := Vector2(-sn, cs) * d.half_size.y
+		var poly := PackedVector2Array([d.pos - rx - ry, d.pos + rx - ry, d.pos + rx + ry, d.pos - rx + ry])
+		draw_colored_polygon(poly, Color(d.color.r, d.color.g, d.color.b, d.color.a * da))
+		draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]]), Color(d.edge_color.r, d.edge_color.g, d.edge_color.b, d.edge_color.a * da), 1.4, true)
+
 
 ## Additive-blended pass (BLEND_MODE_ADD): radiant luminous blade trails, stars, beams, pillars & sparks!
 func _draw_additive(canvas: Node2D) -> void:
@@ -519,6 +630,18 @@ func _draw_additive(canvas: Node2D) -> void:
 					canvas.draw_line(fx.pos + Vector2(-w, 0.0), fx.pos + Vector2(w, 0.0), Color(fx.secondary_color.r, fx.secondary_color.g, fx.secondary_color.b, glow_a), 6.0)
 			&"dust_ring", &"spawn_wisp":
 				pass
+			&"ground_wave":
+				# Upper-hemisphere ground-skimming elliptical shockwave (strictly above FLOOR_Y!)
+				var rx := lerpf(24.0, fx.scale_factor, pow(t, 0.48))
+				var ry := rx * 0.34
+				var pts := PackedVector2Array()
+				var pts_inner := PackedVector2Array()
+				for s in range(19):
+					var ang := lerpf(PI, TAU, float(s) / 18.0)
+					pts.append(fx.pos + Vector2(cos(ang) * rx, sin(ang) * ry))
+					pts_inner.append(fx.pos + Vector2(cos(ang) * rx * 0.72, sin(ang) * ry * 0.72))
+				canvas.draw_polyline(pts, Color(s_col.r, s_col.g, s_col.b, s_col.a * 0.85), lerpf(7.0, 1.5, t), true)
+				canvas.draw_polyline(pts_inner, Color(p_col.r, p_col.g, p_col.b, p_col.a * 0.90), lerpf(3.4, 0.8, t), true)
 			&"glint_star":
 				var pulse := sin(t * PI)
 				var sz := fx.scale_factor * lerpf(0.25, 1.15, pulse)
@@ -597,8 +720,10 @@ func _draw_additive(canvas: Node2D) -> void:
 				var perp := Vector2(-dir.y, dir.x)
 				var a := fx.pos - dir * half_len
 				var b := fx.pos + dir * half_len
+				a.y = minf(a.y, FLOOR_Y - 1.5)
+				b.y = minf(b.y, FLOOR_Y - 1.5)
 				var thick := lerpf(8.5, 1.0, t)
-				# Tapered diamond blade scar (sharper than blunt line caps!)
+				# Tapered diamond blade scar (sharper than blunt line caps & never clips below floor!)
 				canvas.draw_colored_polygon(PackedVector2Array([a, fx.pos + perp * thick, b, fx.pos - perp * thick]), s_col)
 				canvas.draw_colored_polygon(PackedVector2Array([a, fx.pos + perp * (thick * 0.36), b, fx.pos - perp * (thick * 0.36)]), p_col)
 			&"telegraph":
@@ -746,14 +871,16 @@ func _draw_additive(canvas: Node2D) -> void:
 			_:
 				_draw_luminous_blade_arc(canvas, fx.rect, fx.facing, -0.36 * PI, 0.36 * PI, p_col, s_col, g_col, fx.kind == &"light_up", t)
 
-	# Glowing velocity spark streaks
+	# Glowing velocity spark streaks (clamped strictly above FLOOR_Y so needles never pierce floor!)
 	for sp: SparkParticle in _sparks:
 		var t := clampf(sp.age / sp.duration, 0.0, 1.0)
 		var alpha := 1.0 - t
 		var col := Color(sp.color.r, sp.color.g, sp.color.b, alpha)
-		var tail := sp.pos - sp.vel * 0.032
-		canvas.draw_line(tail, sp.pos, Color(col.r, col.g, col.b, alpha * 0.45), sp.size * 2.2 * (1.0 - t * 0.4), true)
-		canvas.draw_line(tail, sp.pos, col, sp.size * (1.0 - t * 0.5), true)
+		var head := Vector2(sp.pos.x, minf(sp.pos.y, FLOOR_Y - 1.5))
+		var tail := sp.pos - sp.vel * 0.030
+		tail.y = minf(tail.y, FLOOR_Y - 1.5)
+		canvas.draw_line(tail, head, Color(col.r, col.g, col.b, alpha * 0.45), sp.size * 2.1 * (1.0 - t * 0.4), true)
+		canvas.draw_line(tail, head, col, sp.size * (1.0 - t * 0.5), true)
 
 
 func _draw_luminous_blade_arc(

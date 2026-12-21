@@ -42,6 +42,8 @@ func _ready() -> void:
 	CombatDirector.back_break_triggered.connect(_on_back_break)
 	CombatDirector.enemy_stepped.connect(_on_enemy_stepped)
 	CombatDirector.blink_chased.connect(_on_blink_chased)
+	CombatDirector.enemy_evaded.connect(_on_enemy_evaded)
+	CombatDirector.anti_air_triggered.connect(_on_anti_air)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 
 
@@ -72,7 +74,7 @@ func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringNa
 
 
 func _on_armor_clanged(_target: Node, world_pos: Vector2, damage: int) -> void:
-	spawn_text("%d 霸体" % damage, world_pos + Vector2(0.0, -28.0), Vector2(_rng.randf_range(-34.0, 34.0), -82.0), Color(0.92, 0.78, 0.48), 16, 0.58)
+	spawn_text("%d 霸体" % damage, world_pos + Vector2(0.0, -64.0), Vector2(_rng.randf_range(-34.0, 34.0), -82.0), Color(0.96, 0.82, 0.48), 16, 0.58)
 
 
 func _on_poise_broken(_target: Node, world_pos: Vector2) -> void:
@@ -101,6 +103,14 @@ func _on_enemy_stepped(_player: Node, _target: Node, world_pos: Vector2) -> void
 
 func _on_blink_chased(_player: Node, _from_pos: Vector2, to_pos: Vector2) -> void:
 	_spawn_unique_callout("瞬闪追击 BLINK!", to_pos + Vector2(0.0, -112.0), Vector2(0.0, -58.0), Color(0.38, 0.96, 1.0), 16, 0.65)
+
+
+func _on_enemy_evaded(_enemy: Node, from_pos: Vector2, _to_pos: Vector2) -> void:
+	_spawn_unique_callout("影步闪避 EVADE!", from_pos + Vector2(0.0, -160.0), Vector2(0.0, -48.0), Color(1.0, 0.38, 0.58), 18, 0.76)
+
+
+func _on_anti_air(_target: Node, world_pos: Vector2) -> void:
+	_spawn_unique_callout("空斩拦截 ANTI-AIR! +15破韧", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -78.0), Color(0.42, 0.96, 1.0), 17, 0.78)
 
 
 func _on_perfect_dodge(player: Node, _enemy: Node) -> void:
