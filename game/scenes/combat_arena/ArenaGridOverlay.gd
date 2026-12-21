@@ -47,6 +47,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	sync_camera()
+
+
+func sync_camera() -> void:
 	if camera_ref != null:
 		# The camera node follows the actor beyond its limits. Use the visible center.
 		var center := camera_ref.get_screen_center_position()

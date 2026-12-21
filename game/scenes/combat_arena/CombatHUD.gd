@@ -9,7 +9,8 @@ const MUTED := Color("b3c4d8")
 const CYAN := Color("88eefb")
 const KEYBOARD := [["A D", "移动"], ["Space", "跳跃"], ["J", "轻击"], ["K", "重击"], ["L", "瞬步"], ["S + Space", "下落"]]
 const GAMEPAD := [["摇杆", "移动"], ["A", "跳跃"], ["X", "轻击"], ["Y", "重击"], ["B", "瞬步"], ["↓ + A", "下落"]]
-const SHORTCUTS := [["Tab", "出招表"], ["1–6", "切换对手"], ["R", "重置"]]
+const SHORTCUTS := [["Tab", "卷轴"], ["H", "简表"], ["1–6", "对手"], ["R", "重置"], ["Esc", "暂停"]]
+const PAD_SHORTCUTS := [["View", "招式卷轴"], ["Start", "暂停"]]
 
 const GUIDE = [
 	{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4"], "name": "地面轻四段", "kb": "J·J·J·J", "pad": "X·X·X·X", "note": "二连刺与弹墙收刀"},
@@ -207,8 +208,9 @@ func _draw_controls(pad: bool) -> void:
 	for item in (GAMEPAD if pad else KEYBOARD):
 		x += _key_hint(x, y, item, false)
 	x = size.x - 34
-	for i in range(SHORTCUTS.size() - 1, -1, -1):
-		x -= _key_hint(x, y, SHORTCUTS[i], true)
+	var shortcuts := PAD_SHORTCUTS if pad else SHORTCUTS
+	for i in range(shortcuts.size() - 1, -1, -1):
+		x -= _key_hint(x, y, shortcuts[i], true)
 	if player.state == PlayerController.State.PERFECT_DODGE_WINDOW:
 		var prompt := "极限闪避   X / Y  一闪反击" if pad else "极限闪避   J / K  一闪反击"
 		_text(Vector2(size.x * 0.5, 82), prompt, 21, CYAN, HORIZONTAL_ALIGNMENT_CENTER)
@@ -232,7 +234,7 @@ func _draw_guide(pad: bool) -> void:
 	draw_rect(panel, Color("071024f5"))
 	draw_rect(panel, Color("a4865c"), false, 1)
 	_text(Vector2(46, 150), "招 式 谱", 25, GOLD, HORIZONTAL_ALIGNMENT_LEFT, _title)
-	_text(Vector2(464, 148), ("手柄" if pad else "键鼠") + "    Tab / H 收起", 14, PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(Vector2(464, 148), ("手柄" if pad else "键鼠") + "    H 收起", 14, PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
 	var help := "左摇杆移动    A 跳跃    B / RT 瞬步    X 轻击    Y 重击" if pad else "方向键移动    L / Shift 瞬步    J / 左键轻击    K / 右键重击"
 	_text(Vector2(46, 177), help, 13, MUTED)
 	draw_line(Vector2(46, 191), Vector2(464, 191), Color("977e57"))

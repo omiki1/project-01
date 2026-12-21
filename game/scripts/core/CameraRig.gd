@@ -15,7 +15,13 @@ var _zoom_punch: float = 0.0
 var _lift_bias: float = 0.0
 var _punch_offset: Vector2 = Vector2.ZERO
 var _smoothed_lookahead: float = 78.0
-var _rng := RandomNumberGenerator.new()
+var _noise := FastNoiseLite.new()
+var _phase := 0.0
+var _focus_time := -1.0
+var _strike_time := -1.0
+var _impact := Vector2.ZERO
+var _look_dir := 1
+var _turn_frames := 0
 
 
 func _init() -> void:
@@ -23,23 +29,39 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	ignore_rotation = false
 	limit_left = int(arena_left)
 	limit_right = int(arena_right)
 	limit_top = int(arena_top)
 	limit_bottom = int(arena_bottom)
-	_rng.randomize()
+	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_noise.frequency = 1.0
+	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 	CombatDirector.camera_impulse_requested.connect(_on_camera_impulse)
+	CombatDirector.hit_resolved.connect(_on_hit)
+
+
+func _on_hit(attacker: Node, victim: Node, _effect: HitEffectData, move_id: StringName) -> void:
+	if attacker != target_node or not victim is Node2D or _focus_time >= 0 or _strike_time >= 0:
+		return
+	if move_id in [&"ground_x4", &"ground_iaido_hold_y", &"air_slam_y", &"flash_counter"]:
+		_strike_time = 0.0
+		_impact = (victim as Node2D).global_position + Vector2(0, -50)
 
 
 func _on_camera_impulse(trauma: float, zoom_punch: float, lift_bias: float, punch_vec: Vector2) -> void:
-	_trauma = minf(1.0, _trauma + trauma)
+	# Preserve direction on impact without multiplying shake for a multi-target hit.
+	_trauma = minf(1.0, maxf(_trauma, trauma) + minf(_trauma, trauma) * 0.22)
 	_zoom_punch = maxf(_zoom_punch, zoom_punch)
-	_punch_offset += punch_vec
-	if _punch_offset.length() > 28.0:
-		_punch_offset = _punch_offset.normalized() * 28.0
+	if punch_vec.length_squared() >= _punch_offset.length_squared():
+		_punch_offset = punch_vec.limit_length(22.0)
 	if absf(lift_bias) > 0.1:
 		_lift_bias = lift_bias
+
+
+func focus_finisher(impact: Vector2) -> void:
+	_impact = impact
+	_focus_time = 0.0
 
 
 func snap_to_target() -> void:
@@ -48,6 +70,12 @@ func snap_to_target() -> void:
 	var p := target_node.global_position
 	global_position = Vector2(p.x + lookahead_x, floor_y + base_camera_offset_y)
 	offset = Vector2.ZERO
+	_focus_time = -1.0
+	_strike_time = -1.0
+	_look_dir = 1
+	_turn_frames = 0
+	_smoothed_lookahead = lookahead_x
+	rotation = 0
 	zoom = Vector2.ONE
 	_trauma = 0.0
 	_zoom_punch = 0.0
@@ -66,24 +94,46 @@ func _physics_process(delta: float) -> void:
 	if target_node.has_method("get_facing"):
 		facing = int(target_node.call("get_facing"))
 
-	_smoothed_lookahead = lerpf(_smoothed_lookahead, lookahead_x * float(facing), minf(1.0, real_delta * 7.5))
+	_turn_frames = _turn_frames + 1 if facing != _look_dir else 0
+	if _turn_frames >= 8:
+		_look_dir = facing
+		_turn_frames = 0
+	_smoothed_lookahead = lerpf(_smoothed_lookahead, lookahead_x * _look_dir, minf(1.0, real_delta * 7.5))
 
 	var height_above_floor := maxf(0.0, floor_y - target_pos.y)
 	var extra_air_lift := maxf(0.0, height_above_floor - 110.0) * 0.74
 	var desired_y := floor_y + base_camera_offset_y - extra_air_lift + _lift_bias
 	var desired := Vector2(target_pos.x + _smoothed_lookahead, desired_y)
 
-	global_position = global_position.lerp(desired, minf(1.0, real_delta * 11.0))
+	var focus_zoom := 1.0
+	if _focus_time >= 0.0:
+		_focus_time += real_delta
+		var approach := smoothstep(0.0, 0.28, _focus_time)
+		var settle := smoothstep(0.32, 0.95, _focus_time)
+		var chest := target_pos + Vector2(0, -56)
+		var midpoint := chest.lerp(_impact, 0.5)
+		var framing := minf(1.7, 900.0 / maxf(1.0, chest.distance_to(_impact)))
+		focus_zoom = lerpf(1.0, lerpf(maxf(1.0, framing), 2.32, settle), approach)
+		desired = desired.lerp(midpoint.lerp(chest, settle), approach)
+	elif _strike_time >= 0.0:
+		# Brief accent for a combo finisher while other opponents still need to be visible.
+		_strike_time += real_delta
+		var weight := smoothstep(0.0, 0.05, _strike_time) * (1.0 - smoothstep(0.06, 0.3, _strike_time))
+		focus_zoom += 0.08 * weight
+		desired = desired.lerp(_impact, 0.12 * weight)
+		if _strike_time >= 0.3:
+			_strike_time = -1.0
+	global_position = global_position.lerp(desired, 1.0 - exp(-real_delta * 13.0))
 
 	_trauma = maxf(0.0, _trauma - real_delta * 2.9)
 	_zoom_punch = lerpf(_zoom_punch, 0.0, minf(1.0, real_delta * 14.0))
 	_lift_bias = lerpf(_lift_bias, 0.0, minf(1.0, real_delta * 6.5))
 	_punch_offset = _punch_offset.lerp(Vector2.ZERO, minf(1.0, real_delta * 16.0))
 
-	var shake_mag := _trauma * _trauma * 14.0
-	offset = _punch_offset + Vector2(
-		_rng.randf_range(-shake_mag, shake_mag),
-		_rng.randf_range(-shake_mag, shake_mag)
-	)
-	var z := 1.0 + _zoom_punch
+	_phase += real_delta * 23.0
+	var intensity := _trauma * _trauma
+	var shake := Vector2(_noise.get_noise_1d(_phase), _noise.get_noise_1d(_phase + 71.0))
+	offset = (_punch_offset + shake * intensity * 12.0) / focus_zoom
+	rotation = deg_to_rad(1.2) * intensity * _noise.get_noise_1d(_phase + 127.0)
+	var z := focus_zoom + _zoom_punch
 	zoom = Vector2(z, z)

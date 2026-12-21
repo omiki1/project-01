@@ -1,6 +1,9 @@
 class_name CombatArena
 extends Node2D
 
+signal encounter_won(at: Vector2)
+signal wave_cleared(stage: int)
+
 const FLOOR_Y := ArenaGridOverlay.FLOOR_Y
 const ARENA_HALF_WIDTH := ArenaGridOverlay.ARENA_HALF_WIDTH
 const PLAYER_SPAWN := Vector2(-120.0, FLOOR_Y)
@@ -25,6 +28,7 @@ var prop_container: Node2D
 var enemy_container: Node2D
 var combat_hud: CombatHUD
 var debug_hud: DebugHUD
+var session: ArenaSession
 
 var _current_wave: int = 1
 var _gauntlet_active: bool = false
@@ -33,7 +37,7 @@ var _gauntlet_transition_frames: int = 0
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_build_world_bounds()
 
 	arena_grid = ArenaGridOverlay.new()
@@ -126,6 +130,22 @@ func _ready() -> void:
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 
 	spawn_wave(1)
+	# Embedded arenas (including the simulation runner) are controlled by their host.
+	if get_tree().current_scene == self:
+		open_frontend()
+
+
+func open_frontend() -> void:
+	if session != null:
+		return
+	# The prototype's effects and debug layers used ALWAYS for manual frame stepping.
+	# They must also freeze for a real menu pause. Only the session stays interactive.
+	for child in find_children("*", "", true, false):
+		if child.process_mode == Node.PROCESS_MODE_ALWAYS:
+			child.process_mode = Node.PROCESS_MODE_INHERIT
+	session = ArenaSession.new()
+	session.arena = self
+	add_child(session)
 
 
 func _build_breakable_props() -> void:
@@ -198,6 +218,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if session != null and not session.is_fighting():
+		return
 	if not (event is InputEventKey):
 		return
 	var ke := event as InputEventKey
@@ -304,10 +326,13 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	var is_elite := enemy is EnemyController and (enemy as EnemyController).archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
 	if remaining == 0 or is_elite:
 		CombatDirector.trigger_kill_slowmo(pos)
+	if remaining == 0 and (not _gauntlet_active or _gauntlet_stage == 3):
+		encounter_won.emit(pos)
 	if not _gauntlet_active:
 		return
 	if remaining == 0:
 		if _gauntlet_stage < 3:
+			wave_cleared.emit(_gauntlet_stage)
 			_gauntlet_stage += 1
 			_gauntlet_transition_frames = 55
 			player.runtime.hp = mini(player.runtime.max_hp, player.runtime.hp + 25)
@@ -392,8 +417,11 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyControl
 	return enemy
 
 
-func reset_arena() -> void:
+func reset_arena(wave_id: int = 0) -> void:
+	if wave_id in [1, 2, 3, 4, 5, 6]:
+		_current_wave = wave_id
 	CombatDirector.reset_arena_state()
+	impact_overlay.clear_all()
 	slash_vfx.clear_all()
 	afterimage_pool.clear_all()
 	weapon_trail.clear_all()

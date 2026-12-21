@@ -55,7 +55,7 @@ var _last_token_grant_frame: int = -999
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 
 
 func _physics_process(_delta: float) -> void:
@@ -227,7 +227,7 @@ func trigger_perfect_dodge_slowmo(player: Node, enemy: Node, duration_sec: float
 	impact_flash_requested.emit(0.35, Color(0.25, 0.95, 1.0), true)
 
 	if is_inside_tree():
-		var timer := get_tree().create_timer(duration_sec, true, false, true)
+		var timer := get_tree().create_timer(duration_sec, false, false, true)
 		timer.timeout.connect(func() -> void:
 			if my_token != _slowmo_token:
 				return
@@ -262,12 +262,16 @@ func get_active_token_count() -> int:
 func trigger_kill_slowmo(_world_pos: Vector2, duration_sec: float = 0.16, scale_factor: float = 0.28) -> void:
 	camera_impulse_requested.emit(0.52, 0.07, 0.0, Vector2.ZERO)
 	impact_flash_requested.emit(0.56, Color(1.0, 0.42, 0.34), true)
+	play_cinematic_slowmo(duration_sec, scale_factor)
+
+
+func play_cinematic_slowmo(duration_sec: float, scale_factor: float) -> void:
 	if DisplayServer.get_name() == "headless" or _perfect_dodge_slowmo_active or not is_inside_tree():
 		return
 	_slowmo_token += 1
 	var my_token := _slowmo_token
 	Engine.time_scale = scale_factor
-	var timer := get_tree().create_timer(duration_sec, true, false, true)
+	var timer := get_tree().create_timer(duration_sec, false, false, true)
 	timer.timeout.connect(func() -> void:
 		if my_token != _slowmo_token or _perfect_dodge_slowmo_active:
 			return
@@ -276,9 +280,15 @@ func trigger_kill_slowmo(_world_pos: Vector2, duration_sec: float = 0.16, scale_
 	)
 
 
-func reset_arena_state() -> void:
+func end_slowmo() -> void:
 	_slowmo_token += 1
 	_perfect_dodge_slowmo_active = false
+	var base_ts := TIME_SCALES[time_scale_index]
+	Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
+
+
+func reset_arena_state() -> void:
+	end_slowmo()
 	_active_attack_tokens.clear()
 	_last_token_grant_frame = -999
 	time_scale_index = 0

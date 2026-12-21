@@ -1,0 +1,292 @@
+class_name ArenaSession
+extends CanvasLayer
+
+## Owns the interactive session. CombatDirector remains the sole owner of time scale.
+const Page := ArenaMenu.Page
+const WIPE_TIME := 0.46
+var arena: CombatArena
+var menu := ArenaMenu.new()
+var wave := 1
+var _scroll_origin := Page.TITLE
+var _scroll_index := 0
+var _transition := 0.0
+var _destination := Page.TITLE
+var _stick_held := false
+var _right_click := false
+var _finish_elapsed := 0.0
+var _sheath_elapsed := -1.0
+var _sword := SwordReturn.new()
+var _victory_pending := false
+
+
+func _ready() -> void:
+	layer = 12
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(menu)
+	arena.player.add_child(_sword)
+	arena.encounter_won.connect(_on_victory)
+	arena.wave_cleared.connect(_on_wave_cleared)
+	CombatDirector.combo_changed.connect(_on_combo)
+	CombatDirector.enemy_defeated.connect(_on_kill)
+	CombatDirector.perfect_dodge_triggered.connect(_on_dodge)
+	_open(Page.TITLE)
+
+
+func _exit_tree() -> void:
+	get_tree().paused = false
+	CombatDirector.reset_arena_state()
+
+
+func is_fighting() -> bool:
+	return menu.page == Page.BATTLE and _transition <= 0.0
+
+
+func _open(page: int, index := 0) -> void:
+	_right_click = false
+	_stick_held = false
+	get_tree().paused = page not in [Page.BATTLE, Page.FINISH] or _transition > 0
+	if page == Page.BATTLE:
+		arena.player.ignore_menu_press = true
+	arena.get_node("HUDLayer").visible = page == Page.BATTLE
+	menu.open(page, index, wave)
+
+
+func _change(page: int, mode := 0) -> void:
+	if mode > 0:
+		wave = mode
+	_destination = page
+	get_tree().paused = true
+	_transition = WIPE_TIME
+
+
+func _swap_scene() -> void:
+	if _destination == Page.RESULT:
+		CombatDirector.end_slowmo()
+	if _destination == Page.BATTLE or _destination == Page.TITLE:
+		_sword.hide()
+		_victory_pending = false
+		menu.reset_record()
+		CombatDirector.show_combo_guide = false
+		CombatDirector.show_debug_hud = false
+		CombatDirector.show_hitboxes = false
+		arena.reset_arena(wave if _destination == Page.BATTLE else 1)
+		# The world stays paused until the wipe clears, including the lake's parallax.
+		arena.camera_rig.force_update_scroll()
+		arena.arena_grid.sync_camera()
+	_open(_destination)
+
+
+func _process(delta: float) -> void:
+	var dt := delta / maxf(0.01, Engine.time_scale)
+	if _transition > 0.0:
+		var before := _transition
+		_transition = maxf(0, _transition - dt)
+		menu.wipe = 1.0 - _transition / WIPE_TIME
+		if before > WIPE_TIME * 0.5 and _transition <= WIPE_TIME * 0.5:
+			_swap_scene()
+		if _transition == 0.0:
+			menu.wipe = 0.0
+			get_tree().paused = menu.page != Page.BATTLE
+		return
+
+	if menu.page == Page.BATTLE:
+		if arena.player.state == PlayerController.State.DEAD:
+			_finish(false)
+		elif _victory_pending:
+			_finish(true)
+		elif not CombatDirector.is_paused_for_step():
+			menu.elapsed += dt
+	elif menu.page == Page.FINISH:
+		_tick_finish(dt)
+
+
+func _on_combo(count: int, _label: String) -> void:
+	if is_fighting():
+		menu.best_combo = maxi(menu.best_combo, count)
+
+
+func _on_kill(enemy: Node, _pos: Vector2) -> void:
+	if is_fighting() and enemy.get_parent() == arena.enemy_container:
+		menu.kills += 1
+
+
+func _on_dodge(who: Node, _enemy: Node) -> void:
+	if is_fighting() and who == arena.player:
+		menu.dodges += 1
+
+
+func _on_wave_cleared(stage: int) -> void:
+	menu.cleared = stage
+	menu.wave_time = 0.85
+
+
+func _on_victory(at: Vector2) -> void:
+	if not is_fighting() or wave == 1:
+		return
+	# enemy_defeated precedes the killing hit's combo_changed. Commit the result
+	# after the physics tick so that the final strike counts toward the record.
+	_victory_pending = true
+	arena.camera_rig.focus_finisher(at)
+
+
+func _finish(won: bool) -> void:
+	_victory_pending = false
+	menu.outcome = "胜利" if won else "败北"
+	if won and wave == 5:
+		menu.cleared = 3
+	_finish_elapsed = 0
+	_sheath_elapsed = -1.0
+	arena.player.controls_locked = true
+	arena.player.input_buffer.clear()
+	_open(Page.FINISH)
+
+
+func _tick_finish(dt: float) -> void:
+	_finish_elapsed += dt
+	if menu.outcome == "败北":
+		if _finish_elapsed >= 0.85:
+			_change(Page.RESULT)
+		return
+	var actor := arena.player
+	if _sheath_elapsed < 0:
+		# Allow hitstop, the attack's recovery and any aerial landing to complete.
+		if _finish_elapsed >= 0.38 and actor.runtime.is_grounded and actor.state == PlayerController.State.IDLE:
+			_sheath_elapsed = 0
+			CombatDirector.play_cinematic_slowmo(0.74, 0.42)
+			arena.combat_audio.play_clip(&"whoosh_light", -12, 0.65)
+		elif _finish_elapsed > 2.5:
+			_change(Page.RESULT)
+		return
+	var previous := _sheath_elapsed
+	_sheath_elapsed += dt
+	_sword.pose(actor, clampf(_sheath_elapsed / 0.78, 0, 1))
+	if previous < 0.65 and _sheath_elapsed >= 0.65:
+		var guard := actor.global_position + Vector2(10 * actor.get_facing(), -52)
+		arena.slash_vfx.spawn_glint_star(guard, Color.WHITE, Color("ffcf78"), 48, 0.22)
+		arena.combat_audio.play_clip(&"hit_armor", -6, 1.38)
+	if _sheath_elapsed >= 1.02:
+		_change(Page.RESULT)
+
+
+func _scroll() -> void:
+	if menu.page == Page.SCROLL:
+		_back()
+		return
+	_scroll_origin = menu.page
+	_scroll_index = menu.selected
+	_open(Page.SCROLL)
+
+
+func _back() -> void:
+	match menu.page:
+		Page.SCROLL:
+			_open(_scroll_origin, _scroll_index)
+		Page.PAUSE:
+			_open(Page.BATTLE)
+		Page.MODES:
+			_open(Page.TITLE, 1)
+		Page.RESULT:
+			_change(Page.TITLE)
+		Page.QUIT:
+			_open(Page.TITLE, 3)
+
+
+func _accept() -> void:
+	if menu.page == Page.SCROLL:
+		_back()
+		return
+	if menu.options.is_empty():
+		return
+	var action: String = menu.options[menu.selected][1]
+	match action:
+		"resume", "back":
+			_back()
+		"challenge":
+			_change(Page.BATTLE, 5)
+		"modes":
+			_open(Page.MODES)
+		"scroll":
+			_scroll()
+		"retry":
+			_change(Page.BATTLE)
+		"record":
+			menu.outcome = "演武录"
+			_change(Page.RESULT)
+		"title":
+			_change(Page.TITLE)
+		"quit":
+			_open(Page.QUIT)
+		"exit":
+			get_tree().quit()
+		_:
+			if action.is_valid_int():
+				_change(Page.BATTLE, action.to_int())
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4):
+		CombatDirector.set_input_device(&"gamepad")
+	elif event is InputEventKey or event is InputEventMouseButton:
+		CombatDirector.set_input_device(&"keyboard")
+	if not is_fighting():
+		get_viewport().set_input_as_handled()
+	if _transition > 0 or _victory_pending:
+		return
+	var key := KEY_NONE
+	if event is InputEventKey and event.pressed and not event.echo:
+		key = event.keycode
+	elif event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_START: key = KEY_ESCAPE
+			JOY_BUTTON_BACK: key = KEY_TAB
+			JOY_BUTTON_B: key = KEY_BACKSPACE
+			JOY_BUTTON_A: key = KEY_ENTER
+			JOY_BUTTON_DPAD_UP: key = KEY_UP
+			JOY_BUTTON_DPAD_DOWN: key = KEY_DOWN
+			JOY_BUTTON_DPAD_LEFT: key = KEY_LEFT
+			JOY_BUTTON_DPAD_RIGHT: key = KEY_RIGHT
+	elif event is InputEventJoypadMotion and event.axis == (JOY_AXIS_LEFT_X if menu.page == Page.RESULT else JOY_AXIS_LEFT_Y):
+		if absf(event.axis_value) < 0.35:
+			_stick_held = false
+		elif not _stick_held and absf(event.axis_value) > 0.65:
+			_stick_held = true
+			key = KEY_UP if event.axis_value < 0 else KEY_DOWN
+	elif event is InputEventMouseMotion and not is_fighting():
+		menu.hover(event.position)
+		return
+	elif event is InputEventMouseButton and not is_fighting():
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			# Wait for release so holding Back never charges a heavy attack on resume.
+			if _right_click and not event.pressed:
+				key = KEY_BACKSPACE
+			_right_click = event.pressed
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if menu.page == Page.FINISH or menu.hover(event.position):
+				key = KEY_ENTER
+	if key == KEY_NONE:
+		return
+	if menu.page == Page.FINISH:
+		if key in [KEY_ENTER, KEY_ESCAPE, KEY_SPACE]:
+			_change(Page.RESULT)
+		elif key in [KEY_R, KEY_F5]:
+			_change(Page.BATTLE)
+		return
+	if key >= KEY_1 and key <= KEY_6 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
+		_change(Page.BATTLE, key - KEY_1 + 1)
+	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:
+		_change(Page.BATTLE)
+	elif key == KEY_TAB and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+		_scroll()
+	elif is_fighting():
+		if key != KEY_ESCAPE:
+			return
+		_open(Page.PAUSE)
+	elif key in [KEY_ESCAPE, KEY_BACKSPACE]:
+		_back()
+	elif menu.page == Page.RESULT and key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D]:
+		menu.navigate(-1 if key in [KEY_LEFT, KEY_A] else 1)
+	elif key in [KEY_UP, KEY_W, KEY_DOWN, KEY_S]:
+		menu.navigate(-1 if key in [KEY_UP, KEY_W] else 1)
+	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		_accept()
+	get_viewport().set_input_as_handled()

@@ -28,6 +28,15 @@ func _ready() -> void:
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 
 
+func clear_all() -> void:
+	_flash_alpha = 0.0
+	_speed_lines_alpha = 0.0
+	_vignette_alpha = 0.0
+	_tear_alpha = 0.0
+	_cinema_alpha = 0.0
+	queue_redraw()
+
+
 func _on_impact_flash(intensity: float, color: Color, speed_lines: bool) -> void:
 	_flash_alpha = maxf(_flash_alpha, intensity * 0.24)
 	_flash_color = color

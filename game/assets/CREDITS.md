@@ -7,7 +7,7 @@ The two external character sprite packs use **CC0 1.0 Universal (Public Domain)*
 | `sprites/player_ninja/` | Martial Hero 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-2](https://luizmelo.itch.io/martial-hero-2) | Playable high-speed swordsman (`Idle`, `Run`, `Jump`, `Fall`, `Attack1`, `Attack2`, `TakeHit`, `Death`) |
 | `sprites/enemy_samurai/` | Martial Hero | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero](https://luizmelo.itch.io/martial-hero) | Arena test enemies (`TrainingDummy`, `StrikerGrunt`, `ArmoredGuard`, `ShadowRonin` with shader palette/aura) |
 
-The five PNGs in `arena/` were generated for this project with OpenAI image generation. They include the moonlit lake (`moonlake`), shrine eaves (`pavilion`), wooden platform (`deck`), destructible lantern (`lantern`) and player portrait (`portrait`). The sprite pack licenses above apply only to the character sheets.
+The seven PNGs in `arena/` were generated for this project with OpenAI image generation. They include the moonlit lake (`moonlake`), shrine eaves (`pavilion`), wooden platform (`deck`), destructible lantern (`lantern`), player portrait (`portrait`), main menu illustration (`title`) and move list parchment (`scroll`). The sprite pack licenses above apply only to the character sheets.
 
 Godot draws the parallax layers, animated water, lighting, falling leaves, debug rulers, combat HUD and combat effects procedurally.
 

@@ -71,6 +71,8 @@ var _drop_through_frames: int = 0
 
 # Headless/test injection overrides
 var test_mode: bool = false
+var controls_locked := false
+var ignore_menu_press := false
 var _test_move_x: float = 0.0
 var _test_aim_dir: Vector2i = Vector2i.ZERO
 var _test_hold_heavy: bool = false
@@ -155,6 +157,7 @@ func get_state_name() -> String:
 
 
 func reset_to_spawn(spawn_pos: Vector2) -> void:
+	controls_locked = false
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
 	runtime.reset(100, 0, 1)
@@ -214,7 +217,7 @@ func set_test_axes(move_x: float, dir: Vector2i = Vector2i.ZERO, hold_heavy: boo
 func _physics_process(delta: float) -> void:
 	if CombatDirector.is_paused_for_step() and not CombatDirector.single_step_requested:
 		return
-	step_combat_tick(delta, not test_mode)
+	step_combat_tick(delta, not test_mode and not controls_locked)
 
 
 func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
@@ -229,9 +232,12 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 			1 if move_vec.y > 0.35 else (-1 if move_vec.y < -0.35 else 0)
 		)
 		holding_heavy = Input.is_action_pressed("attack_heavy")
-		input_buffer.sample_live_input(CombatDirector.physics_frame, dir_snap)
+		# The mouse button or gamepad A/B that dismisses a menu also maps to combat.
+		if not ignore_menu_press:
+			input_buffer.sample_live_input(CombatDirector.physics_frame, dir_snap)
+		ignore_menu_press = false
 
-	var heavy_just_released := _prev_holding_heavy and not holding_heavy
+	var heavy_just_released := _prev_holding_heavy and not holding_heavy and not controls_locked
 	_prev_holding_heavy = holding_heavy
 	if holding_heavy:
 		_hold_heavy_frames += 1
