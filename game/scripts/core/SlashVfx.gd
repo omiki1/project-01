@@ -153,6 +153,7 @@ func _ready() -> void:
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
+	CombatDirector.reward_mob_defeated.connect(_on_reward_mob_defeated)
 
 
 func _load_vfx_sheets() -> void:
@@ -202,6 +203,15 @@ func spawn_sprite_fx(
 	sfx.tint = tint
 	_sprite_fx.append(sfx)
 	_redraw_both()
+
+
+func _on_reward_mob_defeated(_enemy: Node, player_node: Node, world_pos: Vector2) -> void:
+	spawn_sprite_fx(&"hit_star_explode", world_pos, 1, Vector2(2.3, 2.3), 0.0, 0.34, Color(1.0, 0.90, 0.36))
+	spawn_sprite_fx(&"fx_spark_ring", world_pos, 1, Vector2(2.1, 2.1), 0.0, 0.30, Color(0.36, 0.98, 0.74))
+	spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 26, Color(1.0, 0.92, 0.42), Color(0.36, 0.98, 0.74))
+	if player_node is Node2D:
+		var p_pos := (player_node as Node2D).global_position + Vector2(0.0, -52.0)
+		spawn_sprite_fx(&"fx_spark_ring", p_pos, 1, Vector2(1.9, 1.9), 0.0, 0.28, Color(1.0, 0.92, 0.45))
 
 
 func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName) -> void:

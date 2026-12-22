@@ -188,7 +188,7 @@ func _run_all() -> void:
 	_arena.reset_arena()
 	_arena.start_combat_gauntlet()
 	await _step_frames(2)
-	_assert(_arena.enemy_container.get_child_count() == 2, "Gauntlet Wave 1 spawns 2 StrikerGrunts")
+	_assert(_arena.enemy_container.get_child_count() == 4, "Gauntlet Wave 1 spawns 4 enemies (3 StrikerGrunts + 1 RewardSprite)")
 	var g0 := _arena.enemy_container.get_child(0) as EnemyController
 	var g1 := _arena.enemy_container.get_child(1) as EnemyController
 	g0.global_position = Vector2(0.0, CombatArena.FLOOR_Y - 10.0)
@@ -197,18 +197,20 @@ func _run_all() -> void:
 	CombatDirector.slam_impacted.emit(g0, Vector2(0.0, CombatArena.FLOOR_Y))
 	_assert(g1.runtime.hp < g1_hp_before and g1.state == EnemyController.State.GROUND_HITSTUN, "Air-Slam AoE shockwave staggers and damages nearby grunt (hp %d -> %d)" % [g1_hp_before, g1.runtime.hp])
 
-	# T9: Defeating Wave 1 advances 3-Wave Gauntlet to Wave 2 (ArmoredGuard + StrikerGrunt)
+	# T9: Defeating Wave 1 advances 3-Wave Gauntlet to Wave 2 (ArmoredGuard + 3 StrikerGrunts)
 	var lethal := HitEffectData.new()
 	lethal.damage = 500
 	lethal.poise_damage = 100
-	g0.receive_hit(lethal, 1, &"test_kill")
-	g1.receive_hit(lethal, 1, &"test_kill")
+	for w1_enemy: Node in _arena.enemy_container.get_children():
+		if w1_enemy is EnemyController:
+			(w1_enemy as EnemyController).receive_hit(lethal, 1, &"test_kill")
+	CombatDirector.end_slowmo()
 	await _step_frames(62)
 	var has_guard := false
 	for ch: Node in _arena.enemy_container.get_children():
 		if ch is EnemyController and (ch as EnemyController).archetype == EnemyController.Archetype.ARMORED_GUARD:
 			has_guard = true
-	_assert(has_guard and _arena.enemy_container.get_child_count() == 2, "Gauntlet auto-advances from Wave 1 -> Wave 2 (ArmoredGuard + StrikerGrunt)")
+	_assert(has_guard and _arena.enemy_container.get_child_count() == 4, "Gauntlet auto-advances from Wave 1 -> Wave 2 (ArmoredGuard + 3 StrikerGrunts)")
 
 	# T10: Hold-K Charged Iaido release unleashes ground_iaido_hold_y piercing cut
 	_arena.reset_arena()
@@ -581,7 +583,7 @@ func _run_all() -> void:
 	_assert(_arena.chapter_room_index == 1 and not _arena.room_locked, "M5 Passing Stage 1 exit loads Stage 2 临湖演武庭")
 	_player.global_position = Vector2(_arena.current_room.lock_trigger_x + 24.0, CombatArena.FLOOR_Y)
 	await _step_frames(2)
-	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 2, "M5 Crossing Stage 2 threshold locks RoomGates and spawns Wave 1")
+	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 4, "M5 Crossing Stage 2 threshold locks RoomGates and spawns Wave 1 (4 enemies)")
 	var ch1_lethal := HitEffectData.new()
 	ch1_lethal.damage = 9999
 	ch1_lethal.poise_damage = 500
@@ -590,6 +592,7 @@ func _run_all() -> void:
 		for e_node in _arena.enemy_container.get_children():
 			if e_node is EnemyController:
 				(e_node as EnemyController).receive_hit(ch1_lethal, 1, &"flash_counter")
+		CombatDirector.end_slowmo()
 		await _step_frames(50)
 	_assert(
 		_arena.room_cleared and not _arena.right_gate.locked and ProgressionManager.level >= 2
@@ -1373,6 +1376,92 @@ func _run_all() -> void:
 		and int(archived[0]["score"]) >= int(archived[1]["score"]) and int(archived[1]["score"]) >= int(archived[2]["score"])
 		and not archived.any(func(entry: Dictionary) -> bool: return int(entry["score"]) < 86),
 		"InkGallery keeps the top three victory scrolls per key and rejects lower-ranked rolls"
+	)
+
+	# T58 (Dodge Charge Limit & Cooldown Recovery): 2 charges, blocks 3rd dash while empty, recharges cleanly over 1.6s!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var starts_full := _player.dodge_charges == PlayerController.MAX_DODGE_CHARGES and _player.dodge_charges == 2
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(15)
+	var after_dash_1 := _player.dodge_charges == 1 and _player.dodge_recharge_timer > 0.0
+	_player.inject_test_input(&"dash", Vector2i(-1, 0))
+	await _step_frames(15)
+	var after_dash_2 := _player.dodge_charges == 0
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(3)
+	var blocked_when_empty := _player.state != PlayerController.State.DASH and _player.dodge_charges == 0
+	await _step_frames(98) # > 1.6s recharge
+	var recharged_one := _player.dodge_charges >= 1
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(2)
+	var dashed_after_recharge := _player.state == PlayerController.State.DASH
+	_assert(
+		starts_full and after_dash_1 and after_dash_2 and blocked_when_empty and recharged_one and dashed_after_recharge,
+		"Dodge enforces 2-charge limit & 1.6s cooldown recharge (full=%s, d1=%s, d2=%s, blocked=%s, recharged=%s, ok=%s)" % [
+			starts_full, after_dash_1, after_dash_2, blocked_when_empty, recharged_one, dashed_after_recharge
+		]
+	)
+
+	# T59 (Reward Mob Kill Boon): 2.0s speed boost + 1.2s bullet-time + full dodge refresh + +25 HP heal!
+	_arena.reset_arena(4)
+	await _step_frames(2)
+	var reward_enemy: EnemyController = null
+	for ch: Node in _arena.enemy_container.get_children():
+		if ch is EnemyController and (ch as EnemyController).archetype == EnemyController.Archetype.REWARD_SPRITE:
+			reward_enemy = ch as EnemyController
+			break
+	var found_reward := reward_enemy != null
+	_player.dodge_charges = 0
+	_player.dodge_recharge_timer = 1.4
+	_player.runtime.hp = 55
+	_player.speed_boost_timer = 0.0
+	CombatDirector.last_reward_bullet_time_sec = 0.0
+	var rew_lethal := HitEffectData.new()
+	rew_lethal.damage = 500
+	rew_lethal.poise_damage = 100
+	if reward_enemy != null:
+		reward_enemy.receive_hit(rew_lethal, 1, &"flash_counter")
+	await _step_frames(2)
+	var speed_ok := _player.speed_boost_timer >= 1.85 and _player.get_effective_run_speed() > PlayerController.RUN_SPEED * 1.4
+	var bt_ok := CombatDirector.is_reward_bullet_time_active() and CombatDirector.last_reward_bullet_time_sec >= 1.15 and Engine.time_scale <= 0.30
+	var dodge_refreshed := _player.dodge_charges == PlayerController.MAX_DODGE_CHARGES and is_zero_approx(_player.dodge_recharge_timer)
+	var healed_ok := _player.runtime.hp == 80
+	CombatDirector.end_slowmo()
+	var time_restored := is_equal_approx(Engine.time_scale, 1.0)
+	_assert(
+		found_reward and speed_ok and bt_ok and dodge_refreshed and healed_ok and time_restored,
+		"Reward Mob kill grants 2.0s speed boost (%s), 1.2s bullet-time (%s, bt=%.2fs), full dodge refresh (%s), and +25 HP heal (%d)" % [
+			speed_ok, bt_ok, CombatDirector.last_reward_bullet_time_sec, dodge_refreshed, _player.runtime.hp
+		]
+	)
+
+	# T60 (Scene Mob Density & Reward Mob Coverage across Chapter 1 & Arena Waves):
+	var c1_rooms := CombatRoomData.build_chapter1_rooms()
+	var combat_waves_checked := 0
+	var min_wave_mobs := 99
+	var reward_rooms := 0
+	for rm: CombatRoomData in c1_rooms:
+		var has_rm_reward := false
+		for w_dict: Dictionary in rm.waves:
+			if w_dict.has("boss"):
+				continue
+			var elist: Array = w_dict.get("enemies", [])
+			combat_waves_checked += 1
+			min_wave_mobs = mini(min_wave_mobs, elist.size())
+			for spec_raw in elist:
+				if int((spec_raw as Dictionary).get("kind", -1)) == int(EnemyController.Archetype.REWARD_SPRITE):
+					has_rm_reward = true
+		if has_rm_reward:
+			reward_rooms += 1
+	_arena.reset_arena(8)
+	await _step_frames(2)
+	var w8_count := _arena.enemy_container.get_child_count()
+	_assert(
+		combat_waves_checked == 24 and min_wave_mobs >= 4 and reward_rooms >= 10 and w8_count >= 5,
+		"Expanded mob density & Reward Mobs verified (c1_waves=%d, min_mobs=%d, reward_stages=%d, wave8=%d)" % [
+			combat_waves_checked, min_wave_mobs, reward_rooms, w8_count
+		]
 	)
 
 	print("=== SUMMARY: %d failures ===" % _failures.size())

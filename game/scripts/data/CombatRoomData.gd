@@ -94,19 +94,23 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 2 关 · 第 1/2 波", "sub": "双轻兵压境 · 尝试挑空连段与高台防空拦截",
+				"banner": "第 2 关 · 第 1/2 波", "sub": "轻兵群与金铃赏怪进场",
 				"color": Color(0.45, 0.90, 1.0),
 				"enemies": [
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 140.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 120.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 340.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -340.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 430.0, "y": fy},
 				],
 			},
 			{
-				"banner": "第 2 关 · 第 2/2 波", "sub": "重甲携轻兵进场 · 将重甲击向灯笼柱触发 +28 破韧",
+				"banner": "第 2 关 · 第 2/2 波", "sub": "重甲携三轻兵围攻",
 				"color": Color(1.0, 0.78, 0.32),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 390.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -220.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 160.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 340.0, "y": l1},
 				],
 			},
 		],
@@ -128,21 +132,25 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 3 关 · 第 1/2 波", "sub": "高台弓足轻配合双轻兵 · 优先斩返冷箭或上台清弓手",
+				"banner": "第 3 关 · 第 1/2 波", "sub": "高台弓足轻配合三轻兵与金铃赏怪",
 				"color": Color(0.55, 0.94, 0.72),
 				"enemies": [
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 80.0, "y": fy},
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 280.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 60.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 260.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -380.0, "y": l1},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 400.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 470.0, "y": fy},
 				],
 			},
 			{
-				"banner": "第 3 关 · 第 2/2 波", "sub": "双高台交叉火力 · 瞬步贴身极速破韧",
+				"banner": "第 3 关 · 第 2/2 波", "sub": "双高台交叉火力配三轻兵",
 				"color": Color(0.95, 0.82, 0.45),
 				"enemies": [
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": -400.0, "y": l1},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 400.0, "y": l1},
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 160.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 140.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -220.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 340.0, "y": fy},
 				],
 			},
 		],
@@ -166,20 +174,25 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 4 关 · 第 1/2 波", "sub": "双火油盆就位 · 引重甲入火连段极速破甲",
+				"banner": "第 4 关 · 第 1/2 波", "sub": "双火油盆就位 · 重甲轻兵群与金铃赏怪",
 				"color": Color(1.0, 0.68, 0.28),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 200.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -240.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 340.0, "y": fy},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 440.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": -440.0, "y": l1},
 				],
 			},
 			{
-				"banner": "第 4 关 · 第 2/2 波", "sub": "双霸体重甲压阵 · 巧用 I 道具与破招破韧",
+				"banner": "第 4 关 · 第 2/2 波", "sub": "双霸体重甲携三轻兵压阵",
 				"color": Color(1.0, 0.56, 0.26),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": -180.0, "y": fy},
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 340.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 80.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -440.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 440.0, "y": l1},
 				],
 			},
 		],
@@ -204,20 +217,24 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "焚灯断廊 · 前哨清场 1/2", "sub": "清扫外围哨兵 · 积攒 O 键必杀剑意",
+				"banner": "焚灯断廊 · 前哨清场 1/2", "sub": "清扫外围哨兵与金铃赏怪",
 				"color": Color(0.55, 0.94, 0.72),
 				"enemies": [
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 80.0, "y": fy},
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 290.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 60.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 270.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -460.0, "y": l1},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 480.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 420.0, "y": fy},
 				],
 			},
 			{
-				"banner": "焚灯断廊 · 守将亲卫 2/2", "sub": "击溃重甲护卫，迎战焚灯守·铁岳",
+				"banner": "焚灯断廊 · 守将亲卫 2/2", "sub": "击溃重甲护卫群，迎战焚灯守·铁岳",
 				"color": Color(1.0, 0.62, 0.24),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 180.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -340.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 350.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 480.0, "y": l1},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": -460.0, "y": l1},
 				],
 			},
@@ -262,20 +279,25 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 7 关 · 第 1/2 波", "sub": "空战妖鸦俯冲袭来 · 踩头瞬破 35 韧性坠地",
+				"banner": "第 7 关 · 第 1/2 波", "sub": "双空战妖鸦携轻兵与金铃赏怪",
 				"color": Color(0.76, 0.64, 1.0),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 180.0, "y": fy - 200.0},
+					{"kind": EnemyController.Archetype.SKY_TENGU, "x": -220.0, "y": fy - 205.0},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 280.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -370.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 370.0, "y": l1},
 				],
 			},
 			{
-				"banner": "第 7 关 · 第 2/2 波", "sub": "双妖鸦配高台轻兵 · 借翠竹跳垫制空收割",
+				"banner": "第 7 关 · 第 2/2 波", "sub": "双妖鸦配三轻兵立体围攻",
 				"color": Color(0.84, 0.72, 1.0),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": -180.0, "y": fy - 205.0},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 220.0, "y": fy - 210.0},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 0.0, "y": l2},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -260.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 320.0, "y": fy},
 				],
 			},
 		],
@@ -298,20 +320,25 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 8 关 · 第 1/2 波", "sub": "影武先锋现身 · 观察红闪拼刀或触发 0.56s 子弹时间反击",
+				"banner": "第 8 关 · 第 1/2 波", "sub": "影武先锋携三轻兵与金铃赏怪",
 				"color": Color(1.0, 0.44, 0.66),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 220.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -260.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -420.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 420.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 460.0, "y": fy},
 				],
 			},
 			{
-				"banner": "第 8 关 · 第 2/2 波", "sub": "影武携弓手伏击 · 善用破甲雷火符或焚地碎岳斩控场",
+				"banner": "第 8 关 · 第 2/2 波", "sub": "影武携弓手三轻兵伏击",
 				"color": Color(1.0, 0.52, 0.72),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 260.0, "y": fy},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 420.0, "y": l1},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -300.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 80.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -420.0, "y": l1},
 				],
 			},
 		],
@@ -336,21 +363,26 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 9 关 · 第 1/2 波", "sub": "重甲坐镇地面，妖鸦与弓手占据制高点",
+				"banner": "第 9 关 · 第 1/2 波", "sub": "三层阁楼全军与金铃赏怪",
 				"color": Color(0.76, 0.78, 1.0),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 220.0, "y": fy},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": -180.0, "y": fy - 205.0},
+					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 260.0, "y": fy - 210.0},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 0.0, "y": l2},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -390.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 390.0, "y": l1},
 				],
 			},
 			{
-				"banner": "第 9 关 · 第 2/2 波", "sub": "影武与双妖鸦立体夹击 · 腾空追斩抢占先手",
+				"banner": "第 9 关 · 第 2/2 波", "sub": "影武双妖鸦配轻兵夹击",
 				"color": Color(0.96, 0.56, 0.80),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 180.0, "y": fy},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": -240.0, "y": fy - 200.0},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 320.0, "y": fy - 210.0},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -280.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 390.0, "y": l1},
 				],
 			},
 		],
@@ -375,21 +407,25 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "巡天孤塔 · 妖鸦前卫 1/2", "sub": "双空战妖鸦盘旋俯冲 · 空中瞬闪或踩头瞬破韧",
+				"banner": "巡天孤塔 · 妖鸦前卫 1/2", "sub": "双空战妖鸦携轻兵与金铃赏怪",
 				"color": Color(0.84, 0.72, 1.0),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": -180.0, "y": fy - 200.0},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 220.0, "y": fy - 210.0},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 300.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -390.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 390.0, "y": l1},
 				],
 			},
 			{
-				"banner": "巡天孤塔 · 塔顶护法 2/2", "sub": "击溃影武与 L2 弓手，迎战巡天鸦·归羽",
+				"banner": "巡天孤塔 · 塔顶护法 2/2", "sub": "击溃影武弓手护卫群，迎战巡天鸦·归羽",
 				"color": Color(1.0, 0.56, 0.74),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 160.0, "y": fy},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 0.0, "y": l2},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 360.0, "y": fy - 200.0},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -260.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 390.0, "y": l1},
 				],
 			},
 			{"boss": ChapterBoss.Kind.KITE},
@@ -431,20 +467,26 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 12 关 · 第 1/2 波", "sub": "影武先锋配双轻兵 · 优先破柱打乱合围",
+				"banner": "第 12 关 · 第 1/2 波", "sub": "影武先锋携四轻兵与金铃赏怪",
 				"color": Color(1.0, 0.54, 0.68),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 220.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -260.0, "y": fy},
 					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 420.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -420.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 360.0, "y": fy},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 490.0, "y": fy},
 				],
 			},
 			{
-				"banner": "第 12 关 · 第 2/2 波", "sub": "双影武夹击 · 触发极限闪避子弹时间一闪反破",
+				"banner": "第 12 关 · 第 2/2 波", "sub": "双影武携三轻兵合围",
 				"color": Color(1.0, 0.36, 0.56),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": -220.0, "y": fy},
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 280.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 40.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -420.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 420.0, "y": l1},
 				],
 			},
 		],
@@ -468,21 +510,26 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 13 关 · 第 1/2 波", "sub": "双高台弓手 + 重甲中路强推",
+				"banner": "第 13 关 · 第 1/2 波", "sub": "双弓手重甲轻兵阵与金铃赏怪",
 				"color": Color(1.0, 0.68, 0.42),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 180.0, "y": fy},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": -480.0, "y": l1},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 480.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -240.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 380.0, "y": fy},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 540.0, "y": fy},
 				],
 			},
 			{
-				"banner": "第 13 关 · 第 2/2 波", "sub": "双重甲护弓阵 · 点燃中央火油盆一网打尽",
+				"banner": "第 13 关 · 第 2/2 波", "sub": "双重甲护弓轻兵阵",
 				"color": Color(1.0, 0.50, 0.34),
 				"enemies": [
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": -220.0, "y": fy},
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 260.0, "y": fy},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 480.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -480.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 80.0, "y": fy},
 				],
 			},
 		],
@@ -507,21 +554,27 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "第 14 关 · 第 1/2 波", "sub": "影武、重甲、妖鸦齐聚前殿 · 尽情挥洒宗师招式树与首领必杀",
+				"banner": "第 14 关 · 第 1/2 波", "sub": "前殿全军合围与金铃赏怪",
 				"color": Color(1.0, 0.56, 0.48),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 200.0, "y": fy},
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 420.0, "y": fy},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": -120.0, "y": fy - 205.0},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -280.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 430.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": -430.0, "y": l1},
 				],
 			},
 			{
-				"banner": "第 14 关 · 第 2/2 波", "sub": "双影武配高空弓手 · 斩破前殿直面剑圣",
+				"banner": "第 14 关 · 第 2/2 波", "sub": "双影武弓手轻兵群与金铃赏怪",
 				"color": Color(1.0, 0.42, 0.54),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": -220.0, "y": fy},
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 260.0, "y": fy},
 					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": 0.0, "y": l2},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -430.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 430.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 480.0, "y": fy},
 				],
 			},
 		],
@@ -545,20 +598,25 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		],
 		"waves": [
 			{
-				"banner": "绯月剑圣殿 · 亲卫破阵 1/2", "sub": "影武先锋携重甲与妖鸦合围 · 巧用中央火油盆与双柱破韧",
+				"banner": "绯月剑圣殿 · 亲卫破阵 1/2", "sub": "影武重甲妖鸦轻兵与金铃赏怪",
 				"color": Color(1.0, 0.64, 0.54),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 220.0, "y": fy},
 					{"kind": EnemyController.Archetype.ARMORED_GUARD, "x": 420.0, "y": fy},
 					{"kind": EnemyController.Archetype.SKY_TENGU, "x": 120.0, "y": fy - 205.0},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -480.0, "y": l1},
+					{"kind": EnemyController.Archetype.REWARD_SPRITE, "x": 480.0, "y": l1},
 				],
 			},
 			{
-				"banner": "绯月剑圣殿 · 双影护法 2/2", "sub": "击败双影，迎战浪人剑圣·绯月",
+				"banner": "绯月剑圣殿 · 双影护法 2/2", "sub": "击败双影三轻兵，迎战浪人剑圣·绯月",
 				"color": Color(1.0, 0.54, 0.68),
 				"enemies": [
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": -260.0, "y": fy},
 					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": 320.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 40.0, "y": fy},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": -480.0, "y": l1},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": 480.0, "y": l1},
 				],
 			},
 			{"boss": ChapterBoss.Kind.SWORDMASTER},

@@ -108,6 +108,11 @@ func _ready() -> void:
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
+	CombatDirector.reward_mob_defeated.connect(func(_e: Node, _p: Node, _pos: Vector2) -> void:
+		play_clip(&"perfect_dodge", -0.8, 1.12)
+		play_clip(&"tea_shrine_heal", -1.5, 1.14)
+		play_clip(&"sword_sheath", -2.2, 1.20)
+	)
 
 
 func _ensure_master_limiter() -> void:

@@ -49,9 +49,9 @@ var right_gate: RoomGate
 var _current_wave: int = 1
 var _gauntlet_active: bool = false
 var _gauntlet_stage: int = 0
-var _gauntlet_transition_frames: int = 0
+var _gauntlet_transition_sec: float = 0.0
 
-# Chapter 1 《月湖残亭》 6-room linear campaign state
+# Chapter 1 《月湖残亭》 15-stage linear campaign state
 var chapter_active: bool = false
 var chapter_rooms: Array[CombatRoomData] = []
 var chapter_room_index: int = 0
@@ -59,7 +59,7 @@ var current_room: CombatRoomData = null
 var room_locked: bool = false
 var room_cleared: bool = false
 var _room_wave_index: int = 0
-var _room_wave_delay_frames: int = 0
+var _room_wave_delay_sec: float = 0.0
 var _room_transition_sent: bool = false
 var _current_half_width: float = ARENA_HALF_WIDTH
 
@@ -385,14 +385,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			start_chapter_campaign(0)
 
 
+func _process(delta: float) -> void:
+	if CombatDirector.is_paused_for_step():
+		return
+	var real_dt := delta / maxf(Engine.time_scale, 0.05)
+	if _gauntlet_active and _gauntlet_transition_sec > 0.0:
+		_gauntlet_transition_sec = maxf(0.0, _gauntlet_transition_sec - real_dt)
+		if _gauntlet_transition_sec <= 0.0:
+			_spawn_gauntlet_stage(_gauntlet_stage)
+	if chapter_active and current_room != null and _room_wave_delay_sec > 0.0 and player.state != PlayerController.State.DEAD:
+		_room_wave_delay_sec = maxf(0.0, _room_wave_delay_sec - real_dt)
+		if _room_wave_delay_sec <= 0.0:
+			_spawn_chapter_wave(_room_wave_index)
+
+
 func _physics_process(_delta: float) -> void:
 	if CombatDirector.is_paused_for_step() and CombatDirector.single_step_requested:
 		call_deferred("_clear_step_flag")
-
-	if _gauntlet_active and _gauntlet_transition_frames > 0:
-		_gauntlet_transition_frames -= 1
-		if _gauntlet_transition_frames == 0:
-			_spawn_gauntlet_stage(_gauntlet_stage)
 
 	if boss_rush_active and boss_rush_transition_frames > 0:
 		boss_rush_transition_frames -= 1
@@ -414,7 +423,7 @@ func _tick_chapter_room() -> void:
 		player.runtime.hp = maxi(1, player.runtime.hp - 10)
 		player.reset_physics_interpolation()
 		if floating_text != null:
-			floating_text.spawn_text("坠湖回跃 -10", player.global_position + Vector2(0.0, -96.0), Vector2(0.0, -56.0), Color(0.58, 0.84, 1.0), 16, 0.72)
+			floating_text.spawn_text("-10", player.global_position + Vector2(0.0, -96.0), Vector2(0.0, -56.0), Color(0.58, 0.84, 1.0), 18, 0.72)
 
 	# Lock-in trigger when player advances past room threshold
 	if not room_locked and not room_cleared and not current_room.waves.is_empty():
@@ -422,12 +431,6 @@ func _tick_chapter_room() -> void:
 			_set_room_gates_locked(true)
 			_room_wave_index = 0
 			_spawn_chapter_wave(0)
-
-	# Delayed next-wave spawn inside current locked room
-	if _room_wave_delay_frames > 0:
-		_room_wave_delay_frames -= 1
-		if _room_wave_delay_frames == 0:
-			_spawn_chapter_wave(_room_wave_index)
 
 	# Unlocked exit gate transition to next room in Chapter 1
 	if room_cleared and not _room_transition_sent and chapter_room_index < chapter_rooms.size() - 1:
@@ -546,6 +549,8 @@ func _xp_for_enemy(enemy: Node) -> int:
 				return 55
 			EnemyController.Archetype.SHADOW_RONIN:
 				return 65
+			EnemyController.Archetype.REWARD_SPRITE:
+				return 40
 	return 0
 
 
@@ -564,8 +569,13 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	for child: Node in enemy_container.get_children():
 		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 			remaining += 1
+	var is_reward_mob := enemy is EnemyController and (enemy as EnemyController).archetype == EnemyController.Archetype.REWARD_SPRITE
 	var is_elite := enemy is EnemyController and (enemy as EnemyController).archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
-	if remaining == 0 or is_elite:
+	if is_reward_mob:
+		if player != null and player.state != PlayerController.State.DEAD:
+			player.apply_reward_mob_boon(pos)
+			CombatDirector.trigger_reward_bullet_time(player, enemy, pos, CombatDirector.REWARD_BULLET_TIME_DURATION, CombatDirector.REWARD_BULLET_TIME_SCALE)
+	elif remaining == 0 or is_elite:
 		CombatDirector.trigger_kill_slowmo(pos)
 
 	if boss_rush_active:
@@ -593,9 +603,9 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 		if remaining == 0 and room_locked:
 			if _room_wave_index + 1 < current_room.waves.size():
 				_room_wave_index += 1
-				_room_wave_delay_frames = 45
+				_room_wave_delay_sec = 45.0 / 60.0
 				if current_room.waves[_room_wave_index].has("boss"):
-					_room_wave_delay_frames = 90
+					_room_wave_delay_sec = 90.0 / 60.0
 					CombatDirector.wave_status_changed.emit("首领将至", "整备机关 · 生命至少恢复至 65", Color("ffbc74"))
 				else:
 					CombatDirector.wave_status_changed.emit("%s · 波次推进" % current_room.room_title, "下一波敌人即将进场", Color(1.0, 0.78, 0.36))
@@ -624,7 +634,7 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 		if _gauntlet_stage < 3:
 			wave_cleared.emit(_gauntlet_stage)
 			_gauntlet_stage += 1
-			_gauntlet_transition_frames = 55
+			_gauntlet_transition_sec = 55.0 / 60.0
 			player.runtime.hp = mini(player.runtime.max_hp, player.runtime.hp + 25)
 			CombatDirector.wave_status_changed.emit("第 %d 波清空!" % (_gauntlet_stage - 1), "生命恢复 +25 · 下一波即将进场", Color(0.42, 0.94, 0.72))
 		else:
@@ -662,7 +672,7 @@ func _handle_boss_rush_defeat(enemy: Node, pos: Vector2) -> void:
 func start_chapter_campaign(room_idx: int = 0) -> void:
 	_current_wave = 9
 	_gauntlet_active = false
-	_gauntlet_transition_frames = 0
+	_gauntlet_transition_sec = 0.0
 	chapter_active = true
 	ProgressionManager.enforce_skill_tree = true
 	if room_idx == 0:
@@ -688,7 +698,7 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	room_locked = false
 	room_cleared = current_room.waves.is_empty()
 	_room_wave_index = 0
-	_room_wave_delay_frames = 0
+	_room_wave_delay_sec = 0.0
 	_room_transition_sent = false
 
 	var saved_hp := player.runtime.hp
@@ -759,7 +769,7 @@ func _ensure_default_arena_layout() -> void:
 	current_room = null
 	room_locked = false
 	room_cleared = false
-	_room_wave_delay_frames = 0
+	_room_wave_delay_sec = 0.0
 	_room_transition_sent = false
 	_clear_container(gate_container)
 	_clear_container(hazard_container)
@@ -780,7 +790,7 @@ func start_combat_gauntlet() -> void:
 	_current_wave = 5
 	_gauntlet_active = true
 	_gauntlet_stage = 1
-	_gauntlet_transition_frames = 0
+	_gauntlet_transition_sec = 0.0
 	player.reset_to_spawn(PLAYER_SPAWN)
 	player.ultimate_gauge = 100.0
 	camera_rig.snap_to_target()
@@ -794,22 +804,28 @@ func _spawn_gauntlet_stage(stage: int) -> void:
 		1:
 			if bgm_player != null:
 				bgm_player.play_for_wave(5, 1)
-			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, FLOOR_Y))
-			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(340.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("实战演武 · 第 1/3 波", "双轻兵突袭 · 挑空后用下劈震退围攻的敌人", Color(0.45, 0.90, 1.0))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(160.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(310.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
+			_spawn_enemy(EnemyController.Archetype.REWARD_SPRITE, Vector2(440.0, FLOOR_Y))
+			CombatDirector.wave_status_changed.emit("实战演武 · 第 1/3 波", "敌群与金铃赏怪现身", Color(0.45, 0.90, 1.0))
 		2:
 			if bgm_player != null:
 				bgm_player.play_for_wave(5, 2)
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(220.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-360.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("实战演武 · 第 2/3 波", "重甲配轻兵 · 两次轻击接重击破韧后挑空", Color(1.0, 0.76, 0.30))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(360.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(340.0, PLATFORM_Y))
+			CombatDirector.wave_status_changed.emit("实战演武 · 第 2/3 波", "重甲领衔三轻兵包抄", Color(1.0, 0.76, 0.30))
 		3:
 			if bgm_player != null:
 				bgm_player.play_for_wave(5, 3)
 			_spawn_enemy(EnemyController.Archetype.SHADOW_RONIN, Vector2(210.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(360.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
-			CombatDirector.wave_status_changed.emit("实战演武 · 最终波 3/3", "影武精英 + 重甲 + 高台轻兵 · 巧用破柱与反击一闪", Color(1.0, 0.34, 0.44))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-240.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.REWARD_SPRITE, Vector2(340.0, PLATFORM_Y))
+			CombatDirector.wave_status_changed.emit("实战演武 · 最终波 3/3", "影武重甲与金铃赏怪齐出", Color(1.0, 0.34, 0.44))
 
 
 func _clear_enemies() -> void:
@@ -833,7 +849,7 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 		_clear_container(hazard_container)
 		_reset_breakable_props()
 	_current_wave = wave_id
-	_gauntlet_transition_frames = 0
+	_gauntlet_transition_sec = 0.0
 	_clear_enemies()
 	if update_bgm and bgm_player != null:
 		bgm_player.play_for_wave(wave_id)
@@ -849,10 +865,12 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(230.0, FLOOR_Y))
 			CombatDirector.wave_status_changed.emit("破甲对决 · 重甲兵", "两次轻击接重劈或一闪破韧，再挑空", Color(1.0, 0.78, 0.32))
 		4:
-			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(160.0, FLOOR_Y))
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(340.0, PLATFORM_Y))
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(360.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("混编对决 · 双轻兵与重甲", "借高台拉开距离，击碎灯柱震退敌人", Color(1.0, 0.44, 0.36))
+			_spawn_enemy(EnemyController.Archetype.REWARD_SPRITE, Vector2(-280.0, FLOOR_Y))
+			CombatDirector.wave_status_changed.emit("混编对决", "", Color(1.0, 0.44, 0.36))
 		6:
 			_spawn_enemy(EnemyController.Archetype.SHADOW_RONIN, Vector2(220.0, FLOOR_Y))
 			CombatDirector.wave_status_changed.emit("精英对决 · 影武者", "小心影步反击，见红闪时抢攻或闪避", Color(0.98, 0.32, 0.56))
@@ -863,7 +881,10 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 495.0, "y": FLOOR_Y},
 			])
 			_spawn_enemy(EnemyController.Archetype.SKY_TENGU, Vector2(210.0, FLOOR_Y - 195.0))
-			CombatDirector.wave_status_changed.emit("空战演武 · 妖鸦", "踩翠竹跳垫、空中瞬闪或风路踩头瞬破韧坠地", Color(0.76, 0.56, 1.0))
+			_spawn_enemy(EnemyController.Archetype.SKY_TENGU, Vector2(-340.0, FLOOR_Y - 210.0))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(320.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.REWARD_SPRITE, Vector2(400.0, FLOOR_Y))
+			CombatDirector.wave_status_changed.emit("空战演武 · 妖鸦", "", Color(0.76, 0.56, 1.0))
 		8:
 			_build_room_props([
 				{"kind": BreakableProp.PropKind.SHOJI_SCREEN, "x": 40.0, "y": FLOOR_Y},
@@ -871,7 +892,10 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 			])
 			_spawn_enemy(EnemyController.Archetype.BOW_ASHIGARU, Vector2(340.0, PLATFORM_Y))
 			_spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(220.0, FLOOR_Y))
-			CombatDirector.wave_status_changed.emit("远程演武 · 高台弓手与火油盆", "借障子门挡箭或瞬步闪箭一闪 · 击碎火油盆灼烧削韧", Color(0.55, 0.94, 0.72))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(360.0, FLOOR_Y))
+			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
+			_spawn_enemy(EnemyController.Archetype.REWARD_SPRITE, Vector2(-260.0, FLOOR_Y))
+			CombatDirector.wave_status_changed.emit("远程演武", "", Color(0.55, 0.94, 0.72))
 
 
 func _boss_rush_queue_for_mode(mode: int) -> Array[int]:
@@ -889,7 +913,7 @@ func start_boss_rush(mode: int = BOSS_RUSH_MODE) -> void:
 	var resolved_mode := clampi(mode, BOSS_RUSH_MODE, BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1)
 	_current_wave = resolved_mode
 	_gauntlet_active = false
-	_gauntlet_transition_frames = 0
+	_gauntlet_transition_sec = 0.0
 	_ensure_default_arena_layout()
 	boss_rush_active = true
 	boss_rush_queue = _boss_rush_queue_for_mode(resolved_mode)
@@ -967,6 +991,7 @@ func _boss_rush_props(id: ChapterBoss.Kind) -> Array[Dictionary]:
 
 
 func _start_duel(id: ChapterBoss.Kind) -> void:
+	CombatDirector.end_slowmo()
 	_clear_container(hazard_container)
 	var duel_props: Array[Dictionary] = []
 	if boss_rush_active:

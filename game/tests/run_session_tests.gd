@@ -147,7 +147,7 @@ func _run() -> void:
 		for opponent in arena.enemy_container.get_children():
 			opponent.receive_hit(hit, 1, &"flash_counter")
 		await _frames(65 if stage < 3 else 4)
-	_check(menu.page == Page.FINISH and menu.cleared == 3 and menu.kills == 7, "All three waves completed")
+	_check(menu.page == Page.FINISH and menu.cleared == 3 and menu.kills == 13, "All three waves completed (13 enemies)")
 	_key(KEY_ENTER)
 	await _frames(35)
 	_check(menu.page == Page.RESULT and Engine.time_scale == 1.0, "Skip restores time")

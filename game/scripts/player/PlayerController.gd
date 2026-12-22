@@ -27,6 +27,11 @@ const DASH_SPEED := 820.0
 const DASH_TOTAL_FRAMES := 12
 const DASH_INVULN_FRAMES := 10
 const DASH_PERFECT_WINDOW_FRAMES := 8
+const MAX_DODGE_CHARGES := 2
+const DODGE_RECHARGE_SEC := 1.6
+const REWARD_SPEED_BOOST_SEC := 2.0
+const REWARD_SPEED_MULT := 1.48
+const REWARD_HEAL_AMOUNT := 25
 const PERFECT_DODGE_COUNTER_WINDOW := 18
 const COYOTE_MAX_FRAMES := 6
 const IAIDO_CHARGE_THRESHOLD := 18
@@ -75,6 +80,11 @@ var ultimate_gauge: float = 100.0
 var whetstone_buff_timer: float = 0.0
 var wind_incense_timer: float = 0.0
 var iron_armor_timer: float = 0.0
+var speed_boost_timer: float = 0.0
+var dodge_charges: int = MAX_DODGE_CHARGES
+var dodge_recharge_timer: float = 0.0
+var dodge_refresh_flash_timer: float = 0.0
+var _speed_afterimage_accum: float = 0.0
 var _last_skill_slot: StringName = &""
 var _segment_vfx_fired: Dictionary = {}
 var _startup_glint_fired: bool = false
@@ -224,6 +234,11 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	whetstone_buff_timer = 0.0
 	wind_incense_timer = 0.0
 	iron_armor_timer = 0.0
+	speed_boost_timer = 0.0
+	dodge_charges = MAX_DODGE_CHARGES
+	dodge_recharge_timer = 0.0
+	dodge_refresh_flash_timer = 0.0
+	_speed_afterimage_accum = 0.0
 	_last_skill_slot = &""
 	_drop_through_frames = 0
 	_double_jump_spin_frames = 0
@@ -374,6 +389,28 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 		wind_incense_timer = maxf(0.0, wind_incense_timer - delta)
 	if iron_armor_timer > 0.0:
 		iron_armor_timer = maxf(0.0, iron_armor_timer - delta)
+
+	# Dodge charge cooldown recovery & real-time Reward Mob 2.0s speed boost
+	var real_dt := delta / maxf(Engine.time_scale, 0.05)
+	if dodge_charges < MAX_DODGE_CHARGES:
+		if dodge_recharge_timer <= 0.0:
+			dodge_recharge_timer = DODGE_RECHARGE_SEC
+		dodge_recharge_timer -= delta
+		if dodge_recharge_timer <= 0.0:
+			dodge_charges = mini(MAX_DODGE_CHARGES, dodge_charges + 1)
+			dodge_recharge_timer = DODGE_RECHARGE_SEC if dodge_charges < MAX_DODGE_CHARGES else 0.0
+	else:
+		dodge_recharge_timer = 0.0
+	if dodge_refresh_flash_timer > 0.0:
+		dodge_refresh_flash_timer = maxf(0.0, dodge_refresh_flash_timer - real_dt)
+	if speed_boost_timer > 0.0:
+		speed_boost_timer = maxf(0.0, speed_boost_timer - real_dt)
+		_speed_afterimage_accum += real_dt
+		if _speed_afterimage_accum >= 0.065 and velocity.length() > 140.0 and afterimage_pool != null and animator != null:
+			_speed_afterimage_accum = 0.0
+			afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.88, 0.36, 0.62), 0.18)
+	else:
+		_speed_afterimage_accum = 0.0
 
 	# Variable jump height on early button release (live input only so tests stay deterministic)
 	if read_live_input and state == State.JUMP_RISE and velocity.y < -220.0 and Input.is_action_just_released("jump"):
@@ -539,8 +576,10 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 			if _try_start_move_from_edge(&"NONE", buffered, false):
 				return
 
-	var accel := GROUND_ACCEL if runtime.is_grounded else AIR_ACCEL
-	var target_vx := move_vec.x * RUN_SPEED
+	var speed_mult := REWARD_SPEED_MULT if speed_boost_timer > 0.0 else 1.0
+	var bt_comp := 1.48 if (speed_boost_timer > 0.0 and CombatDirector.is_reward_bullet_time_active()) else 1.0
+	var accel := (GROUND_ACCEL if runtime.is_grounded else AIR_ACCEL) * (1.45 if speed_boost_timer > 0.0 else 1.0) * bt_comp
+	var target_vx := move_vec.x * RUN_SPEED * speed_mult * bt_comp
 	velocity.x = move_toward(velocity.x, target_vx, accel * delta)
 	if not runtime.is_grounded:
 		var fast_fall := velocity.y > 0.0 and move_vec.y > 0.35
@@ -909,7 +948,8 @@ func _tick_dash(delta: float) -> void:
 		if atk != null and _try_start_move_from_edge(&"NONE", atk, true):
 			return
 
-	velocity.x = float(_dash_dir) * DASH_SPEED
+	var dash_mult := (1.22 if speed_boost_timer > 0.0 else 1.0) * (1.35 if (speed_boost_timer > 0.0 and CombatDirector.is_reward_bullet_time_active()) else 1.0)
+	velocity.x = float(_dash_dir) * DASH_SPEED * dash_mult
 	velocity.y = 0.0
 	animator.set_squash_stretch(1.26, 0.80, runtime.facing)
 	animator.set_lean_angle(0.24 * float(runtime.facing))
@@ -1445,8 +1485,47 @@ func _start_launch_chase() -> void:
 		slash_vfx.spawn_dust_ring(global_position, 0.95)
 
 
+func get_dodge_recharge_progress() -> float:
+	if dodge_charges >= MAX_DODGE_CHARGES:
+		return 1.0
+	return clampf(1.0 - dodge_recharge_timer / maxf(0.01, DODGE_RECHARGE_SEC), 0.0, 1.0)
+
+
+func get_effective_run_speed() -> float:
+	return RUN_SPEED * (REWARD_SPEED_MULT if speed_boost_timer > 0.0 else 1.0)
+
+
+func refresh_dodge_charges() -> void:
+	dodge_charges = MAX_DODGE_CHARGES
+	dodge_recharge_timer = 0.0
+	_dash_cooldown_frames = 0
+	runtime.air_dash_remaining = 1
+	runtime.air_jumps_remaining = 1
+	dodge_refresh_flash_timer = 0.85
+
+
+func apply_reward_mob_boon(_world_pos: Vector2 = Vector2.ZERO) -> int:
+	speed_boost_timer = REWARD_SPEED_BOOST_SEC
+	refresh_dodge_charges()
+	var healed := mini(REWARD_HEAL_AMOUNT, runtime.max_hp - runtime.hp)
+	if healed > 0:
+		runtime.hp += healed
+		CombatDirector.player_healed.emit(healed, global_position)
+	if animator != null:
+		animator.trigger_aura(Color(1.0, 0.88, 0.36, 1.0), 0.95)
+	if slash_vfx != null:
+		slash_vfx.spawn_spark_burst(global_position + Vector2(0.0, -52.0), Vector2(0.0, -180.0), 18, Color(1.0, 0.92, 0.42), Color(0.36, 0.96, 0.72))
+	return healed
+
+
+func _consume_dodge_charge() -> void:
+	dodge_charges = maxi(0, dodge_charges - 1)
+	if dodge_charges < MAX_DODGE_CHARGES and dodge_recharge_timer <= 0.0:
+		dodge_recharge_timer = DODGE_RECHARGE_SEC
+
+
 func _can_dash() -> bool:
-	if _dash_cooldown_frames > 0:
+	if _dash_cooldown_frames > 0 or dodge_charges <= 0:
 		return false
 	if runtime.is_grounded:
 		return true
@@ -1533,6 +1612,7 @@ func _try_air_blink_chase() -> bool:
 	var target_y := minf(best.global_position.y, CombatArena.FLOOR_Y - 12.0)
 
 	runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
+	_consume_dodge_charge()
 	runtime.air_combo_used = false
 	runtime.facing = -side
 	animator.set_facing(runtime.facing)
@@ -1557,6 +1637,7 @@ func _try_air_blink_chase() -> bool:
 func _start_dash(input_dir_x: int) -> void:
 	if not runtime.is_grounded:
 		runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
+	_consume_dodge_charge()
 	if input_dir_x != 0:
 		runtime.facing = input_dir_x
 		animator.set_facing(runtime.facing)

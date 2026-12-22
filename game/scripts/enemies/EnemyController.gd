@@ -8,6 +8,7 @@ enum Archetype {
 	SHADOW_RONIN,
 	SKY_TENGU,
 	BOW_ASHIGARU,
+	REWARD_SPRITE,
 }
 
 enum State {
@@ -87,6 +88,8 @@ var _aim_dir: Vector2 = Vector2.LEFT
 var _aim_locked: bool = false
 var _ranged_shot_queued: bool = false
 var _bow_backhop_cooldown: int = 0
+var _reward_dart_dir: int = 1
+var _reward_hop_cd: int = 0
 var break_exec_hits: int = 0
 var _break_pip_pop_frames: int = 0
 
@@ -164,6 +167,8 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 	_aim_locked = false
 	_ranged_shot_queued = false
 	_bow_backhop_cooldown = 0
+	_reward_dart_dir = 1 if (get_instance_id() % 2 == 0) else -1
+	_reward_hop_cd = 36
 	break_exec_hits = 0
 	_break_pip_pop_frames = 0
 	_hover_base_y = minf(p_spawn.y, CombatArena.FLOOR_Y - 190.0)
@@ -237,6 +242,16 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			attack_box_offset = Vector2(46.0, -52.0)
 			sprite_scale = 1.92
 			tint = Color(0.76, 0.84, 0.76, 1.0)
+		Archetype.REWARD_SPRITE:
+			runtime.reset(95, 0, -1)
+			move_speed = 295.0
+			attack_range = 80.0
+			telegraph_frames = 24
+			active_frames = 4
+			recovery_frames = 24
+			attack_damage = 0
+			sprite_scale = 1.65
+			tint = Color(1.0, 0.90, 0.42, 1.0)
 
 	if animator != null:
 		if archetype == Archetype.SHADOW_RONIN and ResourceLoader.exists("res://assets/sprites/player_ronin/Idle.png"):
@@ -271,6 +286,8 @@ func get_archetype_label() -> String:
 			return "空战妖鸦 Tengu"
 		Archetype.BOW_ASHIGARU:
 			return "高台弓手 Archer"
+		Archetype.REWARD_SPRITE:
+			return "金铃赏怪 Sprite"
 	return "Enemy"
 
 
@@ -488,6 +505,11 @@ func _tick_approach(delta: float) -> void:
 		_tick_bow_ashigaru_approach(delta, dx, dy)
 		return
 
+	# Reward Mob Archetype: lively golden-bell spirit darting at mid-range without stealing attack tokens
+	if archetype == Archetype.REWARD_SPRITE:
+		_tick_reward_sprite_approach(delta, dx, dy)
+		return
+
 	# Drop down through elevated one-way platform if player is below
 	if is_on_floor() and global_position.y < CombatArena.FLOOR_Y - 40.0 and dy > 60.0 and _drop_through_frames <= 0:
 		_drop_through_frames = 10
@@ -597,6 +619,43 @@ func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
 				_start_enemy_attack()
 
 	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+
+
+func _tick_reward_sprite_approach(delta: float, dx: float, _dy: float) -> void:
+	if _reward_hop_cd > 0:
+		_reward_hop_cd -= 1
+	var adx := absf(dx)
+	var wall_limit := arena_half_width - 135.0
+	if global_position.x <= -wall_limit:
+		_reward_dart_dir = 1
+	elif global_position.x >= wall_limit:
+		_reward_dart_dir = -1
+	elif adx < 135.0:
+		_reward_dart_dir = -1 if dx >= 0.0 else 1
+	elif adx > 310.0:
+		_reward_dart_dir = 1 if dx >= 0.0 else -1
+	elif _state_frame % 75 == 0:
+		_reward_dart_dir = -_reward_dart_dir
+
+	runtime.facing = _reward_dart_dir
+	animator.set_facing(runtime.facing)
+	velocity.x = move_toward(velocity.x, float(_reward_dart_dir) * move_speed, 1800.0 * delta)
+	if is_on_floor():
+		if _reward_hop_cd <= 0 and adx < 240.0:
+			_reward_hop_cd = 62
+			velocity.y = -470.0
+			runtime.is_grounded = false
+			animator.play(&"Jump")
+			if afterimage_pool != null and animator != null:
+				afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.88, 0.36, 0.72), 0.22)
+		else:
+			velocity.y = 18.0
+			animator.play(&"Run")
+	else:
+		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		animator.play(&"Jump" if velocity.y < 0.0 else &"Fall")
+	if _state_frame % 12 == 0 and afterimage_pool != null and animator != null:
+		afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.86, 0.34, 0.44), 0.16)
 
 
 func _tick_jump_telegraph(delta: float) -> void:
@@ -1155,7 +1214,7 @@ func _draw_vitality(width: float, y: float) -> void:
 		return
 
 	var ratio := clampf(float(runtime.hp) / maxi(1, runtime.max_hp), 0.0, 1.0)
-	var tint := Color("ec4281") if archetype == Archetype.SHADOW_RONIN else Color("f64b46")
+	var tint := Color("ffd654") if archetype == Archetype.REWARD_SPRITE else (Color("ec4281") if archetype == Archetype.SHADOW_RONIN else Color("f64b46"))
 	var left := -width * 0.5
 	draw_rect(Rect2(left - 2, y - 2, width + 4, 10), Color("121226"))
 	draw_rect(Rect2(left, y, width * ratio, 6), tint)
@@ -1164,6 +1223,18 @@ func _draw_vitality(width: float, y: float) -> void:
 		var cap := Vector2((width * 0.5 + 2) * side, y + 3)
 		draw_colored_polygon(PackedVector2Array([cap + Vector2.UP * 4, cap + Vector2.RIGHT * 3,
 			cap + Vector2.DOWN * 4, cap + Vector2.LEFT * 3]), Color("ffdc9f"))
+	if archetype == Archetype.REWARD_SPRITE:
+		var pulse := 0.75 + 0.25 * sin(float(CombatDirector.physics_frame) * 0.22)
+		var star_c := Vector2(0.0, y - 14.0)
+		var sr := 7.0 * pulse
+		var star := PackedVector2Array([
+			star_c + Vector2(0, -sr), star_c + Vector2(sr * 0.38, -sr * 0.38),
+			star_c + Vector2(sr, 0), star_c + Vector2(sr * 0.38, sr * 0.38),
+			star_c + Vector2(0, sr), star_c + Vector2(-sr * 0.38, sr * 0.38),
+			star_c + Vector2(-sr, 0), star_c + Vector2(-sr * 0.38, -sr * 0.38),
+		])
+		draw_colored_polygon(star, Color(1.0, 0.92, 0.42, 0.98))
+		draw_circle(star_c, 2.4, Color(0.36, 0.98, 0.74, 0.95))
 
 
 func _draw() -> void:
@@ -1278,6 +1349,19 @@ func _draw() -> void:
 			draw_line(origin, end_pt, line_col, 2.8 if _aim_locked else 1.4, true)
 			if _aim_locked:
 				draw_line(origin, end_pt, Color(1.0, 0.92, 0.88, 0.85), 1.0, true)
+	elif archetype == Archetype.REWARD_SPRITE:
+		var t_ang := float(CombatDirector.physics_frame) * 0.09
+		var center := Vector2(0.0, -50.0)
+		var ring_r := 32.0 + sin(t_ang * 1.8) * 3.0
+		draw_arc(center, ring_r, 0.0, TAU, 28, Color(1.0, 0.86, 0.32, 0.55), 1.8, true)
+		draw_arc(center, ring_r + 5.0, t_ang, t_ang + PI * 0.75, 16, Color(0.36, 0.96, 0.74, 0.72), 2.0, true)
+		draw_arc(center, ring_r + 5.0, t_ang + PI, t_ang + PI * 1.75, 16, Color(1.0, 0.94, 0.55, 0.72), 2.0, true)
+		for orb_i in range(2):
+			var oa := t_ang * 1.4 + float(orb_i) * PI
+			var op := center + Vector2(cos(oa) * 34.0, sin(oa) * 16.0)
+			draw_circle(op, 6.5, Color(1.0, 0.82, 0.24, 0.95))
+			draw_circle(op, 3.2, Color(1.0, 0.98, 0.84, 0.98))
+			draw_arc(op, 8.5, 0.0, TAU, 14, Color(0.36, 0.98, 0.74, 0.65), 1.2, true)
 
 	if CombatDirector.show_hitboxes:
 		var body_rect := Rect2(Vector2(-20.0, -96.0), Vector2(40.0, 96.0))
