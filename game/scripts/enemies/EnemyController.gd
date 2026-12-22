@@ -36,8 +36,17 @@ const KNOCKDOWN_FRAMES := 24
 const WAKEUP_INVULN_FRAMES := 16
 const POISE_BREAK_VULN_FRAMES := 300
 const POISE_RECOVER_DELAY_FRAMES := 180
-const ELITE_BREAK_EXEC_HITS := 10
-const MOB_BREAK_EXEC_HITS := 6
+const ELITE_BREAK_EXEC_HITS := 15
+const MOB_BREAK_EXEC_HITS := 7
+const BOSS_BREAK_BURST_HP_RATIO := 0.16
+
+const FX_GLINT_TEX := preload("res://assets/vfx/fx_glint_star.png")
+const FX_RING_TEX := preload("res://assets/vfx/fx_shockwave_ring.png")
+const FX_VORTEX_TEX := preload("res://assets/vfx/fx_boss_vortex.png")
+const FX_ARROW_TEX := preload("res://assets/vfx/proj_arrow.png")
+
+static var _reward_rng := RandomNumberGenerator.new()
+static var _reward_rng_ready: bool = false
 
 const ENEMY_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 9.0, "loop": true},
@@ -92,6 +101,7 @@ var _reward_dart_dir: int = 1
 var _reward_hop_cd: int = 0
 var break_exec_hits: int = 0
 var _break_pip_pop_frames: int = 0
+var is_reward_bounty: bool = false
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -118,6 +128,7 @@ var show_overhead_health := true
 
 
 func _ready() -> void:
+	texture_filter = TEXTURE_FILTER_NEAREST
 	collision_layer = 1 << 2 # Layer 3: EnemyBody
 	collision_mask = (1 << 0) | (1 << 8) # Layer 1: WorldStatic + Layer 9: OneWayPlatforms
 	floor_snap_length = 8.0
@@ -150,6 +161,14 @@ func _ready() -> void:
 
 
 func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
+	var bounty_flag := false
+	if p_type == Archetype.REWARD_SPRITE:
+		bounty_flag = true
+		if not _reward_rng_ready:
+			_reward_rng.randomize()
+			_reward_rng_ready = true
+		p_type = Archetype.ARMORED_GUARD if (_reward_rng.randi() % 2 == 0) else Archetype.SHADOW_RONIN
+	is_reward_bounty = bounty_flag
 	archetype = p_type
 	spawn_position = p_spawn
 	global_position = p_spawn
@@ -253,9 +272,14 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			sprite_scale = 1.65
 			tint = Color(1.0, 0.90, 0.42, 1.0)
 
+	if is_reward_bounty:
+		sprite_scale *= 1.06
+		tint = Color(1.0, 0.90, 0.44, 1.0)
 	if animator != null:
 		if archetype == Archetype.SHADOW_RONIN and ResourceLoader.exists("res://assets/sprites/player_ronin/Idle.png"):
-			animator.setup_sprite_set("res://assets/sprites/player_ronin", SHADOW_RONIN_ANIMS, 1, 2.48, 19.0, Color(0.84, 0.50, 0.78, 1.0))
+			var ronin_tint := Color(1.0, 0.84, 0.42, 1.0) if is_reward_bounty else Color(0.84, 0.50, 0.78, 1.0)
+			var ronin_scale := 2.64 if is_reward_bounty else 2.48
+			animator.setup_sprite_set("res://assets/sprites/player_ronin", SHADOW_RONIN_ANIMS, 1, ronin_scale, 19.0, ronin_tint)
 		else:
 			var sheet_dir := "res://assets/sprites/enemy_samurai"
 			if archetype == Archetype.BOW_ASHIGARU and ResourceLoader.exists("res://assets/sprites/enemy_bow/Idle.png"):
@@ -265,6 +289,8 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			animator.setup_sprite_set(sheet_dir, ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
 		animator.set_facing(runtime.facing)
 		animator.set_poise_outline(runtime.poise > 0)
+		if is_reward_bounty:
+			animator.trigger_aura(Color(1.0, 0.88, 0.36, 1.0), 0.75)
 	if hitbox != null:
 		hitbox.deactivate()
 	if hurtbox != null:
@@ -273,6 +299,8 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 
 
 func get_archetype_label() -> String:
+	if is_reward_bounty:
+		return "金铃赏英 · 影武" if archetype == Archetype.SHADOW_RONIN else "金铃赏英 · 重甲"
 	match archetype:
 		Archetype.TRAINING_DUMMY:
 			return "木桩 Dummy"
@@ -808,7 +836,16 @@ func _launch_projectile(kind: Projectile.Kind, direction: Vector2) -> void:
 		return
 	var proj := Projectile.new()
 	proj.kind = kind
-	var speed := 540.0 if kind == Projectile.Kind.FEATHER_DART else 740.0
+	var speed := 740.0
+	match kind:
+		Projectile.Kind.FEATHER_DART:
+			speed = 540.0
+		Projectile.Kind.EMBER_ORB:
+			speed = 520.0
+		Projectile.Kind.MOON_WAVE:
+			speed = 640.0
+		_:
+			speed = 740.0
 	proj.velocity = direction * speed
 	proj.damage = attack_damage
 	proj.owner_enemy = self
@@ -818,11 +855,11 @@ func _launch_projectile(kind: Projectile.Kind, direction: Vector2) -> void:
 	proj.prop_container = prop_container
 	proj.slash_vfx = slash_vfx
 	proj.arena_half_width = arena_half_width
-	proj.global_position = global_position + Vector2(float(runtime.facing) * 24.0, -56.0)
+	proj.global_position = global_position + Vector2(float(runtime.facing) * 28.0, -86.0 if self is ChapterBoss else -56.0)
 	projectile_container.add_child(proj)
-	CombatDirector.swing_started.emit(self, &"feather_dart" if kind == Projectile.Kind.FEATHER_DART else &"arrow")
+	CombatDirector.swing_started.emit(self, &"feather_dart" if kind != Projectile.Kind.ARROW else &"arrow")
 	if slash_vfx != null:
-		slash_vfx.spawn_spark_burst(proj.global_position, direction * 180.0, 7, Color(1.0, 0.92, 0.78), Color(1.0, 0.28, 0.34))
+		slash_vfx.spawn_spark_burst(proj.global_position, direction * 160.0, 6, Color(1.0, 0.92, 0.78), Color(1.0, 0.34, 0.34))
 
 
 func _tick_attack_recovery(delta: float) -> void:
@@ -1088,20 +1125,44 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 				"attacker_hitstop": mini(3, effect.hitstop_frames),
 			}
 
-	# Poise-Break Execution KO (破韧斩杀):
-	# Elites (ArmoredGuard / ShadowRonin): 10 follow-up hits = Execution KO + 0.36s bullet-time!
-	# Mobs (StrikerGrunt / BowAshigaru / SkyTengu): 6 follow-up hits = Execution KO + 0.22s mini bullet-time!
+	# Poise-Break Execution Finisher (破韧连击终结):
+	# - Bosses (ChapterBoss): 15 follow-up hits NEVER kill; deal heavy extra HP damage (>= 1 HP floor) and reset seals!
+	# - Elites (ArmoredGuard / ShadowRonin / Bounty Elites): 15 follow-up hits = Execution KO + 0.36s bullet-time!
+	# - Mobs (StrikerGrunt / BowAshigaru / SkyTengu): 7 follow-up hits = Execution KO + 0.22s mini bullet-time!
 	if already_poise_broken and runtime.hp > 0:
 		break_exec_hits = mini(exec_threshold, break_exec_hits + 1)
 		_break_pip_pop_frames = 10
 		if break_exec_hits == exec_threshold - 1 and animator != null:
 			animator.trigger_aura(Color(1.0, 0.22, 0.28, 1.0), 0.55)
 		elif break_exec_hits >= exec_threshold:
+			var exec_pos := global_position + Vector2(0.0, -54.0)
+			if self is ChapterBoss:
+				var bonus_dmg := maxi(1, int(round(float(runtime.max_hp) * BOSS_BREAK_BURST_HP_RATIO)))
+				var floor_hp := maxi(1, _minimum_hp())
+				var hp_before := runtime.hp
+				runtime.hp = maxi(floor_hp, runtime.hp - bonus_dmg)
+				var dealt_bonus := maxi(0, hp_before - runtime.hp)
+				actual_damage += dealt_bonus
+				break_exec_hits = 0
+				attacker_hitstop = maxi(attacker_hitstop, 9)
+				runtime.hitstop_frames = attacker_hitstop
+				animator.trigger_hit_flash(6, Color(1.0, 0.54, 0.22, 1.0))
+				animator.trigger_aura(Color(1.0, 0.78, 0.28, 1.0), 0.72)
+				velocity = Vector2(float(attacker_facing) * 240.0, -140.0)
+				_enter_state(State.GROUND_HITSTUN)
+				runtime.hitstun_frames = 22
+				CombatDirector.trigger_elite_execution_slowmo(self, exec_pos, attacker_facing, true, 0.28, 0.22)
+				return {
+					"launched": false, "poise_broken": false, "armor_held": false,
+					"counter_break": is_counter_break, "back_break": is_back_break,
+					"elite_executed": false, "boss_break_burst": true, "boss_bonus_damage": bonus_dmg,
+					"executed_is_elite": true,
+					"actual_damage": actual_damage, "attacker_hitstop": attacker_hitstop,
+				}
 			var elite_flag := is_elite()
 			actual_damage = maxi(actual_damage, runtime.hp)
 			runtime.hp = 0
 			attacker_hitstop = maxi(attacker_hitstop, 10 if elite_flag else 7)
-			var exec_pos := global_position + Vector2(0.0, -54.0)
 			runtime.hitstop_frames = attacker_hitstop
 			velocity = Vector2(float(attacker_facing) * (440.0 if elite_flag else 360.0), -240.0 if elite_flag else -190.0)
 			_dead_cleanup_frames = 0
@@ -1214,27 +1275,13 @@ func _draw_vitality(width: float, y: float) -> void:
 		return
 
 	var ratio := clampf(float(runtime.hp) / maxi(1, runtime.max_hp), 0.0, 1.0)
-	var tint := Color("ffd654") if archetype == Archetype.REWARD_SPRITE else (Color("ec4281") if archetype == Archetype.SHADOW_RONIN else Color("f64b46"))
+	var fill_id := &"bar_fill_gold" if is_reward_bounty else &"bar_fill_red"
+	var fill_mod := Color.WHITE if is_reward_bounty else (Color("ff6ca8") if archetype == Archetype.SHADOW_RONIN else Color.WHITE)
 	var left := -width * 0.5
-	draw_rect(Rect2(left - 2, y - 2, width + 4, 10), Color("121226"))
-	draw_rect(Rect2(left, y, width * ratio, 6), tint)
-	draw_rect(Rect2(left, y, width * ratio, 2), tint.lightened(0.4))
-	for side in [-1, 1]:
-		var cap := Vector2((width * 0.5 + 2) * side, y + 3)
-		draw_colored_polygon(PackedVector2Array([cap + Vector2.UP * 4, cap + Vector2.RIGHT * 3,
-			cap + Vector2.DOWN * 4, cap + Vector2.LEFT * 3]), Color("ffdc9f"))
-	if archetype == Archetype.REWARD_SPRITE:
-		var pulse := 0.75 + 0.25 * sin(float(CombatDirector.physics_frame) * 0.22)
-		var star_c := Vector2(0.0, y - 14.0)
-		var sr := 7.0 * pulse
-		var star := PackedVector2Array([
-			star_c + Vector2(0, -sr), star_c + Vector2(sr * 0.38, -sr * 0.38),
-			star_c + Vector2(sr, 0), star_c + Vector2(sr * 0.38, sr * 0.38),
-			star_c + Vector2(0, sr), star_c + Vector2(-sr * 0.38, sr * 0.38),
-			star_c + Vector2(-sr, 0), star_c + Vector2(-sr * 0.38, -sr * 0.38),
-		])
-		draw_colored_polygon(star, Color(1.0, 0.92, 0.42, 0.98))
-		draw_circle(star_c, 2.4, Color(0.36, 0.98, 0.74, 0.95))
+	UiAssets.draw_pixel_bar(self, &"bar_gold" if is_reward_bounty else &"bar_track", fill_id, Rect2(left - 2.0, y - 2.0, width + 4.0, 10.0), ratio, Color(1.0, 0.92, 0.65) if is_reward_bounty else Color(0.88, 0.88, 0.94), fill_mod)
+	if is_reward_bounty:
+		var pulse := 0.86 + 0.14 * sin(float(CombatDirector.physics_frame) * 0.22)
+		UiAssets.draw_icon(self, &"bounty_crown", Vector2(0.0, y - 16.0), 22.0 * pulse, Color.WHITE)
 
 
 func _draw() -> void:
@@ -1249,119 +1296,83 @@ func _draw() -> void:
 		top_y = -168.0
 
 	if runtime.max_poise > 0 and (show_overhead_health or runtime.poise_broken_frames > 0):
-		draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y + 8.0, bar_w + 2.0, 7.0), Color(0.04, 0.05, 0.08, 0.90), true)
 		if runtime.poise > 0:
 			var poise_ratio := clampf(float(runtime.poise) / float(runtime.max_poise), 0.0, 1.0)
-			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w * poise_ratio, 5.0), Color(0.96, 0.74, 0.24), true)
-			# Segment ticks every 25% so poise chunks read crisply
-			for s in range(1, 4):
-				var sx := -bar_w * 0.5 + bar_w * float(s) * 0.25
-				draw_line(Vector2(sx, top_y + 9.0), Vector2(sx, top_y + 14.0), Color(0.06, 0.07, 0.10, 0.85), 1.0)
+			UiAssets.draw_pixel_bar(self, &"bar_gold", &"bar_fill_gold", Rect2(-bar_w * 0.5 - 1.0, top_y + 8.0, bar_w + 2.0, 8.0), poise_ratio, Color(0.95, 0.86, 0.68), Color.WHITE)
 		elif runtime.poise_broken_frames > 0:
 			var pulse := 0.55 + 0.45 * sin(float(CombatDirector.physics_frame) * 0.35)
-			draw_rect(Rect2(-bar_w * 0.5, top_y + 9.0, bar_w, 5.0), Color(0.28, 0.94, 1.0, pulse), true)
+			UiAssets.draw_pixel_bar(self, &"bar_track", &"bar_fill_white", Rect2(-bar_w * 0.5 - 1.0, top_y + 8.0, bar_w + 2.0, 8.0), 1.0, Color(0.55, 0.96, 1.0), Color(0.28, 0.94, 1.0, pulse))
 			var pip_total := get_break_exec_threshold()
 			if pip_total > 0:
-				# Poise-Break Execution Seals (Elites: 10 diamonds ◆◆◆◆◆ ◆◆◆◆◇ | Mobs: 6 diamonds ◆◆◆◆◆◇)
-				var pip_y := top_y - 14.0
-				var pop_scale := 1.0 + 0.42 * (float(_break_pip_pop_frames) / 10.0)
-				var is_ten := pip_total >= 10
-				var spacing := 10.2 if is_ten else 12.5
-				var mid_gap := 4.5 if is_ten else 0.0
-				var half_span := float(pip_total - 1) * 0.5
+				# Poise-Break Execution Seals: Mobs = 7 (1 row); Elites / Bosses = 15 (2 compact rows: 7 top + 8 bottom)
+				var pop_scale := 1.0 + 0.38 * (float(_break_pip_pop_frames) / 10.0)
+				var two_rows := pip_total > 8
+				var bot_row_count := 8 if two_rows else pip_total
+				var top_row_count := pip_total - bot_row_count if two_rows else 0
+				var spacing := 10.5 if two_rows else 11.5
+				var base_y := (top_y - 26.0) if is_reward_bounty else (top_y - 14.0)
 				for pi in range(pip_total):
-					var px := (float(pi) - half_span) * spacing + ((-mid_gap * 0.5) if (is_ten and pi < 5) else ((mid_gap * 0.5) if is_ten else 0.0))
+					var in_top := two_rows and pi >= bot_row_count
+					var row_idx := (pi - bot_row_count) if in_top else pi
+					var row_cnt := top_row_count if in_top else bot_row_count
+					var px := (float(row_idx) - float(row_cnt - 1) * 0.5) * spacing
+					var py := base_y - (10.5 if in_top else 0.0)
 					var filled := pi < break_exec_hits
 					var final_warn := (not filled) and break_exec_hits == pip_total - 1
-					var r := 4.0 if is_ten else 4.6
+					var sz := 8.0 if two_rows else 8.8
 					if filled and pi == break_exec_hits - 1 and _break_pip_pop_frames > 0:
-						r *= pop_scale
+						sz *= pop_scale
 					elif final_warn:
-						r *= lerpf(0.95, 1.32, pulse)
-					var c_pt := Vector2(px, pip_y)
-					var dia := PackedVector2Array([
-						c_pt + Vector2(0.0, -r), c_pt + Vector2(r, 0.0),
-						c_pt + Vector2(0.0, r), c_pt + Vector2(-r, 0.0),
-					])
-					if filled:
-						draw_colored_polygon(dia, Color(1.0, 0.26, 0.28, 0.98) if is_elite() else Color(1.0, 0.62, 0.22, 0.98))
-						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.92, 0.52, 0.98), 1.5, true)
-					elif final_warn:
-						draw_colored_polygon(dia, Color(0.28, 0.05, 0.08, 0.92))
-						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(1.0, 0.36, 0.30, pulse), 2.0, true)
-					else:
-						draw_colored_polygon(dia, Color(0.08, 0.09, 0.14, 0.88))
-						draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), Color(0.92, 0.76, 0.42, 0.78), 1.2, true)
+						sz *= lerpf(0.92, 1.28, pulse)
+					var pip_col := Color(1.0, 0.28, 0.30) if (filled and is_elite()) else (Color(1.0, 0.68, 0.22) if filled else (Color(1.0, 0.36, 0.30, pulse) if final_warn else Color(0.26, 0.30, 0.40, 0.85)))
+					if self is ChapterBoss and filled:
+						pip_col = Color(1.0, 0.78, 0.24)
+					UiAssets.draw_frame_tex(self, &"slot_light", Rect2(px - sz * 0.5, py - sz * 0.5, sz, sz), pip_col)
 
-	# Back-Exposure Weakpoint golden diamond (Path 3 Dash-Through Back Break)
+	# Back-Exposure Weakpoint pixel glint sprite (Path 3 Dash-Through Back Break)
 	if runtime.exposed_back_frames > 0 and state != State.DEAD:
 		var bx := -28.0 * float(runtime.facing)
-		var by := -56.0
-		var r := 9.0 + sin(float(CombatDirector.physics_frame) * 0.4) * 2.0
-		var pts := PackedVector2Array([Vector2(bx, by - r), Vector2(bx + r, by), Vector2(bx, by + r), Vector2(bx - r, by), Vector2(bx, by - r)])
-		draw_polyline(pts, Color(1.0, 0.86, 0.28, 0.95), 2.2, true)
+		var gf := (CombatDirector.physics_frame / 4) % 4
+		var gcw := float(FX_GLINT_TEX.get_width()) / 4.0
+		var gch := float(FX_GLINT_TEX.get_height())
+		draw_texture_rect_region(FX_GLINT_TEX, Rect2(bx - 18.0, -74.0, 36.0, 36.0), Rect2(float(gf) * gcw, 0.0, gcw, gch), Color(1.0, 0.88, 0.32, 0.96))
 
-	# Crimson Counter-Break ring during telegraph danger phase (Path 1 Counter-Break)
-	if state == State.ATTACK_TELEGRAPH and _state_frame >= 4:
+	# Crimson Counter-Break sprite ring during telegraph danger phase (Path 1 Counter-Break)
+	if state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and not (self is ChapterBoss):
 		var ct := clampf(float(_state_frame) / float(maxi(1, telegraph_frames)), 0.0, 1.0)
-		var rad := lerpf(36.0, 14.0, ct)
-		draw_arc(Vector2(18.0 * float(runtime.facing), -62.0), rad, 0.0, TAU, 20, Color(1.0, 0.22, 0.28, 0.85), 2.0, true)
+		var rf := clampi(int(floor(ct * 4.0)), 0, 3)
+		var rcw := float(FX_RING_TEX.get_width()) / 4.0
+		var rch := float(FX_RING_TEX.get_height())
+		var sz := lerpf(64.0, 28.0, ct)
+		var rc := Vector2(18.0 * float(runtime.facing), -62.0)
+		draw_texture_rect_region(FX_RING_TEX, Rect2(rc.x - sz * 0.5, rc.y - sz * 0.5, sz, sz), Rect2(float(rf) * rcw, 0.0, rcw, rch), Color(1.0, 0.28, 0.32, 0.92))
 
-	# Distinct feathered ink-wash silhouettes so SkyTengu & BowAshigaru blend seamlessly with pixel art!
+	# Sprite-sheet auras for specialized archetypes (zero hand-drawn wings/bows!)
 	if archetype == Archetype.SKY_TENGU:
-		var flap := sin(float(CombatDirector.physics_frame) * 0.24) * 16.0
-		if state == State.ATTACK_TELEGRAPH:
-			flap = -26.0
-		for side in [-1.0, 1.0]:
-			var root := Vector2(side * 8.0, -54.0)
-			var mid := Vector2(side * 34.0, -72.0 + flap * 0.75)
-			var tip := Vector2(side * 58.0, -60.0 + flap)
-			# Layered serrated primary flight feathers (ink-indigo body + subtle crimson tips)
-			for f_idx in range(4):
-				var u := float(f_idx) / 3.0
-				var base_pt := root.lerp(mid, 0.35 + u * 0.65)
-				var f_tip := tip + Vector2(-side * float(f_idx) * 9.0, float(f_idx) * 10.5 - flap * 0.15)
-				var f_mid := (base_pt + f_tip) * 0.5 + Vector2(0.0, -5.0)
-				var feather := PackedVector2Array([
-					base_pt + Vector2(0.0, -4.0), f_mid, f_tip, base_pt + Vector2(0.0, 6.0),
-				])
-				draw_colored_polygon(feather, Color("131624") if f_idx % 2 == 0 else Color("1c192d"))
-				draw_line(f_mid, f_tip, Color("b8324c"), 1.6, true)
-			# Upper wing crest with cool moonlight rim
-			draw_polyline(PackedVector2Array([root, mid, tip]), Color("7aa0cc"), 1.6, true)
-		# Crimson tengu eye glint
-		draw_circle(Vector2(float(runtime.facing) * 8.0, -70.0), 3.0, Color(1.0, 0.24, 0.36, 0.96))
-	elif archetype == Archetype.BOW_ASHIGARU:
+		var vf := (CombatDirector.physics_frame / 5) % 4
+		var vcw := float(FX_VORTEX_TEX.get_width()) / 4.0
+		var vch := float(FX_VORTEX_TEX.get_height())
+		draw_texture_rect_region(FX_VORTEX_TEX, Rect2(-44.0, -96.0, 88.0, 88.0), Rect2(float(vf) * vcw, 0.0, vcw, vch), Color(0.68, 0.42, 0.96, 0.36))
+	elif archetype == Archetype.BOW_ASHIGARU and state == State.ATTACK_TELEGRAPH and _ranged_shot_queued:
 		var f := float(runtime.facing)
-		# Tall curved Japanese Yumi longbow arc + quiver silhouette
-		var bow_pts := PackedVector2Array([
-			Vector2(f * 14.0, -96.0), Vector2(f * 26.0, -74.0),
-			Vector2(f * 28.0, -54.0), Vector2(f * 22.0, -32.0), Vector2(f * 12.0, -14.0),
-		])
-		draw_polyline(bow_pts, Color("10131f"), 5.0, true)
-		draw_polyline(bow_pts, Color("c4a06c"), 2.2, true)
-		draw_line(Vector2(f * 14.0, -96.0), Vector2(f * 12.0, -14.0), Color(0.92, 0.90, 0.82, 0.72), 1.2)
-		# Crimson laser sniper sightline during telegraph (tracks -> locks final 12f!)
-		if state == State.ATTACK_TELEGRAPH and _ranged_shot_queued:
-			var origin := Vector2(f * 22.0, -56.0)
-			var end_pt := origin + _aim_dir * 520.0
-			var line_col := Color(1.0, 0.16, 0.28, 0.96) if _aim_locked else Color(1.0, 0.36, 0.38, 0.48)
-			draw_line(origin, end_pt, line_col, 2.8 if _aim_locked else 1.4, true)
-			if _aim_locked:
-				draw_line(origin, end_pt, Color(1.0, 0.92, 0.88, 0.85), 1.0, true)
-	elif archetype == Archetype.REWARD_SPRITE:
-		var t_ang := float(CombatDirector.physics_frame) * 0.09
-		var center := Vector2(0.0, -50.0)
-		var ring_r := 32.0 + sin(t_ang * 1.8) * 3.0
-		draw_arc(center, ring_r, 0.0, TAU, 28, Color(1.0, 0.86, 0.32, 0.55), 1.8, true)
-		draw_arc(center, ring_r + 5.0, t_ang, t_ang + PI * 0.75, 16, Color(0.36, 0.96, 0.74, 0.72), 2.0, true)
-		draw_arc(center, ring_r + 5.0, t_ang + PI, t_ang + PI * 1.75, 16, Color(1.0, 0.94, 0.55, 0.72), 2.0, true)
+		var origin := Vector2(f * 22.0, -56.0)
+		var ang := _aim_dir.angle()
+		var af := (CombatDirector.physics_frame / 4) % 5
+		var acw := float(FX_ARROW_TEX.get_width()) / 5.0
+		var ach := float(FX_ARROW_TEX.get_height())
+		var tint_a := Color(1.0, 0.22, 0.32, 0.95) if _aim_locked else Color(1.0, 0.48, 0.44, 0.55)
+		for k in range(3):
+			var pos := origin + _aim_dir * (60.0 + float(k) * 110.0)
+			draw_set_transform(pos, ang, Vector2(2.2, 1.8))
+			draw_texture_rect_region(FX_ARROW_TEX, Rect2(-acw * 0.5, -ach * 0.5, acw, ach), Rect2(float(af) * acw, 0.0, acw, ach), tint_a)
+		draw_set_transform(Vector2.ZERO)
+	if is_reward_bounty:
+		var t_ang := float(CombatDirector.physics_frame) * 0.08
+		var center := Vector2(0.0, -56.0)
 		for orb_i in range(2):
 			var oa := t_ang * 1.4 + float(orb_i) * PI
-			var op := center + Vector2(cos(oa) * 34.0, sin(oa) * 16.0)
-			draw_circle(op, 6.5, Color(1.0, 0.82, 0.24, 0.95))
-			draw_circle(op, 3.2, Color(1.0, 0.98, 0.84, 0.98))
-			draw_arc(op, 8.5, 0.0, TAU, 14, Color(0.36, 0.98, 0.74, 0.65), 1.2, true)
+			var op := center + Vector2(cos(oa) * 38.0, sin(oa) * 18.0)
+			UiAssets.draw_icon(self, &"star", op, 18.0, Color(1.0, 0.92, 0.45, 0.96))
 
 	if CombatDirector.show_hitboxes:
 		var body_rect := Rect2(Vector2(-20.0, -96.0), Vector2(40.0, 96.0))

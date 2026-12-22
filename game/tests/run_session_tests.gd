@@ -269,7 +269,7 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 				boss.apply_burn_tick(9999, 10)
 				await _frames(4)
 				_check(boss.phase == 2 and boss.runtime.hp == 520 and arena.room_locked, "Burn cannot skip blood moon phase (HP=520)")
-				_check(arena.hazard_container.get_child_count() == 2 and boss.get_break_exec_threshold() == 10, "Phase change lights both flanks and enables execution")
+				_check(arena.hazard_container.get_child_count() == 2 and boss.get_break_exec_threshold() == 15, "Phase change lights both flanks and enables 15-hit break burst")
 				await _frames(66)
 				_check(boss.move == ChapterBoss.Move.MOON and not boss.get_upcoming_attack_rect().has_point(Vector2(480, CombatArena.PLATFORM_Y)), "Blood moon spares the platforms")
 				for i in range(50):

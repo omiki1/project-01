@@ -1,14 +1,25 @@
 class_name Projectile
 extends Area2D
 
-## Enemy projectile (BowAshigaru sniper arrow / SkyTengu crimson feather dart).
-## Uses Layer 7 (EnemyHitbox) so PlayerController's DodgeSensor naturally triggers
-## Perfect Dodge slow-mo and Flash Counter, and collides cleanly with BreakableProps.
+## Enemy & Boss projectiles (BowAshigaru Arrow, SkyTengu/Boss Kite Feather Dart,
+## Boss Warden Ember Orb Fireball, Boss Swordmaster Crimson Moon Wave).
+## Rendered exclusively with animated pixel-art VFX sprite strips (zero hand-drawn shapes).
 
 enum Kind {
 	ARROW,
 	FEATHER_DART,
+	EMBER_ORB,
+	MOON_WAVE,
 }
+
+const SHEET_DEFS: Dictionary = {
+	&"arrow": {"path": "res://assets/vfx/proj_arrow.png", "frames": 5},
+	&"feather_dart": {"path": "res://assets/vfx/proj_feather_dart.png", "frames": 5},
+	&"ember_orb": {"path": "res://assets/vfx/proj_ember_orb.png", "frames": 4},
+	&"moon_wave": {"path": "res://assets/vfx/proj_moon_wave.png", "frames": 4},
+	&"deflected": {"path": "res://assets/vfx/proj_deflected_bolt.png", "frames": 5},
+}
+static var _tex_cache: Dictionary = {}
 
 var kind: Kind = Kind.ARROW
 var velocity: Vector2 = Vector2.ZERO
@@ -32,8 +43,21 @@ var _shape: CollisionShape2D
 var _box_size: Vector2 = Vector2(34.0, 14.0)
 
 
+static func _get_sheet(key: StringName) -> Texture2D:
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var def: Dictionary = SHEET_DEFS.get(key, {})
+	if def.is_empty():
+		return null
+	var tex := ResourceLoader.load(String(def["path"])) as Texture2D
+	if tex != null:
+		_tex_cache[key] = tex
+	return tex
+
+
 func _ready() -> void:
 	z_index = 14
+	texture_filter = TEXTURE_FILTER_NEAREST
 	collision_layer = 1 << 6 # Layer 7: EnemyHitbox
 	collision_mask = (1 << 0) | (1 << 3) | (1 << 7) # WorldStatic | PlayerHurtbox | DodgeSensor
 	monitoring = false
@@ -41,7 +65,15 @@ func _ready() -> void:
 
 	_shape = CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	_box_size = Vector2(36.0, 12.0) if kind == Kind.ARROW else Vector2(26.0, 16.0)
+	match kind:
+		Kind.ARROW:
+			_box_size = Vector2(36.0, 14.0)
+		Kind.FEATHER_DART:
+			_box_size = Vector2(28.0, 16.0)
+		Kind.EMBER_ORB:
+			_box_size = Vector2(38.0, 30.0)
+		Kind.MOON_WAVE:
+			_box_size = Vector2(34.0, 62.0)
 	rect.size = _box_size
 	_shape.shape = rect
 	add_child(_shape)
@@ -51,7 +83,7 @@ func get_world_rect() -> Rect2:
 	return Rect2(global_position - _box_size * 0.5, _box_size)
 
 
-## Katana Slash-Deflect (斩矢弹返): reverses incoming arrow/dart into a lethal player-owned counter bolt!
+## Katana Slash-Deflect (斩矢弹返): reverses incoming projectile into a lethal player-owned counter bolt!
 func deflect_by_player(player: PlayerController) -> bool:
 	if reflected_by_player:
 		return false
@@ -79,17 +111,16 @@ func _physics_process(delta: float) -> void:
 	_age_frames += 1
 	global_position += velocity * delta
 
-	# Wall / floor / ceiling / lifetime expiration
 	if _age_frames >= max_lifetime_frames \
-		or absf(global_position.x) > arena_half_width + 24.0 \
-		or global_position.y >= CombatArena.FLOOR_Y + 4.0 \
+		or absf(global_position.x) > arena_half_width + 32.0 \
+		or global_position.y >= CombatArena.FLOOR_Y + 6.0 \
 		or global_position.y < -420.0:
 		_impact_and_free(false)
 		return
 
 	var my_rect := get_world_rect()
 
-	# Cover / destructible prop collision (ShojiScreen blocks 1 arrow & shatters!)
+	# Cover / destructible prop collision (ShojiScreen blocks 1 projectile & shatters!)
 	if prop_container != null:
 		for child: Node in prop_container.get_children():
 			if not (child is BreakableProp):
@@ -114,8 +145,8 @@ func _physics_process(delta: float) -> void:
 					continue
 				if my_rect.intersects(enemy.hurtbox.get_world_rect()):
 					var r_eff := HitEffectData.new()
-					r_eff.damage = custom_reflected_damage if custom_reflected_damage > 0 else 38
-					r_eff.poise_damage = custom_reflected_poise if custom_reflected_poise > 0 else 45
+					r_eff.damage = custom_reflected_damage if custom_reflected_damage > 0 else (48 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 38)
+					r_eff.poise_damage = custom_reflected_poise if custom_reflected_poise > 0 else (56 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 45)
 					r_eff.hitstun_frames = 24
 					r_eff.hitstop_frames = 6
 					r_eff.is_launcher = true
@@ -148,9 +179,9 @@ func _physics_process(delta: float) -> void:
 			if my_rect.intersects(target_player.hurtbox.get_world_rect()):
 				var eff := HitEffectData.new()
 				eff.damage = damage
-				eff.hitstun_frames = 12
-				eff.hitstop_frames = 3
-				eff.ground_knockback = Vector2(160.0, -70.0)
+				eff.hitstun_frames = 14 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 12
+				eff.hitstop_frames = 4 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 3
+				eff.ground_knockback = Vector2(200.0 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 160.0, -70.0)
 				eff.hit_flash_frames = 2
 				var hit_dir := 1 if velocity.x >= 0.0 else -1
 				if target_player.receive_hit(eff, hit_dir):
@@ -162,44 +193,56 @@ func _physics_process(delta: float) -> void:
 
 func _impact_and_free(spawn_sparks: bool) -> void:
 	if spawn_sparks and slash_vfx != null:
-		var col := Color(0.32, 0.96, 1.0) if reflected_by_player else (Color(1.0, 0.36, 0.32) if kind == Kind.ARROW else Color(1.0, 0.24, 0.44))
-		slash_vfx.spawn_spark_burst(global_position, -velocity.normalized() * 140.0 + Vector2(0.0, -70.0), 12 if reflected_by_player else 8, Color(1.0, 0.94, 0.80), col)
+		if reflected_by_player:
+			slash_vfx.spawn_sprite_fx(&"hit_burst_ring", global_position, 1, Vector2(1.4, 1.4), 0.0, 0.24, Color(0.45, 0.98, 1.0))
+		elif kind == Kind.EMBER_ORB:
+			slash_vfx.spawn_sprite_fx(&"fx_fire_burst", global_position, 1, Vector2(1.6, 1.6), 0.0, 0.28, Color(1.0, 0.84, 0.48))
+			slash_vfx.spawn_sprite_fx(&"fx_explosion_32", global_position, 1, Vector2(2.0, 2.0), 0.0, 0.24, Color(1.0, 0.68, 0.28))
+		elif kind == Kind.MOON_WAVE:
+			slash_vfx.spawn_sprite_fx(&"hit_crimson_splash", global_position, 1, Vector2(1.5, 1.5), 0.0, 0.24, Color(1.0, 0.42, 0.48))
+		else:
+			slash_vfx.spawn_sprite_fx(&"fx_explosion_32", global_position, 1, Vector2(1.3, 1.3), 0.0, 0.20, Color(1.0, 0.72, 0.48))
 	queue_free()
 
 
 func _draw() -> void:
 	var ang := velocity.angle()
-	draw_set_transform(Vector2.ZERO, ang)
+	var sheet_key: StringName = &"arrow"
+	var draw_scale := Vector2(2.6, 2.2)
+	var tint := Color.WHITE
 	if reflected_by_player:
-		# Electric cyan-gold deflected counter-bolt streak!
-		draw_line(Vector2(-68.0, 0.0), Vector2(20.0, 0.0), Color(0.24, 0.94, 1.0, 0.45), 11.0, true)
-		draw_line(Vector2(-44.0, 0.0), Vector2(22.0, 0.0), Color(0.88, 1.0, 1.0, 0.96), 3.6, true)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(26.0, 0.0), Vector2(8.0, -7.0), Vector2(12.0, 0.0), Vector2(8.0, 7.0),
-		]), Color(1.0, 0.96, 0.72, 1.0))
-	elif kind == Kind.ARROW:
-		# Glowing crimson-gold fletched samurai arrow with crisp flight streak
-		draw_line(Vector2(-48.0, 0.0), Vector2(14.0, 0.0), Color(1.0, 0.22, 0.30, 0.38), 5.0, true)
-		draw_line(Vector2(-24.0, 0.0), Vector2(16.0, 0.0), Color(0.16, 0.14, 0.18, 0.95), 4.0, true)
-		draw_line(Vector2(-22.0, 0.0), Vector2(15.0, 0.0), Color(1.0, 0.88, 0.64, 0.98), 2.0, true)
-		# Broadhead arrowhead
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(21.0, 0.0), Vector2(10.0, -5.0), Vector2(13.0, 0.0), Vector2(10.0, 5.0),
-		]), Color(1.0, 0.96, 0.86, 1.0))
-		# Crimson feather fletching
-		draw_line(Vector2(-22.0, 0.0), Vector2(-28.0, -5.0), Color(1.0, 0.26, 0.34, 0.96), 2.0, true)
-		draw_line(Vector2(-22.0, 0.0), Vector2(-28.0, 5.0), Color(1.0, 0.26, 0.34, 0.96), 2.0, true)
+		sheet_key = &"deflected"
+		draw_scale = Vector2(3.2, 2.8)
+		tint = Color(0.82, 0.98, 1.0, 1.0)
 	else:
-		# SkyTengu ink-crimson razor feather dart
-		draw_line(Vector2(-34.0, 0.0), Vector2(10.0, 0.0), Color(1.0, 0.20, 0.42, 0.42), 6.0, true)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(16.0, 0.0), Vector2(-2.0, -6.5), Vector2(-14.0, 0.0), Vector2(-2.0, 6.5),
-		]), Color(0.10, 0.09, 0.16, 0.96))
-		draw_polyline(PackedVector2Array([
-			Vector2(16.0, 0.0), Vector2(-2.0, -6.5), Vector2(-14.0, 0.0), Vector2(-2.0, 6.5), Vector2(16.0, 0.0),
-		]), Color(1.0, 0.28, 0.44, 0.95), 1.8, true)
-		draw_line(Vector2(-8.0, 0.0), Vector2(13.0, 0.0), Color(1.0, 0.84, 0.86, 0.95), 1.5, true)
-	draw_set_transform(Vector2.ZERO)
+		match kind:
+			Kind.ARROW:
+				sheet_key = &"arrow"
+				draw_scale = Vector2(2.8, 2.2)
+				tint = Color(1.0, 0.86, 0.76)
+			Kind.FEATHER_DART:
+				sheet_key = &"feather_dart"
+				draw_scale = Vector2(2.6, 2.4)
+				tint = Color(0.58, 0.94, 1.0) if (owner_enemy is ChapterBoss) else Color(1.0, 0.46, 0.66)
+			Kind.EMBER_ORB:
+				sheet_key = &"ember_orb"
+				draw_scale = Vector2(2.5, 2.5)
+				tint = Color(1.0, 0.90, 0.66)
+			Kind.MOON_WAVE:
+				sheet_key = &"moon_wave"
+				draw_scale = Vector2(3.2, 4.2)
+				tint = Color(1.0, 0.34, 0.48)
+
+	var tex := _get_sheet(sheet_key)
+	if tex != null:
+		var frames := int(SHEET_DEFS[sheet_key]["frames"])
+		var f_idx := (_age_frames / 3) % maxi(1, frames)
+		var cw := float(tex.get_width()) / float(frames)
+		var ch := float(tex.get_height())
+		var src := Rect2(float(f_idx) * cw, 0.0, cw, ch)
+		draw_set_transform(Vector2.ZERO, ang, draw_scale)
+		draw_texture_rect_region(tex, Rect2(-cw * 0.5, -ch * 0.5, cw, ch), src, tint)
+		draw_set_transform(Vector2.ZERO)
 
 	if CombatDirector.show_hitboxes:
 		draw_rect(Rect2(-_box_size * 0.5, _box_size), Color(1.0, 0.22, 0.30, 0.88), false, 1.5)

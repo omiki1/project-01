@@ -84,6 +84,7 @@ var speed_boost_timer: float = 0.0
 var dodge_charges: int = MAX_DODGE_CHARGES
 var dodge_recharge_timer: float = 0.0
 var dodge_refresh_flash_timer: float = 0.0
+var ult_refresh_flash_timer: float = 0.0
 var _speed_afterimage_accum: float = 0.0
 var _last_skill_slot: StringName = &""
 var _segment_vfx_fired: Dictionary = {}
@@ -238,6 +239,7 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	dodge_charges = MAX_DODGE_CHARGES
 	dodge_recharge_timer = 0.0
 	dodge_refresh_flash_timer = 0.0
+	ult_refresh_flash_timer = 0.0
 	_speed_afterimage_accum = 0.0
 	_last_skill_slot = &""
 	_drop_through_frames = 0
@@ -403,6 +405,8 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 		dodge_recharge_timer = 0.0
 	if dodge_refresh_flash_timer > 0.0:
 		dodge_refresh_flash_timer = maxf(0.0, dodge_refresh_flash_timer - real_dt)
+	if ult_refresh_flash_timer > 0.0:
+		ult_refresh_flash_timer = maxf(0.0, ult_refresh_flash_timer - real_dt)
 	if speed_boost_timer > 0.0:
 		speed_boost_timer = maxf(0.0, speed_boost_timer - real_dt)
 		_speed_afterimage_accum += real_dt
@@ -1507,6 +1511,9 @@ func refresh_dodge_charges() -> void:
 func apply_reward_mob_boon(_world_pos: Vector2 = Vector2.ZERO) -> int:
 	speed_boost_timer = REWARD_SPEED_BOOST_SEC
 	refresh_dodge_charges()
+	ultimate_gauge = 100.0
+	skill_o_cd = 0.0
+	ult_refresh_flash_timer = 0.95
 	var healed := mini(REWARD_HEAL_AMOUNT, runtime.max_hp - runtime.hp)
 	if healed > 0:
 		runtime.hp += healed
@@ -1825,6 +1832,16 @@ func _resolve_active_hitbox() -> void:
 			runtime.air_combo_used = false
 			if animator != null:
 				animator.trigger_aura(Color(1.0, 0.32, 0.28, 1.0) if bool(outcome.get("executed_is_elite", true)) else Color(1.0, 0.76, 0.28, 1.0), 0.54)
+		elif bool(outcome.get("boss_break_burst", false)):
+			# Boss 15-hit non-lethal extra damage burst reward!
+			skill_i_cd = maxf(0.0, skill_i_cd - 1.0)
+			skill_o_cd = maxf(0.0, skill_o_cd - 1.0)
+			add_ultimate_gauge(20.0)
+			runtime.air_dash_remaining = 1
+			runtime.air_jumps_remaining = 1
+			runtime.air_combo_used = false
+			if animator != null:
+				animator.trigger_aura(Color(1.0, 0.76, 0.28, 1.0), 0.62)
 		var eff_hs := int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames))
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, eff_hs)
 		if bool(outcome.get("poise_broken", false)):

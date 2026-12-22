@@ -694,11 +694,11 @@ func _run_all() -> void:
 		]
 	)
 
-	# T38 (VFX Pack): Verify all 16 CC0 animated VFX sprite strips load cleanly!
+	# T38 (VFX Pack): Verify all 32 animated pixel-art VFX & projectile sprite strips load cleanly!
 	var vfx_audit := _arena.slash_vfx.get_vfx_audit()
 	_assert(
-		vfx_audit["loaded"] == vfx_audit["expected"] and vfx_audit["loaded"] == 16 and (vfx_audit["missing"] as Array).is_empty(),
-		"VFX Pack loads all %d/%d CC0 animated sprite strips (missing=%s)" % [vfx_audit["loaded"], vfx_audit["expected"], str(vfx_audit["missing"])]
+		vfx_audit["loaded"] == vfx_audit["expected"] and vfx_audit["loaded"] == 32 and (vfx_audit["missing"] as Array).is_empty(),
+		"VFX Pack loads all %d/%d animated pixel sprite strips (missing=%s)" % [vfx_audit["loaded"], vfx_audit["expected"], str(vfx_audit["missing"])]
 	)
 
 	# T39 (Action Pack): Verify Martial Hero 3 9-frame Attack3 loads and swaps cleanly with Martial Hero 2!
@@ -946,14 +946,14 @@ func _run_all() -> void:
 		"Flow-State SS Rank accelerates I/O skill cooldown recovery by 1.30x (3.00s -> %.2fs in 1s)" % flow_cd_after
 	)
 
-	# T48 (Elite 10-Hit Poise-Break Execution KO & Bullet-Time):
-	# After poise breaks on ArmoredGuard (360 HP), 9 light hits leave it alive (9/10 seals),
-	# and the 10th combo hit directly KOs it with 0.36s bullet-time + 3 delayed cross-cuts!
+	# T48 (Elite 15-Hit Poise-Break Execution KO & Bullet-Time):
+	# After poise breaks on ArmoredGuard (360 HP), 14 light hits leave it alive (14/15 seals),
+	# and the 15th combo hit directly KOs it with 0.36s bullet-time + 3 delayed cross-cuts!
 	_arena.reset_arena(3)
 	await _step_frames(2)
 	var g_exec := _arena.enemy_container.get_child(0) as EnemyController
 	g_exec.runtime.poise = 0
-	g_exec.runtime.poise_broken_frames = 280
+	g_exec.runtime.poise_broken_frames = 300
 	g_exec.break_exec_hits = 0
 	CombatDirector.combo_count = 1
 	CombatDirector.combo_decay_frames = 150
@@ -962,23 +962,23 @@ func _run_all() -> void:
 	var exec_seen: Array[bool] = [false]
 	var exec_cb := func(_e: Node, _p: Vector2, _f: int, _is_el: bool) -> void: exec_seen[0] = true
 	CombatDirector.elite_executed.connect(exec_cb)
-	for hit_i in range(9):
+	for hit_i in range(14):
 		g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
-	var alive_after_9 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 200 and g_exec.break_exec_hits == 9 and not exec_seen[0]
-	var out10 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var alive_after_14 := g_exec.state != EnemyController.State.DEAD and g_exec.runtime.hp > 100 and g_exec.break_exec_hits == 14 and not exec_seen[0]
+	var out15 := g_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
 	CombatDirector.elite_executed.disconnect(exec_cb)
 	var exec_cuts := _arena.slash_vfx.get_pending_delayed_count()
 	_assert(
-		alive_after_9 and bool(out10.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
+		alive_after_14 and bool(out15.get("elite_executed", false)) and g_exec.state == EnemyController.State.DEAD
 		and g_exec.runtime.hp == 0 and exec_seen[0] and CombatDirector.last_execution_bullet_time_sec >= 0.30 and exec_cuts >= 3,
-		"Elite 10-Hit Poise-Break Execution KO triggers on 10th hit from >200 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
+		"Elite 15-Hit Poise-Break Execution KO triggers on 15th hit from >100 HP with bullet-time (bt=%.2fs, cuts=%d)" % [
 			CombatDirector.last_execution_bullet_time_sec, exec_cuts
 		]
 	)
 
-	# T49 (Mob Higher Poise & 6-Hit Poise-Break Execution KO):
-	# StrikerGrunt carries 50 posture poise (1 breaker hit does NOT break it alone); once broken, 5 light hits leave it alive (5/6 seals),
-	# and the 6th combo hit directly KOs it with crisp 0.22s mini bullet-time!
+	# T49 (Mob Higher Poise & 7-Hit Poise-Break Execution KO):
+	# StrikerGrunt carries 50 posture poise (1 breaker hit does NOT break it alone); once broken, 6 light hits leave it alive (6/7 seals),
+	# and the 7th combo hit directly KOs it with crisp 0.22s mini bullet-time!
 	_arena.reset_arena(2)
 	await _step_frames(2)
 	var m_exec := _arena.enemy_container.get_child(0) as EnemyController
@@ -997,16 +997,16 @@ func _run_all() -> void:
 	var mob_survived_one_heavy := poise_after_1 == 2 and m_exec.runtime.poise_broken_frames == 0
 	m_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
 	var mob_broken := m_exec.runtime.poise == 0 and m_exec.runtime.poise_broken_frames > 0 and m_exec.break_exec_hits == 0
-	for _mh in range(5):
+	for _mh in range(6):
 		m_exec.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
-	var mob_alive_5 := m_exec.state != EnemyController.State.DEAD and m_exec.break_exec_hits == 5 and not mob_exec_seen[0]
-	var mob_out6 := m_exec.receive_hit(light_eff, 1, &"ground_x3", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var mob_alive_6 := m_exec.state != EnemyController.State.DEAD and m_exec.break_exec_hits == 6 and not mob_exec_seen[0]
+	var mob_out7 := m_exec.receive_hit(light_eff, 1, &"ground_x3", Vector2(-60.0, CombatArena.FLOOR_Y))
 	CombatDirector.elite_executed.disconnect(mob_cb)
 	_assert(
-		mob_has_poise and mob_survived_one_heavy and mob_broken and mob_alive_5 and bool(mob_out6.get("elite_executed", false))
+		mob_has_poise and mob_survived_one_heavy and mob_broken and mob_alive_6 and bool(mob_out7.get("elite_executed", false))
 		and m_exec.state == EnemyController.State.DEAD and m_exec.runtime.hp == 0 and mob_exec_seen[0]
 		and CombatDirector.last_execution_bullet_time_sec >= 0.20,
-		"Mob StrikerGrunt has 50 poise (48-poise breaker leaves %d) & triggers 6-Hit Poise-Break Execution KO on 6th hit (bt=%.2fs)" % [poise_after_1, CombatDirector.last_execution_bullet_time_sec]
+		"Mob StrikerGrunt has 50 poise (48-poise breaker leaves %d) & triggers 7-Hit Poise-Break Execution KO on 7th hit (bt=%.2fs)" % [poise_after_1, CombatDirector.last_execution_bullet_time_sec]
 	)
 
 	# T50 (Freestyle Alternating Weave Routes: JKJK, JJKKJ, JJKJK, KJKJ):
@@ -1423,36 +1423,40 @@ func _run_all() -> void:
 		]
 	)
 
-	# T59 (Reward Mob Kill Boon): 2.0s speed boost + 1.2s bullet-time + full dodge refresh + +25 HP heal!
+	# T59 (Reward Bounty Elite Kill Boon): Randomized Elite (Guard/Ronin) + Close-Up Zoom + O Ultimate Refresh + 2.0s speed + 1.2s bullet-time + dodge refresh + +25 HP!
 	_arena.reset_arena(4)
 	await _step_frames(2)
 	var reward_enemy: EnemyController = null
 	for ch: Node in _arena.enemy_container.get_children():
-		if ch is EnemyController and (ch as EnemyController).archetype == EnemyController.Archetype.REWARD_SPRITE:
+		if ch is EnemyController and (ch as EnemyController).is_reward_bounty:
 			reward_enemy = ch as EnemyController
 			break
-	var found_reward := reward_enemy != null
+	var found_reward := reward_enemy != null and reward_enemy.is_elite() and reward_enemy.archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
 	_player.dodge_charges = 0
 	_player.dodge_recharge_timer = 1.4
+	_player.ultimate_gauge = 12.0
+	_player.skill_o_cd = 2.0
 	_player.runtime.hp = 55
 	_player.speed_boost_timer = 0.0
 	CombatDirector.last_reward_bullet_time_sec = 0.0
 	var rew_lethal := HitEffectData.new()
-	rew_lethal.damage = 500
-	rew_lethal.poise_damage = 100
+	rew_lethal.damage = 999
+	rew_lethal.poise_damage = 200
 	if reward_enemy != null:
 		reward_enemy.receive_hit(rew_lethal, 1, &"flash_counter")
-	await _step_frames(2)
-	var speed_ok := _player.speed_boost_timer >= 1.85 and _player.get_effective_run_speed() > PlayerController.RUN_SPEED * 1.4
+	await _step_frames(3)
+	var speed_ok := _player.speed_boost_timer >= 1.80 and _player.get_effective_run_speed() > PlayerController.RUN_SPEED * 1.4
 	var bt_ok := CombatDirector.is_reward_bullet_time_active() and CombatDirector.last_reward_bullet_time_sec >= 1.15 and Engine.time_scale <= 0.30
 	var dodge_refreshed := _player.dodge_charges == PlayerController.MAX_DODGE_CHARGES and is_zero_approx(_player.dodge_recharge_timer)
+	var ult_refreshed := is_equal_approx(_player.ultimate_gauge, 100.0) and is_zero_approx(_player.skill_o_cd) and _player.ult_refresh_flash_timer > 0.4
+	var closeup_ok := _arena.camera_rig.is_reward_closeup_active() and _arena.camera_rig.zoom.x > 1.12
 	var healed_ok := _player.runtime.hp == 80
 	CombatDirector.end_slowmo()
 	var time_restored := is_equal_approx(Engine.time_scale, 1.0)
 	_assert(
-		found_reward and speed_ok and bt_ok and dodge_refreshed and healed_ok and time_restored,
-		"Reward Mob kill grants 2.0s speed boost (%s), 1.2s bullet-time (%s, bt=%.2fs), full dodge refresh (%s), and +25 HP heal (%d)" % [
-			speed_ok, bt_ok, CombatDirector.last_reward_bullet_time_sec, dodge_refreshed, _player.runtime.hp
+		found_reward and speed_ok and bt_ok and dodge_refreshed and ult_refreshed and closeup_ok and healed_ok and time_restored,
+		"Reward Bounty Elite kill grants close-up zoom (z=%.2f), O Ult refresh (%s), 2.0s speed (%s), 1.2s bullet-time (%s), dodge refresh (%s) & +25 HP (%d)" % [
+			_arena.camera_rig.zoom.x, ult_refreshed, speed_ok, bt_ok, dodge_refreshed, _player.runtime.hp
 		]
 	)
 
@@ -1481,6 +1485,93 @@ func _run_all() -> void:
 		combat_waves_checked == 24 and min_wave_mobs >= 4 and reward_rooms >= 10 and w8_count >= 5,
 		"Expanded mob density & Reward Mobs verified (c1_waves=%d, min_mobs=%d, reward_stages=%d, wave8=%d)" % [
 			combat_waves_checked, min_wave_mobs, reward_rooms, w8_count
+		]
+	)
+
+	# T61 (Boss 15-Hit Non-Lethal Poise-Break Extra Damage):
+	# Reaching 15 poise-broken combo hits on a ChapterBoss NEVER kills it; deals heavy bonus HP deduction (>= 1 HP floor) & resets seals!
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var b_nonlethal := _arena.enemy_container.get_child(0) as ChapterBoss
+	b_nonlethal.runtime.poise = 0
+	b_nonlethal.runtime.poise_broken_frames = 300
+	b_nonlethal.break_exec_hits = 0
+	for _bh in range(14):
+		b_nonlethal.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var hp_pre_15 := b_nonlethal.runtime.hp
+	var b_out15 := b_nonlethal.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var burst_dmg := hp_pre_15 - b_nonlethal.runtime.hp
+	var healthy_burst_ok := bool(b_out15.get("boss_break_burst", false)) and not bool(b_out15.get("elite_executed", false)) \
+		and b_nonlethal.state != EnemyController.State.DEAD and b_nonlethal.break_exec_hits == 0 and burst_dmg >= 100
+	# Even at low HP (24 HP), the 15th poise-break finisher still refuses to execute-kill the Boss (leaves >= 1 HP)!
+	b_nonlethal.runtime.hp = 24
+	b_nonlethal.runtime.poise = 0
+	b_nonlethal.runtime.poise_broken_frames = 300
+	b_nonlethal.break_exec_hits = 14
+	var low_out15 := b_nonlethal.receive_hit(light_eff, 1, &"ground_x1", Vector2(-60.0, CombatArena.FLOOR_Y))
+	var low_hp_nonlethal_ok := bool(low_out15.get("boss_break_burst", false)) and b_nonlethal.state != EnemyController.State.DEAD and b_nonlethal.runtime.hp >= 1
+	CombatDirector.end_slowmo()
+	_assert(
+		healthy_burst_ok and low_hp_nonlethal_ok,
+		"Boss 15-hit poise-break combo deals extra HP burst (-%d HP) and NEVER kills Boss even at low HP (rem=%d)" % [burst_dmg, b_nonlethal.runtime.hp]
+	)
+
+	# T62 (All 3 Bosses Ranged Attacks & Deflectable Boss Projectiles):
+	# Warden -> Ember Orb (1 normal, 3 enraged); Kite -> Feather Fan (3/5); Swordmaster -> Moon Wave (1 P1, 3 P2)!
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var b_w := _arena.enemy_container.get_child(0) as ChapterBoss
+	b_w._sequence = 2
+	b_w._start_enemy_attack()
+	b_w._fire_projectile()
+	await _step_frames(1)
+	var warden_orb_1 := b_w.move == ChapterBoss.Move.EMBER_ORB and _arena.projectile_container.get_child_count() == 1 \
+		and (_arena.projectile_container.get_child(0) as Projectile).kind == Projectile.Kind.EMBER_ORB \
+		and (_arena.projectile_container.get_child(0) as Projectile).deflect_by_player(_player)
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	b_w = _arena.enemy_container.get_child(0) as ChapterBoss
+	b_w.runtime.hp = b_w.runtime.max_hp / 2
+	b_w._sequence = 2
+	b_w._start_enemy_attack()
+	b_w._fire_projectile()
+	await _step_frames(1)
+	var warden_orb_3 := b_w.move == ChapterBoss.Move.EMBER_ORB and _arena.projectile_container.get_child_count() == 3
+
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	var b_s := _arena.enemy_container.get_child(0) as ChapterBoss
+	b_s._sequence = 1
+	b_s._start_enemy_attack()
+	b_s._fire_projectile()
+	await _step_frames(1)
+	var sword_wave_1 := b_s.move == ChapterBoss.Move.MOON_WAVE and _arena.projectile_container.get_child_count() == 1 \
+		and (_arena.projectile_container.get_child(0) as Projectile).kind == Projectile.Kind.MOON_WAVE \
+		and (_arena.projectile_container.get_child(0) as Projectile).deflect_by_player(_player)
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	b_s = _arena.enemy_container.get_child(0) as ChapterBoss
+	b_s.phase = 2
+	b_s._sequence = 3
+	b_s._start_enemy_attack()
+	b_s._fire_projectile()
+	await _step_frames(1)
+	var sword_wave_3 := b_s.move == ChapterBoss.Move.MOON_WAVE and _arena.projectile_container.get_child_count() == 3
+	_assert(
+		warden_orb_1 and warden_orb_3 and sword_wave_1 and sword_wave_3,
+		"All Bosses wield deflectable ranged attacks: Warden EmberOrb (1/3=%s/%s) & Swordmaster MoonWave (1/3=%s/%s)" % [
+			warden_orb_1, warden_orb_3, sword_wave_1, sword_wave_3
+		]
+	)
+
+	# T63 (UiAssets Full Pixel UI & Icon Audit): verify 100% of icons (HUD + 12 Skill Tree + 10 Items + 4 Ultimates) & UI frames load!
+	var ui_audit := UiAssets.get_asset_audit()
+	_assert(
+		int(ui_audit["icons_loaded"]) == int(ui_audit["icons_expected"]) and int(ui_audit["icons_loaded"]) >= 64
+		and int(ui_audit["frames_loaded"]) == int(ui_audit["frames_expected"]) and int(ui_audit["frames_loaded"]) >= 29
+		and (ui_audit["missing"] as Array).is_empty(),
+		"UiAssets loads all %d/%d pixel icons and %d/%d pixel UI frames cleanly (missing=%s)" % [
+			ui_audit["icons_loaded"], ui_audit["icons_expected"], ui_audit["frames_loaded"], ui_audit["frames_expected"], str(ui_audit["missing"])
 		]
 	)
 

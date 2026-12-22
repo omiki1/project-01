@@ -7,10 +7,24 @@ The two external character sprite packs use **CC0 1.0 Universal (Public Domain)*
 | `sprites/player_ninja/` | Martial Hero 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-2](https://luizmelo.itch.io/martial-hero-2) | Playable high-speed swordsman (`鬼面影忍`, `Idle`, `Run`, `Jump`, `Fall`, `Attack1`, `Attack2`, `TakeHit`, `Death`) |
 | `sprites/player_ronin/` | Martial Hero 3 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero-3](https://luizmelo.itch.io/martial-hero-3) | High-frame 3-attack swordsman action pack (`狂刀浪客`, `Attack1` 7f / `Attack2` 6f / `Attack3` 9f / `Idle` 10f / `Death` 11f) + `ShadowRonin` elite |
 | `sprites/enemy_samurai/` | Martial Hero | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/martial-hero](https://luizmelo.itch.io/martial-hero) | Arena test enemies (`TrainingDummy`, `StrikerGrunt`, `ArmoredGuard`, `BowAshigaru`, `SkyTengu` with shader palette/aura) |
+| `sprites/boss_warden/` | Evil Wizard 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/evil-wizard-2](https://luizmelo.itch.io/evil-wizard-2) | Chapter 1 Boss 1 (`焚灯守 · 铁岳`, enlarged model + ranged Ember Orb) |
+| `sprites/boss_kite/` | Huntress 2 | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/huntress-2](https://luizmelo.itch.io/huntress-2) | Chapter 1 Boss 2 (`巡天鸦 · 归羽`, enlarged aerial model + Feather Fan) |
+| `sprites/boss_swordmaster/` | Fantasy Warrior | LuizMelo | CC0 1.0 (Public Domain) | [https://luizmelo.itch.io/fantasy-warrior](https://luizmelo.itch.io/fantasy-warrior) | Chapter 1 Boss 3 (`浪人剑圣 · 绯月`, enlarged 2-phase swordmaster + Moon Wave) |
+
+## Pixel-Art UI Frames, Health Bars & Icons (`ui/icons/`, `ui/frames/`)
+
+All HUD bars, frames, slots, keycaps, combat badges, 10 Item Bag icons, 4 Ultimate icons, and 4x3 Skill Tree icons use free pixel-art sprite assets:
+
+| Asset Pack | Original Author | License | Official Page | Usage in `ui/` |
+|---|---|---|---|---|
+| Shikashi's Fantasy Icons Pack v2 | Matt Firth (`shikashipx`) & game-icons.net | CC BY 4.0 | [https://shikashipx.itch.io/shikashis-fantasy-icons-pack](https://shikashipx.itch.io/shikashis-fantasy-icons-pack) | 32x32 RPG/combat icons for Skill Tree nodes, branches, tactical items, ultimates, buffs, radar & world callouts (`ui/icons/*.png`) |
+| Pixel Art Icon Pack - RPG | Cainos | Free (Personal & Commercial) | [https://cainos.itch.io/pixel-art-icon-pack-rpg](https://cainos.itch.io/pixel-art-icon-pack-rpg) | 32x32 icons for HP heart, crimson ruby seal, aerial feather, item pouch, warhammer, lantern & gear (`ui/icons/*.png`) |
+| Complete UI Essential Pack (Free Version) | Crusenho | CC BY 4.0 | [https://crusenho.itch.io/complete-ui-essential-pack](https://crusenho.itch.io/complete-ui-essential-pack) | 9-slice dark & scroll panels, item/skill slots, selection brackets, banners, keycap buttons, UI arrows/checkmarks (`ui/frames/*.png`) |
+| Basic Pixel Health bar and Scroll bar | BDragon1727 | Free (Non-Commercial) | [https://bdragon1727.itch.io/basic-pixel-health-bar-and-scroll-bar](https://bdragon1727.itch.io/basic-pixel-health-bar-and-scroll-bar) | Player pill HP bar, Boss angled chamfered HP bar, winged Boss crest frame & matching fills (`ui/frames/hp_bar_*.png`, `boss_bar_*.png`, `boss_crest_frame.png`) |
 
 ## Animated Combat VFX Sprite Strips (`vfx/`)
 
-All 16 horizontal animated RGBA VFX sprite strips in `vfx/` are sourced strictly from **CC0 1.0 Universal (Public Domain)** packs:
+All 32 horizontal animated RGBA VFX & projectile sprite strips in `vfx/` are sourced from free pixel-art asset packs:
 
 | Asset Pack | Original Author | License | Official Page | Usage in `vfx/` |
 |---|---|---|---|---|
@@ -19,6 +33,9 @@ All 16 horizontal animated RGBA VFX sprite strips in `vfx/` are sourced strictly
 | Hit Animation 2 (Frame by frame) | System G6 | CC0 1.0 (Public Domain) | [https://opengameart.org/content/hit-animation-2-frame-by-frame](https://opengameart.org/content/hit-animation-2-frame-by-frame) | 15-frame explosive anime impact burst for heavy/poise-break/Iaido finishers (`hit_star_explode.png`) |
 | Animations - Blood, Hit and Both | AntumDeluge | CC0 1.0 (Public Domain) | [https://opengameart.org/content/animations-blood-hit-and-both-d](https://opengameart.org/content/animations-blood-hit-and-both-d) | 13-frame ink-crimson impact splatter for flurry & blood-moon execution strikes (`hit_crimson_splash.png`) |
 | Gothicvania Magic Pack 9 | Ansimuz (via tapatilorenzo) | CC0 1.0 (Public Domain) | [https://opengameart.org/content/gothicvania-magic-pack-9](https://opengameart.org/content/gothicvania-magic-pack-9) | Pixel lightning bolt (`fx_lightning_bolt.png`), oil brazier/slam fire burst (`fx_fire_burst.png`), spark ring (`fx_spark_ring.png`) |
+| Fire Pixel Bullet 16x16 | BDragon1727 | Free (Non-Commercial) | [https://bdragon1727.itch.io/fire-pixel-bullet-16x16](https://bdragon1727.itch.io/fire-pixel-bullet-16x16) | Warden Ember Orb (`proj_ember_orb.png`), Swordmaster Moon Wave (`proj_moon_wave.png`), Kite/Tengu Feather Dart (`proj_feather_dart.png`), Arrow (`proj_arrow.png`) |
+| Free Effect and Bullet 16x16 | BDragon1727 | Free (Non-Commercial) | [https://bdragon1727.itch.io/free-effect-and-bullet-16x16](https://bdragon1727.itch.io/free-effect-and-bullet-16x16) | Deflected cyan counter-bolt (`proj_deflected_bolt.png`), HazardZone flames (`fx_flame_loop.png`, `fx_flame_pillar.png`), sparkle burst (`fx_sparkle_burst.png`) |
+| Free Effect Bullet Impact Explosion 32x32 | BDragon1727 | Free (Non-Commercial) | [https://bdragon1727.itch.io/free-effect-bullet-impact-explosion-32x32](https://bdragon1727.itch.io/free-effect-bullet-impact-explosion-32x32) | Explosions, shockwave rings, ground halos, glint stars, dust puffs, boss vortex auras & fire wall waves (`fx_explosion_32.png`, `fx_shockwave_ring.png`, `fx_ground_halo.png`, `fx_glint_star.png`, `fx_dust_puff.png`, `fx_boss_vortex.png`, `fx_fire_wall.png`, `fx_crimson_wave.png`) |
 
 ## Combat Foley & Katana Audio (`audio/sfx/`)
 

@@ -540,17 +540,19 @@ func _xp_for_enemy(enemy: Node) -> int:
 	if enemy is ChapterBoss:
 		return 160
 	if enemy is EnemyController:
-		match (enemy as EnemyController).archetype:
+		var ec := enemy as EnemyController
+		var bounty_bonus := 25 if ec.is_reward_bounty else 0
+		match ec.archetype:
 			EnemyController.Archetype.STRIKER_GRUNT, EnemyController.Archetype.BOW_ASHIGARU:
-				return 25
+				return 25 + bounty_bonus
 			EnemyController.Archetype.SKY_TENGU:
-				return 30
+				return 30 + bounty_bonus
 			EnemyController.Archetype.ARMORED_GUARD:
-				return 55
+				return 55 + bounty_bonus
 			EnemyController.Archetype.SHADOW_RONIN:
-				return 65
+				return 65 + bounty_bonus
 			EnemyController.Archetype.REWARD_SPRITE:
-				return 40
+				return 65
 	return 0
 
 
@@ -569,7 +571,7 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	for child: Node in enemy_container.get_children():
 		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 			remaining += 1
-	var is_reward_mob := enemy is EnemyController and (enemy as EnemyController).archetype == EnemyController.Archetype.REWARD_SPRITE
+	var is_reward_mob := enemy is EnemyController and (enemy as EnemyController).is_reward_bounty
 	var is_elite := enemy is EnemyController and (enemy as EnemyController).archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
 	if is_reward_mob:
 		if player != null and player.state != PlayerController.State.DEAD:

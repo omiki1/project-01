@@ -1,20 +1,28 @@
 class_name ChapterBoss
 extends EnemyController
 
-## A solo duel uses the normal combat hitbox, clash, dodge and break rules.
+## Solo duel & Boss Rush chapter boss controller.
+## All 3 bosses feature dedicated CC0 templates, ~2x stature, melee + deflectable ranged attacks,
+## and 100% sprite-sheet VFX telegraphs/auras (zero hand-drawn VFX geometry!).
 signal crimson_phase_started
 
 enum Kind { WARDEN, KITE, SWORDMASTER }
-enum Move { SWEEP, HAMMER, DIVE, CUT, MOON, FAN }
+enum Move { SWEEP, HAMMER, DIVE, CUT, MOON, FAN, EMBER_ORB, MOON_WAVE }
 const NAMES := ["焚灯守 · 铁岳", "巡天鸦 · 归羽", "浪人剑圣 · 绯月"]
 const COLORS := [Color("ffa65c"), Color("88eeff"), Color("ff617a")]
-const HINTS := ["火油可削韧，跃过扫地斩", "避开落点，落地后追击", "近身重击拼刀，红闪瞬步反击"]
-const WARNINGS := ["焚地横扫  ·  跳跃", "碎岩重劈  ·  穿背", "坠空斩  ·  离开落点", "居合连斩  ·  瞬步", "绯月断潮  ·  上高台或一闪", "三羽散射  ·  挥刀弹返"]
+const HINTS := ["火油可削韧，跃过扫地斩，弹返焚灯火球", "避开落点，落地后追击，挥刀弹返青羽", "近身重击拼刀，弹返血月剑气，红闪瞬步反击"]
+const WARNINGS := [
+	"焚地横扫  ·  跳跃", "碎岩重劈  ·  穿背", "坠空斩  ·  离开落点",
+	"居合连斩  ·  瞬步", "绯月断潮  ·  上高台或一闪", "三羽散射  ·  挥刀弹返",
+	"焚灯火球  ·  挥刀弹返", "绯月剑气  ·  挥刀弹返",
+]
 const FAN_ANGLES := [-0.42, 0.0, 0.42]
 const ENRAGED_FAN_ANGLES := [-0.58, -0.29, 0.0, 0.29, 0.58]
-## 强化后的首领档案（新独立 CC0 角色模板 + 巨型化首领模型 + 严格直线递增难度曲线）：
-## Boss 1 (铁岳) -> Boss 2 (归羽) -> Boss 3 (绯月) 生命/韧性/移速/伤害/体型严格直线上升；
-## Boss Rush 模式叠加 3 阶线性升压倍率（×1.00 -> ×1.12 -> ×1.25）。
+const EMBER_ANGLES := [0.0]
+const ENRAGED_EMBER_ANGLES := [-0.22, 0.0, 0.22]
+const MOON_WAVE_ANGLES := [0.0]
+const ENRAGED_MOON_WAVE_ANGLES := [-0.18, 0.0, 0.18]
+
 const MAX_HP_BY_KIND: Array[int] = [640, 840, 1040]
 const MAX_POISE_BY_KIND: Array[int] = [128, 148, 172]
 const MOVE_SPEED_BY_KIND: Array[float] = [235.0, 355.0, 375.0]
@@ -33,6 +41,7 @@ const RUSH_HP_MULTS: Array[float] = [1.00, 1.12, 1.25]
 const RUSH_POISE_MULTS: Array[float] = [1.00, 1.12, 1.25]
 const RUSH_SPEED_MULTS: Array[float] = [1.00, 1.08, 1.16]
 const RUSH_TEMPO_SCALES: Array[float] = [1.00, 0.92, 0.84]
+
 const BOSS_WARDEN_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 10.0, "loop": true},
 	&"Run": {"file": "Run.png", "frames": 8, "fps": 12.0, "loop": true},
@@ -64,6 +73,19 @@ const BOSS_SWORDMASTER_ANIMS: Dictionary = {
 	&"Death": {"file": "Death.png", "frames": 7, "fps": 11.0, "loop": false},
 }
 const FLOOR := ArenaGridOverlay.FLOOR_Y
+
+# Real Pixel-Art VFX Sprite Sheets for Boss Auras & Forecasts (zero hand-drawn shapes!)
+const VORTEX_TEX := preload("res://assets/vfx/fx_boss_vortex.png")
+const FIRE_WALL_TEX := preload("res://assets/vfx/fx_fire_wall.png")
+const HALO_TEX := preload("res://assets/vfx/fx_ground_halo.png")
+const RING_TEX := preload("res://assets/vfx/fx_shockwave_ring.png")
+const SLASH_RED_TEX := preload("res://assets/vfx/slash_crimson_arc.png")
+const SLASH_GOLD_TEX := preload("res://assets/vfx/slash_gold_arc.png")
+const GLINT_TEX := preload("res://assets/vfx/fx_glint_star.png")
+const EMBER_TEX := preload("res://assets/vfx/proj_ember_orb.png")
+const MOON_TEX := preload("res://assets/vfx/proj_moon_wave.png")
+const DART_TEX := preload("res://assets/vfx/proj_feather_dart.png")
+const GLOW_TEX := preload("res://assets/arena/glow.tres")
 
 var kind: Kind
 var rush_tier: int = -1
@@ -139,7 +161,6 @@ func get_rendered_height_px() -> float:
 
 
 func get_visual_scale() -> float:
-	# Normalized visual stature relative to standard ~39px hero sprite (player = 2.45; bosses = 4.77 / 5.03 / 5.45)
 	return get_rendered_height_px() / 39.0
 
 
@@ -154,7 +175,6 @@ func is_air_chase_target() -> bool:
 
 
 func _minimum_hp() -> int:
-	# A burn or overkill must also go through the phase change.
 	return runtime.max_hp / 2 if kind == Kind.SWORDMASTER and phase == 1 else 0
 
 
@@ -192,7 +212,14 @@ func _tick_approach(delta: float) -> void:
 	var flying := kind == Kind.KITE and runtime.poise > 0
 	var reach := 560.0 if flying or phase == 2 else 185.0
 	if kind == Kind.WARDEN:
-		reach = 310.0 if _sequence % 2 == 0 and gap.y > -75 else 196.0
+		if _sequence == 0:
+			reach = 310.0 if gap.y > -75 else 196.0
+		elif _sequence % 3 == 2:
+			reach = 560.0
+		else:
+			reach = 310.0 if _sequence % 3 == 0 and gap.y > -75 else 210.0
+	elif kind == Kind.SWORDMASTER and phase == 1 and _sequence % 3 == 1:
+		reach = 560.0
 	if flying:
 		var altitude := FLOOR - 190 + 22 * sin(CombatDirector.physics_frame * 0.08)
 		velocity.y = clampf((altitude - position.y) * 5, -360, 360)
@@ -218,22 +245,42 @@ func _start_enemy_attack() -> void:
 	_followup_move = -1
 	match kind:
 		Kind.WARDEN:
-			move = Move.SWEEP if _sequence % 2 == 0 and gap.y > -75 else Move.HAMMER
+			if _sequence % 3 == 0 and gap.y > -75:
+				move = Move.SWEEP
+			elif _sequence % 3 == 2:
+				move = Move.EMBER_ORB
+			else:
+				move = Move.HAMMER
 			if is_enraged():
 				_followups = 1
-				_followup_move = int(Move.HAMMER if move == Move.SWEEP else Move.SWEEP)
+				if move == Move.SWEEP:
+					_followup_move = int(Move.HAMMER)
+				elif move == Move.HAMMER:
+					_followup_move = int(Move.EMBER_ORB)
+				else:
+					_followup_move = int(Move.SWEEP)
 		Kind.KITE:
-			move = Move.FAN if _sequence % 2 == 1 and runtime.poise > 0 else Move.DIVE
+			move = Move.FAN if (_sequence % 2 == 1 and (runtime.poise > 0 or absf(gap.x) > 220.0)) else Move.DIVE
 			_followups = 2 if move == Move.DIVE and is_enraged() else 0
 		Kind.SWORDMASTER:
-			if phase == 2 and _sequence % 3 == 0:
-				move = Move.MOON
-			elif phase == 2 and (_sequence % 3 == 1 or absf(gap.x) > 200):
-				move = Move.DIVE
-				_followups = 2
+			if phase == 2:
+				var slot := _sequence % 4
+				if slot == 0:
+					move = Move.MOON
+				elif slot == 1:
+					move = Move.DIVE
+					_followups = 2
+				elif slot == 2:
+					move = Move.CUT
+					_followups = 2
+				else:
+					move = Move.MOON_WAVE
 			else:
-				move = Move.CUT
-				_followups = 2 if phase == 2 else 1
+				if _sequence % 3 == 1:
+					move = Move.MOON_WAVE
+				else:
+					move = Move.CUT
+					_followups = 1
 	_sequence += 1
 	_prepare_strike(false)
 
@@ -246,6 +293,7 @@ func _tempo_scale() -> float:
 
 func _prepare_strike(chained: bool) -> void:
 	velocity = Vector2.ZERO
+	_ranged_shot_queued = false
 	var aim := target_player.global_position
 	runtime.facing = 1 if aim.x >= position.x else -1
 	animator.set_facing(runtime.facing)
@@ -279,9 +327,24 @@ func _prepare_strike(chained: bool) -> void:
 			atk_anim = &"Attack2" if chained else &"Attack1"
 		Move.FAN:
 			_ranged_shot_queued = true
+			var fan_raw := (aim + Vector2(0.0, -54.0)) - (global_position + Vector2(float(runtime.facing) * 28.0, -86.0))
+			_aim_dir = fan_raw.normalized() if fan_raw.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
 			var w := maxi(28, int(round(38.0 * tempo)))
 			_set_strike(w, 12, Vector2.ZERO, Vector2.ZERO)
 			atk_anim = &"Attack1"
+		Move.EMBER_ORB:
+			_ranged_shot_queued = true
+			var orb_raw := (aim + Vector2(0.0, -54.0)) - (global_position + Vector2(float(runtime.facing) * 28.0, -86.0))
+			_aim_dir = orb_raw.normalized() if orb_raw.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
+			var w := maxi(26, int(round(34.0 * tempo)))
+			_set_strike(w, 18, Vector2.ZERO, Vector2.ZERO)
+			atk_anim = &"Attack1"
+		Move.MOON_WAVE:
+			_ranged_shot_queued = true
+			_aim_dir = Vector2(float(runtime.facing), 0.0)
+			var w := maxi(22, int(round(30.0 * tempo)))
+			_set_strike(w, 20, Vector2.ZERO, Vector2.ZERO)
+			atk_anim = &"Attack3"
 		Move.MOON:
 			var w := maxi(50, int(round(64.0 * tempo)))
 			_set_strike(w, 40, Vector2(arena_half_width * 2, 104), Vector2(-position.x * runtime.facing, FLOOR - position.y - 52))
@@ -301,7 +364,7 @@ func _set_strike(windup: int, damage: int, extent: Vector2, center: Vector2) -> 
 
 func _tick_attack_telegraph(delta: float) -> void:
 	super._tick_attack_telegraph(delta)
-	if move == Move.FAN:
+	if move in [Move.FAN, Move.EMBER_ORB, Move.MOON_WAVE]:
 		velocity = Vector2.ZERO
 	elif move == Move.DIVE:
 		var t := float(_state_frame) / telegraph_frames if state == State.ATTACK_TELEGRAPH else 1.0
@@ -324,14 +387,25 @@ func _tick_attack_active(delta: float) -> void:
 		if _state_frame == 1 and slash_vfx != null:
 			slash_vfx.spawn_dust_ring(global_position, 1.25)
 	super._tick_attack_active(delta)
-	if move == Move.FAN:
+	if move in [Move.FAN, Move.EMBER_ORB, Move.MOON_WAVE]:
 		velocity = Vector2.ZERO
 
 
 func _fire_projectile() -> void:
-	var angles: Array = ENRAGED_FAN_ANGLES if is_enraged() else FAN_ANGLES
-	for angle: float in angles:
-		_launch_projectile(Projectile.Kind.FEATHER_DART, _aim_dir.rotated(angle))
+	match move:
+		Move.EMBER_ORB:
+			var angles: Array = ENRAGED_EMBER_ANGLES if is_enraged() else EMBER_ANGLES
+			for angle: float in angles:
+				_launch_projectile(Projectile.Kind.EMBER_ORB, _aim_dir.rotated(angle))
+		Move.MOON_WAVE:
+			var angles: Array = ENRAGED_MOON_WAVE_ANGLES if phase >= 2 else MOON_WAVE_ANGLES
+			var horiz := Vector2(float(runtime.facing), 0.0)
+			for angle: float in angles:
+				_launch_projectile(Projectile.Kind.MOON_WAVE, horiz.rotated(angle))
+		_:
+			var angles: Array = ENRAGED_FAN_ANGLES if is_enraged() else FAN_ANGLES
+			for angle: float in angles:
+				_launch_projectile(Projectile.Kind.FEATHER_DART, _aim_dir.rotated(angle))
 
 
 func _tick_attack_recovery(delta: float) -> void:
@@ -350,36 +424,36 @@ func _tick_attack_recovery(delta: float) -> void:
 		_attack_cooldown_frames = maxi(9, int(round(float(base_cd) * tempo)))
 
 
+func _draw_sheet_frame(tex: Texture2D, frames: int, f_idx: int, pos: Vector2, scale_vec: Vector2, rot: float, tint: Color) -> void:
+	var cw := float(tex.get_width()) / float(frames)
+	var ch := float(tex.get_height())
+	var src := Rect2(float(clampi(f_idx, 0, frames - 1)) * cw, 0.0, cw, ch)
+	draw_set_transform(pos, rot, scale_vec)
+	draw_texture_rect_region(tex, Rect2(-cw * 0.5, -ch * 0.5, cw, ch), src, tint)
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw() -> void:
 	if state == State.DEAD:
 		return
 	var accent: Color = COLORS[kind]
 	var center := Vector2(0, -96)
-	var time := CombatDirector.physics_frame * 0.045
-	# Grounding dark ink boss shadow proportional to enlarged model stature
+	var f_frame := CombatDirector.physics_frame
+
+	# Textured ground shadow + Boss animated pixel vortex aura (zero hand-drawn geometry!)
 	if is_on_floor() or absf(global_position.y - FLOOR) < 42.0:
-		_draw_ellipse_fill(Vector2(0.0, 2.0), 66.0 if kind == Kind.SWORDMASTER else 58.0, 12.0, Color(0.03, 0.04, 0.08, 0.52), 28)
-	match kind:
-		Kind.WARDEN:
-			for i in range(7):
-				var p := center + Vector2.from_angle(time * 0.4 + TAU * i / 7) * 106
-				draw_circle(p, 9.5, Color("311e24"))
-				draw_arc(p, 8.5, 0, TAU, 12, accent, 2.2, true)
-				draw_circle(p, 3.0, Color("ffe4ab"))
-		Kind.KITE:
-			for side: float in [-1.0, 1.0]:
-				for i in range(6):
-					var root := center + Vector2(side * 18, 0)
-					var tip := center + Vector2(side * (162 - 12 * i), -86 + 22 * i + sin(time * 4) * 18)
-					var ridge := (root + tip) / 2 + Vector2(0, -30)
-					draw_colored_polygon(PackedVector2Array([root, ridge, tip, ridge + Vector2(0, 18)]), Color("13253c"))
-					draw_line(ridge, tip, accent, 1.8, true)
-		Kind.SWORDMASTER:
-			var radius := 116.0 if phase == 2 else 96.0
-			draw_arc(center, radius, 0, TAU, 64, Color(accent, 0.54), 2.0, true)
-			for i in range(phase * 3):
-				var a := time + TAU * i / (phase * 3)
-				draw_arc(center, radius, a, a + 0.42, 10, accent, 4.5, true)
+		draw_texture_rect(GLOW_TEX, Rect2(-74.0, -14.0, 148.0, 28.0), false, Color(0.03, 0.04, 0.08, 0.62))
+	var aura_f := (f_frame / 6) % 4
+	var aura_scale := Vector2(5.4, 5.4) if is_enraged() else Vector2(4.4, 4.4)
+	_draw_sheet_frame(VORTEX_TEX, 4, aura_f, center, aura_scale, float(f_frame) * 0.015, Color(accent.r, accent.g, accent.b, 0.36 if is_enraged() else 0.22))
+	if kind == Kind.WARDEN:
+		for i in range(4):
+			var oa := float(f_frame) * 0.035 + TAU * float(i) / 4.0
+			var op := center + Vector2(cos(oa) * 96.0, sin(oa) * 48.0)
+			_draw_sheet_frame(EMBER_TEX, 4, (f_frame / 5 + i) % 4, op, Vector2(1.4, 1.4), oa + PI * 0.5, Color(1.0, 0.88, 0.55, 0.78))
+	elif kind == Kind.SWORDMASTER and phase >= 2:
+		_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, center, Vector2(6.2, 6.2), 0.0, Color(accent.r, accent.g, accent.b, 0.42))
+
 	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
 		_draw_warning()
 	super._draw()
@@ -388,294 +462,68 @@ func _draw() -> void:
 func _draw_warning() -> void:
 	var active := state == State.ATTACK_ACTIVE
 	var t := 1.0 if active else clampf(float(_state_frame) / float(maxi(1, telegraph_frames)), 0.0, 1.0)
+	var accent: Color = COLORS[kind]
+	var f_frame := CombatDirector.physics_frame
 	match move:
 		Move.FAN:
-			_draw_feather_volley_forecast(t, active)
+			_draw_ranged_forecast(DART_TEX, 5, ENRAGED_FAN_ANGLES if is_enraged() else FAN_ANGLES, _aim_dir, accent, t, active, Vector2(2.0, 1.8))
+		Move.EMBER_ORB:
+			_draw_ranged_forecast(EMBER_TEX, 4, ENRAGED_EMBER_ANGLES if is_enraged() else EMBER_ANGLES, _aim_dir, Color("ffb347"), t, active, Vector2(2.2, 2.2))
+		Move.MOON_WAVE:
+			_draw_ranged_forecast(MOON_TEX, 4, ENRAGED_MOON_WAVE_ANGLES if phase >= 2 else MOON_WAVE_ANGLES, Vector2(float(runtime.facing), 0.0), Color("ff4d6d"), t, active, Vector2(2.8, 3.6))
 		Move.SWEEP:
-			_draw_sweep_forecast(_local_attack_rect(), t, active)
+			var rect := _local_attack_rect()
+			var tiles := 7
+			for i in range(tiles):
+				var u := (float(i) + 0.5) / float(tiles)
+				var wx := lerpf(rect.position.x + 24.0, rect.end.x - 24.0, u)
+				var wf := (f_frame / 4 + i) % 4
+				_draw_sheet_frame(FIRE_WALL_TEX, 4, wf, Vector2(wx, rect.end.y - 24.0), Vector2(2.6, 1.9 + 0.5 * t), 0.0, Color(accent.r, accent.g, accent.b, 0.34 + 0.46 * t))
 		Move.HAMMER:
-			_draw_hammer_forecast(_local_attack_rect(), t, active)
+			var rect := _local_attack_rect()
+			var hc := Vector2(rect.get_center().x, rect.end.y - 10.0)
+			var hf := clampi(int(floor(t * 4.0)), 0, 3)
+			_draw_sheet_frame(HALO_TEX, 4, hf, hc, Vector2(7.6 * (0.75 + 0.25 * t), 2.8), 0.0, Color(accent.r, accent.g, accent.b, 0.42 + 0.46 * t))
+			_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 4) % 4, hc + Vector2(0.0, -32.0), Vector2(2.8, 2.8), 0.0, Color(1.0, 0.90, 0.56, 0.40 + 0.52 * t))
 		Move.DIVE:
-			_draw_dive_forecast(t, active)
+			var dc := to_local(_landing + Vector2(0.0, -8.0))
+			var df := (f_frame / 4) % 4
+			_draw_sheet_frame(HALO_TEX, 4, df, dc, Vector2(5.8 * (0.76 + 0.24 * t), 2.4), 0.0, Color(accent.r, accent.g, accent.b, 0.44 + 0.46 * t))
+			_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, dc + Vector2(0.0, -40.0 * (1.0 - t)), Vector2(2.6, 2.6), 0.0, Color(1.0, 0.94, 0.72, 0.35 + 0.55 * t))
 		Move.CUT:
-			_draw_cut_forecast(_local_attack_rect(), t, active)
+			var rect := _local_attack_rect()
+			var cf := clampi(int(floor(t * 6.0)), 0, 5)
+			var slash_tex := SLASH_RED_TEX if kind == Kind.SWORDMASTER else SLASH_GOLD_TEX
+			_draw_sheet_frame(slash_tex, 6, cf, rect.get_center(), Vector2(float(runtime.facing) * 2.2, 2.0), 0.0, Color(accent.r, accent.g, accent.b, 0.32 + 0.58 * t))
 		Move.MOON:
-			_draw_moon_tide_forecast(t, active)
+			var xa := to_local(Vector2(-arena_half_width - 40.0, FLOOR))
+			var xb := to_local(Vector2(arena_half_width + 40.0, FLOOR))
+			var segs := 14
+			for i in range(segs):
+				var u := (float(i) + 0.5) / float(segs)
+				var mx := lerpf(xa.x, xb.x, u)
+				var mf := (f_frame / 4 + i) % 4
+				_draw_sheet_frame(FIRE_WALL_TEX, 4, mf, Vector2(mx, xa.y - 42.0), Vector2(3.6, 3.2 * (0.72 + 0.34 * t)), 0.0, Color(accent.r, accent.g, accent.b, 0.32 + 0.52 * t))
+
+
+func _draw_ranged_forecast(tex: Texture2D, frames: int, angles: Array, base_dir: Vector2, col: Color, t: float, active: bool, s_vec: Vector2) -> void:
+	var origin := Vector2(float(runtime.facing) * 28.0, -86.0)
+	var f_frame := CombatDirector.physics_frame
+	_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3) % 4, origin, Vector2(2.4 + t * 1.4, 2.4 + t * 1.4), 0.0, Color(col.r, col.g, col.b, 0.52 + 0.45 * t))
+	for j in range(angles.size()):
+		var dir := base_dir.rotated(float(angles[j]))
+		if dir.length_squared() < 0.001:
+			dir = Vector2(float(runtime.facing), 0.0)
+		dir = dir.normalized()
+		var ang := dir.angle()
+		for k in range(3):
+			var dist := 68.0 + float(k) * 118.0 + fmod(float(f_frame) * 6.0, 118.0)
+			var pos := origin + dir * dist
+			var alpha := (0.30 + 0.48 * t + (0.18 if active else 0.0)) * (1.0 - float(k) * 0.24)
+			_draw_sheet_frame(tex, frames, (f_frame / 4 + k) % frames, pos, s_vec * 0.85, ang, Color(col.r, col.g, col.b, clampf(alpha, 0.0, 0.90)))
 
 
 func _local_attack_rect() -> Rect2:
 	var rect := get_upcoming_attack_rect()
 	rect.position -= global_position
 	return rect
-
-
-func _draw_ellipse_fill(center: Vector2, rx: float, ry: float, color: Color, steps: int = 36) -> void:
-	if rx <= 0.1 or ry <= 0.1:
-		return
-	var points := PackedVector2Array()
-	for i in range(steps):
-		var angle := TAU * float(i) / float(steps)
-		points.append(center + Vector2(cos(angle) * rx, sin(angle) * ry))
-	draw_colored_polygon(points, color)
-
-
-func _draw_ellipse_arc(center: Vector2, rx: float, ry: float, start_angle: float, end_angle: float, color: Color, width: float = 2.0, steps: int = 24) -> void:
-	if rx <= 0.1 or ry <= 0.1:
-		return
-	var points := PackedVector2Array()
-	for i in range(steps + 1):
-		var angle := lerpf(start_angle, end_angle, float(i) / float(steps))
-		points.append(center + Vector2(cos(angle) * rx, sin(angle) * ry))
-	draw_polyline(points, color, width, true)
-
-
-func _draw_ink_petal(center: Vector2, direction: Vector2, length: float, half_width: float, color: Color) -> void:
-	if direction.length_squared() < 0.0001 or length <= 0.1:
-		return
-	var forward := direction.normalized()
-	var side := Vector2(-forward.y, forward.x) * half_width
-	draw_colored_polygon(PackedVector2Array([
-		center - forward * length * 0.56,
-		center + side + forward * length * 0.08,
-		center + forward * length * 0.56,
-		center - side + forward * length * 0.08,
-	]), color)
-
-
-func _draw_rhombus(center: Vector2, rx: float, ry: float, color: Color) -> void:
-	draw_colored_polygon(PackedVector2Array([
-		center + Vector2(0.0, -ry),
-		center + Vector2(rx, 0.0),
-		center + Vector2(0.0, ry),
-		center + Vector2(-rx, 0.0),
-	]), color)
-
-
-## 和纸浪纹：用连续柔边墨带替代矩形预警框；顶部与底部均为流动曲线。
-func _draw_ground_wave_ribbon(x0: float, x1: float, base_y: float, height: float, phase: float, fill: Color, segments: int = 28, depth: float = 6.0) -> void:
-	if absf(x1 - x0) < 2.0 or height <= 0.1:
-		return
-	var previous_top := Vector2.ZERO
-	var previous_bottom := Vector2.ZERO
-	for i in range(segments + 1):
-		var u := float(i) / float(segments)
-		var x := lerpf(x0, x1, u)
-		var taper := pow(maxf(0.001, sin(clampf(u, 0.012, 0.988) * PI)), 0.70)
-		var swell := 0.58 + 0.26 * sin(u * PI * 2.4 - phase) + 0.16 * sin(u * PI * 4.8 + phase * 0.6)
-		var top := Vector2(x, base_y - height * taper * swell + sin(u * PI * 5.0 - phase * 0.8) * height * 0.045)
-		var bottom := Vector2(x, base_y + depth * taper + sin(u * PI * 3.0 + phase) * 1.4)
-		if i > 0:
-			# 每段拆为双三角，端点不退化，避免凹/退化多边形三角化失败。
-			draw_colored_polygon(PackedVector2Array([previous_top, top, bottom]), fill)
-			draw_colored_polygon(PackedVector2Array([previous_top, bottom, previous_bottom]), fill)
-		previous_top = top
-		previous_bottom = bottom
-
-
-func _draw_sweep_forecast(rect: Rect2, t: float, active: bool) -> void:
-	var accent: Color = COLORS[kind]
-	var phase := float(CombatDirector.physics_frame) * 0.16
-	var strength := clampf(0.58 + 0.42 * t + (0.22 if active else 0.0), 0.0, 1.3)
-	var x0 := rect.position.x + 8.0
-	var x1 := rect.end.x - 8.0
-	var base_y := rect.end.y - 4.0
-	# 多层半透明朱砂 / 暖金浪纹，自下而上收束成浪脊。
-	_draw_ground_wave_ribbon(x0, x1, base_y, 48.0 * strength, phase, Color(0.34, 0.08, 0.08, 0.16 + 0.09 * t), 28, 8.0)
-	_draw_ground_wave_ribbon(x0, x1, base_y - 1.0, 35.0 * strength, phase + 0.55, Color(accent.r * 0.88, accent.g * 0.58, accent.b * 0.38, 0.19 + 0.13 * t), 26, 6.0)
-	_draw_ground_wave_ribbon(x0, x1, base_y - 2.0, 21.0 * strength, phase + 1.05, Color(1.0, 0.72, 0.38, 0.18 + 0.18 * t), 24, 3.5)
-	_draw_ground_wave_ribbon(x0, x1, base_y - 3.0, 10.0 * strength, phase + 1.55, Color(1.0, 0.92, 0.72, 0.13 + 0.24 * t + (0.14 if active else 0.0)), 22, 1.0)
-	# 沿浪脊翻卷的火星花瓣。
-	for i in range(7):
-		var u := fposmod(float(i) / 7.0 + phase * 0.008, 1.0)
-		var x := lerpf(x0, x1, u)
-		var crest := base_y - 43.0 * strength * pow(maxf(0.001, sin(u * PI)), 0.85) * (0.64 + 0.24 * sin(u * PI * 3.2 - phase * 1.3))
-		var lift := 3.0 + 7.0 * (0.5 + 0.5 * sin(float(i) * 2.2 + phase * 1.7))
-		var tangent := Vector2(cos(float(i) * 1.9 + phase) * 0.55, -1.0)
-		var ember_alpha := clampf((0.22 + 0.36 * t) * (0.62 + 0.38 * sin(phase * 1.4 + float(i))), 0.0, 0.76)
-		_draw_ink_petal(Vector2(x, crest - lift), tangent, 6.5 + 2.2 * float(i % 3), 2.2, Color(1.0, 0.84, 0.55, ember_alpha))
-
-
-func _draw_hammer_forecast(rect: Rect2, t: float, active: bool) -> void:
-	var accent: Color = COLORS[kind]
-	var phase := float(CombatDirector.physics_frame) * 0.11
-	var pulse := 0.5 + 0.5 * sin(phase * 2.0)
-	var center := Vector2(rect.get_center().x, rect.end.y - 6.0)
-	var strength := clampf(0.68 + 0.32 * t + (0.18 if active else 0.0), 0.0, 1.3)
-	var rx := rect.size.x * 0.47 * strength
-	var ry := 27.0 * strength
-	# 地面投影墨晕与暖色冲击环。
-	_draw_ellipse_fill(center + Vector2(0.0, 2.0), rx * 1.16, ry * 1.28, Color(0.05, 0.04, 0.07, 0.22))
-	_draw_ellipse_fill(center, rx, ry, Color(accent.r * 0.82, accent.g * 0.52, accent.b * 0.42, 0.13 + 0.11 * t + (0.06 if active else 0.0)))
-	for k in range(3):
-		var scale := 1.0 - float(k) * 0.21 + 0.025 * sin(phase * 1.8 + float(k))
-		var spin := phase * 0.42 * (1.0 if k % 2 == 0 else -1.0)
-		for half in range(2):
-			var a0 := spin + float(half) * PI + float(k) * 0.68
-			_draw_ellipse_arc(center + Vector2(0.0, -float(k) * 1.5), rx * scale, ry * scale, a0, a0 + PI * 0.78, Color(1.0, 0.77, 0.45, 0.28 + 0.29 * t - 0.04 * float(k)), 2.7 - 0.55 * float(k), 24)
-	# 墨心底与重锤符印。
-	_draw_ellipse_fill(center, rx * 0.52, ry * 0.52, Color(0.10, 0.06, 0.07, 0.21 + 0.08 * t))
-	if rx > 12.0 and ry > 6.0:
-		draw_polyline(PackedVector2Array([
-			center + Vector2(-rx * 0.46, 0.0),
-			center + Vector2(0.0, -ry * 0.64),
-			center + Vector2(rx * 0.46, 0.0),
-			center + Vector2(0.0, ry * 0.64),
-			center + Vector2(-rx * 0.46, 0.0),
-		]), Color(1.0, 0.87, 0.60, 0.34 + 0.33 * t + (0.15 if active else 0.0)), 2.2, true)
-	# 向符心收束的金色余烬。
-	for i in range(8):
-		var angle := phase * 0.16 + TAU * float(i) / 8.0
-		var radius := 1.08 + 0.10 * sin(phase * 1.6 + float(i) * 1.3)
-		var pos := center + Vector2(cos(angle) * rx * radius, sin(angle) * ry * radius * 0.86)
-		var toward := Vector2(-cos(angle) * rx, -sin(angle) * ry * 0.86).normalized()
-		var ember_size := 8.0 + 3.0 * sin(phase * 2.1 + float(i))
-		_draw_ink_petal(pos, toward, ember_size, ember_size * 0.36, Color(1.0, 0.80 + 0.08 * pulse, 0.50, 0.27 + 0.30 * t))
-	_draw_rhombus(center, 4.0 + 4.5 * pulse, 7.0 + 7.0 * pulse, Color(1.0, 0.93, 0.72, 0.30 + 0.38 * t + (0.16 if active else 0.0)))
-
-
-func _draw_dive_forecast(t: float, active: bool) -> void:
-	var accent: Color = COLORS[kind]
-	var phase := float(CombatDirector.physics_frame) * 0.12
-	var pulse := 0.5 + 0.5 * sin(phase * 2.3)
-	var center := to_local(_landing + Vector2(0.0, -4.0))
-	var strength := clampf(0.72 + 0.28 * t + (0.15 if active else 0.0), 0.0, 1.25)
-	var rx := 88.0 * strength
-	var ry := 27.0 * strength
-	# 青羽落点：水面墨晕与两重旋弧，敌方俯冲越近越亮。
-	_draw_ellipse_fill(center + Vector2(0.0, 2.0), rx * 1.24, ry * 1.32, Color(accent.r * 0.20, accent.g * 0.40, accent.b * 0.55, 0.17 + 0.07 * t))
-	_draw_ellipse_fill(center, rx * 0.78, ry * 0.78, Color(accent.r * 0.38, accent.g * 0.78, accent.b * 0.95, 0.11 + 0.10 * t))
-	for k in range(3):
-		var scale := 1.0 - float(k) * 0.22 + 0.02 * pulse
-		var spin := phase * 0.34 * (1.0 if k % 2 == 0 else -1.0)
-		for segment in range(2):
-			var a0 := spin + float(segment) * PI + float(k) * 0.82
-			_draw_ellipse_arc(center, rx * scale, ry * scale, a0, a0 + PI * 0.74, Color(accent.r, accent.g, accent.b, 0.34 + 0.28 * t + 0.12 * pulse), 2.8 - 0.45 * float(k), 24)
-	for i in range(4):
-		var angle := phase * 0.28 + TAU * float(i) / 4.0
-		var pos := center + Vector2(cos(angle) * rx * 0.88, sin(angle) * ry * 0.88)
-		var tangent := Vector2(-sin(angle) * rx, cos(angle) * ry).normalized()
-		_draw_ink_petal(pos, tangent, 18.0 + 3.0 * sin(phase + float(i)), 5.0, Color(accent.r, accent.g, accent.b, 0.34 + 0.30 * t))
-	_draw_ink_petal(center + Vector2(0.0, -9.0), Vector2(0.0, 1.0), 24.0, 7.0, Color(1.0, 0.91, 0.62, 0.34 + 0.30 * t))
-	# 从高空飘向落点的青羽，取代原先从首领指向地面的直线。
-	for i in range(4):
-		var fall := fposmod(float(i) / 4.0 + phase * 0.035, 1.0)
-		var yy := center.y - 126.0 + fall * 94.0
-		var xx := center.x + sin(fall * PI * 1.1 + float(i) * 1.9) * 10.0
-		var alpha := (1.0 - fall * 0.48) * (0.29 + 0.38 * t)
-		_draw_ink_petal(Vector2(xx, yy), Vector2(sin(float(i) + phase * 0.5) * 0.16, 1.0), 15.0 + fall * 5.0, 4.2, Color(accent.r, accent.g, accent.b, alpha))
-
-
-func _draw_arc_ribbon(center: Vector2, rx: float, ry: float, facing: int, start_angle: float, end_angle: float, thickness: float, fill: Color, taper_power: float = 1.0, steps: int = 30) -> void:
-	if absf(end_angle - start_angle) < 0.01 or rx <= thickness + 2.0 or ry <= thickness + 2.0:
-		return
-	var has_previous := false
-	var previous_outer := Vector2.ZERO
-	var previous_inner := Vector2.ZERO
-	for i in range(steps + 1):
-		var u := float(i) / float(steps)
-		var angle := lerpf(start_angle, end_angle, u)
-		var outer := center + Vector2(cos(angle) * rx * float(facing), sin(angle) * ry)
-		var taper := pow(maxf(0.001, sin(u * PI)), 0.72)
-		var band := thickness * (0.24 + 0.76 * taper) * taper_power
-		var inner := center + Vector2(cos(angle) * maxf(1.0, rx - band) * float(facing), sin(angle) * maxf(1.0, ry - band))
-		if has_previous:
-			# 分段三角扇绘制月牙带，避免凹多边形三角化失败。
-			draw_colored_polygon(PackedVector2Array([previous_outer, outer, inner]), fill)
-			draw_colored_polygon(PackedVector2Array([previous_outer, inner, previous_inner]), fill)
-		previous_outer = outer
-		previous_inner = inner
-		has_previous = true
-
-
-func _draw_cut_forecast(rect: Rect2, t: float, active: bool) -> void:
-	var accent: Color = COLORS[kind]
-	var center := Vector2(0.0, -72.0)
-	var facing := runtime.facing
-	var far_x := maxf(absf(rect.position.x), absf(rect.end.x))
-	var rx := clampf(far_x * 0.94, 110.0, 240.0)
-	var ry := maxf(82.0, rect.size.y * 0.78)
-	var span := 1.04
-	var phase := float(CombatDirector.physics_frame) * 0.12
-	var strength := clampf(0.68 + 0.32 * t + (0.16 if active else 0.0), 0.0, 1.28)
-	# 居合月牙：扇形淡墨底、朱砂外弧与香槟金刃脊。
-	_draw_arc_ribbon(center, rx * strength, ry * strength, facing, -span, span, 52.0, Color(accent.r * 0.56, accent.g * 0.18, accent.b * 0.28, 0.10 + 0.11 * t))
-	_draw_arc_ribbon(center, rx * strength, ry * strength, facing, -span, span, 21.0, Color(accent.r, accent.g, accent.b, 0.17 + 0.23 * t))
-	_draw_arc_ribbon(center, maxf(1.0, rx * strength - 8.0), maxf(1.0, ry * strength - 8.0), facing, -span, span, 6.0, Color(1.0, 0.86, 0.66, 0.18 + 0.25 * t + (0.12 if active else 0.0)), 0.55)
-	var sweep_half := span * (0.18 + 0.38 * t)
-	var sweep_center := sin(phase * 0.55) * span * 0.22
-	var a0 := clampf(sweep_center - sweep_half, -span, span)
-	var a1 := clampf(sweep_center + sweep_half, -span, span)
-	if a1 - a0 > 0.08:
-		_draw_arc_ribbon(center, maxf(1.0, rx * strength - 17.0), maxf(1.0, ry * strength - 17.0), facing, a0, a1, 10.0, Color(1.0, 0.95, 0.83, 0.21 + 0.22 * t), 1.0, 18)
-	if active:
-		_draw_arc_ribbon(center, maxf(1.0, rx * strength - 3.0), maxf(1.0, ry * strength - 3.0), facing, -span * 0.88, span * 0.88, 12.0, Color(1.0, 0.92, 0.76, 0.24), 0.8, 26)
-	# 沿刀弧飘散的落樱。
-	for i in range(5):
-		var angle := lerpf(-span * 0.78, span * 0.78, (float(i) + 0.5) / 5.0) + sin(phase * 0.7 + float(i) * 1.4) * 0.06
-		var pos := center + Vector2(cos(angle) * maxf(1.0, rx * strength - 20.0) * float(facing), sin(angle) * maxf(1.0, ry * strength - 20.0))
-		var tangent := Vector2(-sin(angle) * ry * float(facing), cos(angle) * rx)
-		_draw_ink_petal(pos, tangent, 11.0 + 2.0 * sin(phase + float(i)), 3.8, Color(1.0, 0.79 + 0.08 * sin(phase * 2.0 + float(i)), 0.76, 0.25 + 0.33 * t))
-
-
-func _draw_moon_tide_forecast(t: float, active: bool) -> void:
-	var accent: Color = COLORS[kind]
-	var xa := to_local(Vector2(-arena_half_width - 96.0, FLOOR))
-	var xb := to_local(Vector2(arena_half_width + 96.0, FLOOR))
-	var x0 := xa.x
-	var x1 := xb.x
-	var floor_y := xa.y
-	var phase := float(CombatDirector.physics_frame) * 0.085
-	var strength := 0.72 + 0.28 * t + (0.14 if active else 0.0)
-	# 绯月断潮：四层流动墨潮，波峰翻卷、波谷沉入地面，不设任何矩形边框。
-	_draw_ground_wave_ribbon(x0, x1, floor_y + 1.0, 96.0 * strength, phase * 0.92, Color(0.24, 0.035, 0.09, 0.22 + 0.07 * t), 34, 10.0)
-	_draw_ground_wave_ribbon(x0, x1, floor_y + 3.0, 74.0 * strength, phase * 0.92 + 0.6, Color(accent.r * 0.72, accent.g * 0.30, accent.b * 0.38, 0.18 + 0.09 * t), 32, 8.0)
-	_draw_ground_wave_ribbon(x0, x1, floor_y + 5.0, 50.0 * strength, phase * 0.92 + 1.15, Color(accent.r, accent.g, accent.b, 0.16 + 0.12 * t + (0.10 if active else 0.0)), 30, 7.0)
-	_draw_ground_wave_ribbon(x0, x1, floor_y + 6.0, 28.0 * strength, phase * 0.92 + 1.65, Color(1.0, 0.80, 0.67, 0.11 + 0.09 * t), 28, 5.0)
-	if active:
-		_draw_ground_wave_ribbon(x0, x1, floor_y + 4.0, 66.0 * strength, phase * 0.92 + 0.9, Color(1.0, 0.82, 0.70, 0.13), 30, 6.0)
-	# 潮流内部的曲线水纹（非直线）。
-	for lane in range(3):
-		var points := PackedVector2Array()
-		for i in range(49):
-			var u := float(i) / 48.0
-			var x := lerpf(x0, x1, u)
-			var envelope := pow(maxf(0.0001, sin(u * PI)), 0.65)
-			var y := floor_y - (18.0 + float(lane) * 15.0) * strength * envelope * (0.70 + 0.25 * sin(u * PI * 5.4 - phase * (1.2 + float(lane) * 0.21) + float(lane) * 1.7))
-			points.append(Vector2(x, y))
-		draw_polyline(points, Color(1.0, 0.76, 0.64, 0.13 + 0.11 * t), 1.5, true)
-	# 随潮水漂流的血月花瓣与细碎金粉。
-	for i in range(18):
-		var u := fposmod(float(i) / 18.0 + phase * 0.008, 1.0)
-		var x := lerpf(x0, x1, u)
-		var envelope := pow(maxf(0.0001, sin(u * PI)), 0.80)
-		var crest_y := floor_y - 78.0 * strength * envelope * (0.64 + 0.22 * sin(u * PI * 4.2 - phase))
-		var px := x + sin(phase * 0.8 + float(i) * 2.1) * 9.0
-		var py := crest_y - 4.0 + sin(phase * 1.1 + float(i)) * 5.0
-		_draw_ink_petal(Vector2(px, py), Vector2(cos(phase * 0.5 + float(i)), sin(phase * 0.5 + float(i)) * 0.6), 6.0 + float(i % 3) * 2.0, 2.4, Color(1.0, 0.80, 0.72, (0.18 + 0.26 * t) * envelope))
-
-
-func _draw_feather_volley_forecast(t: float, active: bool) -> void:
-	var origin := Vector2(float(runtime.facing) * 24.0, -56.0)
-	var angles: Array = ENRAGED_FAN_ANGLES if is_enraged() else FAN_ANGLES
-	var phase := float(CombatDirector.physics_frame) * 0.12
-	var base_color: Color = COLORS[kind]
-	var tint := base_color.lerp(Color("ffecbd"), 0.22 + 0.38 * (1.0 if _aim_locked else 0.0))
-	for j in range(angles.size()):
-		var angle: float = float(angles[j])
-		var direction := _aim_dir.rotated(angle)
-		if direction.length_squared() < 0.001:
-			direction = Vector2(float(runtime.facing), 0.0)
-		direction = direction.normalized()
-		var side := Vector2(-direction.y, direction.x)
-		for i in range(10):
-			var u := (float(i) + 0.4) / 10.0
-			var distance := 46.0 + u * 430.0
-			var drift := sin(phase - u * 6.0 + float(j) * 1.7) * 5.0 * (0.25 + 0.75 * u)
-			var pos := origin + direction * distance + side * drift
-			var pulse := 0.78 + 0.22 * sin(phase * 1.6 - u * 8.0 + float(j))
-			var feather_len := (9.0 + u * 12.0) * pulse
-			var taper := pow(maxf(0.001, sin(clampf(u, 0.02, 0.98) * PI)), 0.55)
-			var alpha := (0.26 + 0.38 * t) * taper + (0.16 if active else 0.0)
-			_draw_ink_petal(pos, direction, feather_len, feather_len * 0.32, Color(tint.r, tint.g, tint.b, clampf(alpha, 0.0, 0.86)))
-			if i % 2 == 0:
-				draw_circle(pos - direction * feather_len * 0.12, 1.0 + u * 1.4, Color(1.0, 0.95, 0.83, clampf(alpha * 1.2, 0.0, 0.9)))

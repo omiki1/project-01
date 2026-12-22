@@ -73,6 +73,7 @@ var _numbers := SystemFont.new()
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	texture_filter = TEXTURE_FILTER_NEAREST
 	_title.font_names = ["LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif CJK SC", "SimSun"]
 	_title.font_weight = 700
 	_body.font_names = ["Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Microsoft YaHei UI", "PingFang SC"]
@@ -501,10 +502,8 @@ func _wrap_text(value: String, x: float, y: float, px: int, tint: Color, max_cha
 
 func _draw_boss_rush_panel() -> void:
 	var panel := Rect2(570, 196, 610, 418)
-	draw_rect(panel, Color("050d1bf0"))
-	draw_rect(panel, Color("d6ae70c8"), false, 1.4)
-	for corner in [panel.position, Vector2(panel.end.x, panel.position.y), Vector2(panel.position.x, panel.end.y), panel.end]:
-		_diamond(corner, 4, GOLD)
+	UiAssets.draw_nine_slice(self, &"panel_dark", panel, 8.0, Color(0.95, 0.94, 1.0, 0.96))
+	UiAssets.draw_frame_tex(self, &"select_bracket", panel.grow(2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.72))
 	if selected >= BOSS_RUSH_INFO.size():
 		_text("首 领 再 战", 610, 250, 31, GOLD, _title)
 		_text("三圣连战 / 单挑重温", 612, 278, 15, Color("c8d8e8"))
@@ -514,33 +513,41 @@ func _draw_boss_rush_panel() -> void:
 		_text("三圣连战按 铁岳 → 归羽 → 绯月 顺序连续决战。", 612, 408, 15, Color("c8d8e8"))
 		return
 	var info: Dictionary = BOSS_RUSH_INFO[selected]
+	var boss_icons: Array[StringName] = [&"ult_boss_warden", &"ult_boss_kite", &"ult_boss_swordmaster"]
 	if selected == 0:
 		_text(String(info["title"]), 610, 250, 30, GOLD, _title)
 		var cleared_tag := "  ·  首章已破" if ProgressionManager.chapter1_cleared else ""
 		_text(String(info["tag"]) + cleared_tag, 612, 278, 14, Color("c8d8e8"))
 		draw_line(Vector2(612, 296), Vector2(1150, 296), Color("976f45"))
-		var stars := ["★☆☆", "★★☆", "★★★"]
 		for bi in range(3):
 			var y := 338.0 + float(bi) * 71.0
 			var col: Color = ChapterBoss.COLORS[bi]
-			draw_rect(Rect2(612, y - 25, 6, 58), col)
-			_text("%s   %s" % [ChapterBoss.NAMES[bi], stars[bi]], 634, y, 23, IVORY, _title)
-			_text(ChapterBoss.HINTS[bi], 634, y + 21, 14, Color("d5deea"))
+			var b_slot := Rect2(608, y - 24, 48, 48)
+			UiAssets.draw_frame_tex(self, &"slot_dark", b_slot, Color.WHITE)
+			UiAssets.draw_icon(self, boss_icons[bi], b_slot.get_center(), 34.0, Color(1.0, 0.56, 0.64) if bi == 2 else Color.WHITE)
+			UiAssets.draw_frame_tex(self, &"select_round", b_slot, col)
+			_text(ChapterBoss.NAMES[bi], 666, y, 22, IVORY, _title)
+			for si in range(bi + 1):
+				UiAssets.draw_icon(self, &"star", Vector2(886.0 + float(si) * 20.0, y - 8.0), 17.0, GOLD)
+			_text(ChapterBoss.HINTS[bi], 666, y + 21, 14, Color("d5deea"))
 			var r_hp := ChapterBoss.get_rush_hp(bi, bi)
 			var r_poise := ChapterBoss.get_rush_poise(bi, bi)
 			var r_mult := ChapterBoss.RUSH_HP_MULTS[bi]
-			_text("连战生命 %d  ·  韧性 %d  ·  升压 ×%.2f  ·  体型 %.1f×" % [r_hp, r_poise, r_mult, ChapterBoss.BOSS_IDLE_PIXEL_HEIGHTS[bi] * ChapterBoss.SPRITE_SCALE_BY_KIND[bi] / 95.6], 634, y + 40, 12, col.lightened(0.18))
+			_text("连战生命 %d  ·  韧性 %d  ·  升压 ×%.2f  ·  体型 %.1f×" % [r_hp, r_poise, r_mult, ChapterBoss.BOSS_IDLE_PIXEL_HEIGHTS[bi] * ChapterBoss.SPRITE_SCALE_BY_KIND[bi] / 95.6], 666, y + 40, 12, col.lightened(0.18))
 		_text(String(info["desc"]), 612, 556, 14, IVORY)
 		_text(String(info["note"]), 612, 583, 13, GOLD)
 		return
 	var idx := clampi(selected - 1, 0, 2)
 	var tint: Color = ChapterBoss.COLORS[idx]
+	var crest_slot := Rect2(1078, 224, 68, 68)
+	UiAssets.draw_frame_tex(self, &"slot_dark", crest_slot, Color.WHITE)
+	UiAssets.draw_icon(self, boss_icons[idx], crest_slot.get_center(), 48.0, Color(1.0, 0.56, 0.64) if idx == 2 else Color.WHITE)
+	UiAssets.draw_frame_tex(self, &"select_bracket", crest_slot.grow(2.0), tint)
 	_text(String(info["tag"]), 614, 244, 15, tint.lightened(0.1), _title)
 	_text(String(info["title"]), 612, 296, 38, IVORY, _title)
 	draw_line(Vector2(612, 314), Vector2(1150, 314), Color("976f45"))
 	_text(ChapterBoss.HINTS[idx], 612, 348, 17, IVORY)
-	draw_rect(Rect2(612, 368, 536, 44), Color(tint.r, tint.g, tint.b, 0.13))
-	draw_rect(Rect2(612, 368, 536, 44), Color(tint.r, tint.g, tint.b, 0.58), false, 1.1)
+	UiAssets.draw_nine_slice(self, &"panel_dark", Rect2(612, 368, 536, 44), 6.0, tint.lerp(Color.WHITE, 0.25))
 	_text("生命 %d" % ChapterBoss.MAX_HP_BY_KIND[idx], 630, 396, 20, IVORY, _title)
 	_text("韧性 %d" % ChapterBoss.MAX_POISE_BY_KIND[idx], 766, 396, 20, IVORY, _title)
 	_text("速度 %.0f" % ChapterBoss.MOVE_SPEED_BY_KIND[idx], 898, 396, 20, IVORY, _title)
@@ -559,19 +566,13 @@ func _draw_option(i: int) -> void:
 	var left := rect.position.x
 	var y := center.y
 	if focus:
-		# A swept vermilion brush stroke, with short dry-brush tails.
-		var right := rect.end.x
-		draw_colored_polygon(PackedVector2Array([Vector2(left, y - 21), Vector2(right - 12, y - 24),
-			Vector2(right - 30, y - 16), Vector2(right + 6, y - 18), Vector2(right - 15, y + 8),
-			Vector2(right, y + 9), Vector2(right - 30, y + 21), Vector2(left - 3, y + 24),
-			Vector2(left + 8, y + 9), Vector2(left - 8, y + 7)]), Color("a72520f2"))
-		draw_line(Vector2(left + 12, y + 26), Vector2(right, y + 19), RED, 2)
-		draw_line(Vector2(left - 5, y - 24), Vector2(right - 48, y - 26), Color("e59958ae"))
-		_diamond(Vector2(left + 22 + sin(_clock * 4) * 3, y), 7, GOLD)
-		_diamond(Vector2(left + 22 + sin(_clock * 4) * 3, y), 3, RED)
+		UiAssets.draw_nine_slice(self, &"banner_scroll", rect.grow(3.0), 8.0, Color(0.76, 0.20, 0.18, 0.96))
+		UiAssets.draw_frame_tex(self, &"select_bracket", rect.grow(2.0), GOLD)
+		UiAssets.draw_icon(self, &"star", Vector2(left + 26.0 + sin(_clock * 4.0) * 3.0, y), 20.0, GOLD)
 	elif page == Page.RESULT:
-		draw_rect(rect.grow(-3), Color("0c1526cb"))
-		draw_rect(rect.grow(-3), Color("b4996599"), false, 1)
+		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.88, 0.88, 0.96, 0.90))
+	else:
+		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.75, 0.78, 0.88, 0.62))
 	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
 	var font_size := 20 if page == Page.RESULT else (28 if page == Page.BOSS_RUSH else (31 if title_option else 26))
 	var x := left + 54 if title_option else center.x
@@ -689,18 +690,23 @@ func _draw_workshop(pad: bool) -> void:
 	var cyan_ink := Color("125c73")
 	var jade_ink := Color("156b4d")
 
-	# 3 Header Tabs & Close button
-	var tabs := [["武学招式树", red], ["物品行囊", jade_ink], ["自创连段", cyan_ink]]
+	# 3 Header Tabs & Close button (Crusenho pixel frames + real tab icons!)
+	var tabs := [["武学招式树", red, &"tree"], ["物品行囊", jade_ink, &"item"], ["自创连段", cyan_ink, &"scroll"]]
 	for ti in range(3):
-		var tr := Rect2(138.0 + float(ti) * 142.0, 122.0, 134.0, 32.0)
+		var tr := Rect2(138.0 + float(ti) * 142.0, 120.0, 136.0, 34.0)
 		var tcol: Color = tabs[ti][1]
-		draw_rect(tr, tcol if ws_tab == ti else Color("e9ddc0cc"))
-		draw_rect(tr, tcol, false, 1.5)
-		_text(String(tabs[ti][0]), tr.get_center().x, 144, 15, IVORY if ws_tab == ti else ink, _title, true)
+		UiAssets.draw_nine_slice(self, &"panel_scroll", tr, 5.0, tcol.lightened(0.18) if ws_tab == ti else Color(0.96, 0.92, 0.84, 0.94))
+		if ws_tab == ti:
+			UiAssets.draw_frame_tex(self, &"select_bracket", tr.grow(1.5), tcol)
+		UiAssets.draw_icon(self, tabs[ti][2], Vector2(tr.position.x + 19.0, tr.get_center().y), 20.0, Color.WHITE)
+		_text(String(tabs[ti][0]), tr.get_center().x + 9.0, 143, 14, IVORY if ws_tab == ti else ink, _title, true)
 
 	var titles := ["武 学 构 筑 树", "物 品 行 囊 · 藏 品", "自 创 连 段 工 坊"]
 	_text(titles[clampi(ws_tab, 0, 2)], 790, 148, 28, ink, _title, true)
-	_text("返回开战  ×", 1054, 145, 17, red)
+	var close_r := Rect2(1042.0, 124.0, 100.0, 28.0)
+	UiAssets.draw_nine_slice(self, &"button_key", close_r, 5.0, Color(0.96, 0.88, 0.78, 0.92))
+	UiAssets.draw_frame_tex(self, &"ui_cross", Rect2(close_r.end.x - 21.0, close_r.position.y + 7.0, 13.0, 13.0), red)
+	_text("返回开战", close_r.position.x + 12.0, 144, 15, red)
 
 	if ws_tab == 0:
 		_draw_skill_tree_tab(pad, red, ink, muted, cyan_ink, jade_ink)
@@ -715,50 +721,54 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 	var xp_cur := ProgressionManager.xp
 	var xp_req := ProgressionManager.xp_needed_for_next_level()
 	var pts := ProgressionManager.skill_points
-	draw_rect(Rect2(136, 162, 1008, 28), Color("e6d7b4cc"))
-	draw_rect(Rect2(136, 162, 1008, 28), Color("976f45aa"), false, 1.0)
-	_text("悟剑 Lv.%d  （零数值膨胀 · 升级仅获招式点）" % lv, 148, 181, 14, ink, _title)
-	var xp_bar := Rect2(500, 170, 190, 12)
-	draw_rect(xp_bar, Color("202230cc"))
+	UiAssets.draw_nine_slice(self, &"panel_scroll", Rect2(136, 160, 1008, 30), 5.0, Color(0.95, 0.90, 0.80, 0.95))
+	UiAssets.draw_icon(self, &"star", Vector2(154.0, 175.0), 19.0, Color.WHITE)
+	_text("悟剑 Lv.%d  （零数值膨胀 · 升级仅获招式点）" % lv, 168, 181, 14, ink, _title)
+	var xp_bar := Rect2(502, 168, 190, 14)
 	var xp_ratio := 1.0 if xp_req <= 0 else clampf(float(xp_cur) / float(xp_req), 0.0, 1.0)
-	draw_rect(Rect2(xp_bar.position.x + 1, xp_bar.position.y + 1, (xp_bar.size.x - 2) * xp_ratio, xp_bar.size.y - 2), Color("d99a32"))
+	UiAssets.draw_pixel_bar(self, &"bar_gold", &"bar_fill_gold", xp_bar, xp_ratio, Color(0.96, 0.88, 0.70), Color.WHITE)
 	var xp_lbl := "已满级" if xp_req <= 0 else "%d / %d XP" % [xp_cur, xp_req]
-	_text(xp_lbl, 700, 181, 12, muted)
+	_text(xp_lbl, 702, 181, 12, muted)
 	var pt_col := red if pts > 0 else muted
-	_text("可用招式点: %d    (已习得 %d/12)" % [pts, ProgressionManager.get_unlocked_node_count()], 820, 181, 14, pt_col, _title)
+	UiAssets.draw_icon(self, &"tree", Vector2(822.0, 175.0), 19.0, Color.WHITE if pts > 0 else Color(0.75, 0.72, 0.68, 0.75))
+	_text("可用招式点: %d    (已习得 %d/12)" % [pts, ProgressionManager.get_unlocked_node_count()], 838, 181, 14, pt_col, _title)
 
-	# Row 0: I (Quick Item) & O (Replaceable Boss Ultimate)
+	# Row 0: I (Quick Item) & O (Replaceable Boss Ultimate) with real pixel slots & item/ult icons
 	var r0_focus := ws_row == 0
 	var item_id := ProgressionManager.equipped_item_id
 	var item_meta := ProgressionManager.get_item_meta(item_id)
 	var item_col: Color = item_meta.get("color", Color("54f0a8"))
-	var i_card := Rect2(136, 198, 496, 54)
+	var i_card := Rect2(136, 196, 496, 56)
 	var i_sel := r0_focus and ws_col == 0
-	draw_rect(i_card, Color("a7252024") if i_sel else Color("f6ebd2e0"))
-	draw_rect(i_card, red if i_sel else jade_ink, false, 2.2 if i_sel else 1.2)
-	var i_cap := Rect2(144, 204, 48, 42)
-	draw_rect(i_cap, Color("141d31f0"))
-	draw_rect(i_cap, item_col, false, 1.4)
-	_text("LB" if pad else "I", i_cap.get_center().x, 231, 17, item_col, _title, true)
-	_text("道具 · %s  (×%d)" % [String(item_meta["name"]), ProgressionManager.get_item_charges(item_id)], 202, 220, 16, red if i_sel else ink, _title)
-	_text(String(item_meta["tag"]) + "   ◀ 按 I / 切行囊 ▶", 202, 241, 12, jade_ink)
+	UiAssets.draw_nine_slice(self, &"panel_scroll", i_card, 6.0, Color(1.0, 0.88, 0.80, 0.96) if i_sel else Color(0.98, 0.94, 0.86, 0.95))
+	if i_sel:
+		UiAssets.draw_frame_tex(self, &"select_bracket", i_card.grow(2.0), red)
+	var i_cap := Rect2(144, 202, 44, 44)
+	UiAssets.draw_frame_tex(self, &"slot_dark", i_cap, Color.WHITE)
+	UiAssets.draw_icon(self, item_id, i_cap.get_center(), 32.0, Color.WHITE)
+	UiAssets.draw_frame_tex(self, &"select_round", i_cap, item_col)
+	_text("LB" if pad else "I", i_cap.position.x + 7.0, i_cap.position.y + 13.0, 11, item_col, _title)
+	_text("道具 · %s  (×%d)" % [String(item_meta["name"]), ProgressionManager.get_item_charges(item_id)], 198, 220, 16, red if i_sel else ink, _title)
+	_text(String(item_meta["tag"]) + "   ◀ 按 I / 切行囊 ▶", 198, 241, 12, jade_ink)
 
 	var ult_id := ProgressionManager.equipped_ultimate_id
 	var ult_meta := ProgressionManager.get_ultimate_meta(ult_id)
 	var ult_col: Color = ult_meta.get("color", Color("ff4d6d"))
 	var unlocked_ults := ProgressionManager.get_unlocked_ultimates_list()
-	var o_card := Rect2(648, 198, 496, 54)
+	var o_card := Rect2(648, 196, 496, 56)
 	var o_sel := r0_focus and ws_col == 1
-	draw_rect(o_card, Color("a7252024") if o_sel else Color("f6ebd2e0"))
-	draw_rect(o_card, red if o_sel else Color("8a2436"), false, 2.2 if o_sel else 1.2)
-	var o_cap := Rect2(656, 204, 48, 42)
-	draw_rect(o_cap, Color("141d31f0"))
-	draw_rect(o_cap, ult_col, false, 1.4)
-	_text("RB" if pad else "O", o_cap.get_center().x, 231, 17, ult_col, _title, true)
-	_text("必杀 · %s" % String(ult_meta["name"]), 714, 220, 16, red if o_sel else ink, _title)
-	_text("已解锁 %d/4 首领必杀   ◀ 按 O / 点击替换 ▶" % unlocked_ults.size(), 714, 241, 12, red if unlocked_ults.size() > 1 else muted)
+	UiAssets.draw_nine_slice(self, &"panel_scroll", o_card, 6.0, Color(1.0, 0.88, 0.80, 0.96) if o_sel else Color(0.98, 0.94, 0.86, 0.95))
+	if o_sel:
+		UiAssets.draw_frame_tex(self, &"select_bracket", o_card.grow(2.0), red)
+	var o_cap := Rect2(656, 202, 44, 44)
+	UiAssets.draw_frame_tex(self, &"slot_dark", o_cap, Color.WHITE)
+	UiAssets.draw_icon(self, ult_id, o_cap.get_center(), 32.0, Color(1.0, 0.56, 0.64) if ult_id == &"ult_boss_swordmaster" else Color.WHITE)
+	UiAssets.draw_frame_tex(self, &"select_round", o_cap, ult_col)
+	_text("RB" if pad else "O", o_cap.position.x + 7.0, o_cap.position.y + 13.0, 11, ult_col, _title)
+	_text("必杀 · %s" % String(ult_meta["name"]), 710, 220, 16, red if o_sel else ink, _title)
+	_text("已解锁 %d/4 首领必杀   ◀ 按 O / 点击替换 ▶" % unlocked_ults.size(), 710, 241, 12, red if unlocked_ults.size() > 1 else muted)
 
-	# Rows 1..4: 4 Branches x 3 Tiers Visual Skill Tree
+	# Rows 1..4: 4 Branches x 3 Tiers Visual Skill Tree (every branch & all 12 nodes have unique pixel-art icons!)
 	var detail_title := ""
 	var detail_desc := ""
 	var detail_extra := ""
@@ -766,40 +776,55 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 		var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
 		var b_meta: Dictionary = ProgressionManager.BRANCH_META[branch_id]
 		var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
-		var ry := 268.0 + float(bi) * 63.0
+		var ry := 266.0 + float(bi) * 63.0
 		var row_focus := ws_row == 1 + bi
 		if row_focus:
-			draw_rect(Rect2(132, ry - 4.0, 1016, 58.0), Color("b88b4822"))
-		_text(String(b_meta["name"]), 142, ry + 22, 16, red if row_focus else ink, _title)
-		_text(String(b_meta["tag"]), 142, ry + 42, 12, muted)
+			UiAssets.draw_nine_slice(self, &"panel_scroll", Rect2(132, ry - 4.0, 1016, 58.0), 5.0, Color(1.0, 0.94, 0.82, 0.65))
+		var b_slot := Rect2(138.0, ry + 6.0, 38.0, 38.0)
+		UiAssets.draw_frame_tex(self, &"slot_dark", b_slot, Color.WHITE)
+		UiAssets.draw_icon(self, StringName("branch_" + String(branch_id)), b_slot.get_center(), 26.0, Color.WHITE)
+		UiAssets.draw_frame_tex(self, &"select_round", b_slot, b_meta.get("color", red))
+		_text(String(b_meta["name"]), 184, ry + 22, 15, red if row_focus else ink, _title)
+		_text(String(b_meta["tag"]), 184, ry + 42, 12, muted)
 
 		for ti in range(3):
 			var nid: StringName = nodes[ti]
 			var cfg: Dictionary = ProgressionManager.TREE_NODES[nid]
 			var learned := ProgressionManager.is_node_unlocked(nid)
 			var can_learn := ProgressionManager.can_unlock_node(nid)
-			var card := Rect2(292.0 + float(ti) * 288.0, ry, 252.0, 50.0)
+			var card := Rect2(292.0 + float(ti) * 288.0, ry, 254.0, 50.0)
 			var is_sel := row_focus and ws_col == ti
 
 			if ti < 2:
 				var line_col := jade_ink if learned else Color("8a786088")
 				var ly := ry + 25.0
-				draw_line(Vector2(card.end.x, ly), Vector2(card.end.x + 36.0, ly), line_col, 2.5 if learned else 1.5)
-				_text("▶", card.end.x + 22.0, ly + 5.0, 12, line_col)
+				draw_line(Vector2(card.end.x, ly), Vector2(card.end.x + 24.0, ly), line_col, 2.5 if learned else 1.5)
+				UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(card.end.x + 15.0, ly - 7.0, 16.0, 14.0), line_col)
 
-			var fill_col := Color("d7edd8e8") if learned else (Color("d8f3f9e8") if can_learn else Color("ede2c8bb"))
+			var card_mod := Color(0.84, 0.96, 0.86, 0.96) if learned else (Color(0.84, 0.96, 1.0, 0.96) if can_learn else Color(0.92, 0.88, 0.78, 0.88))
 			if is_sel:
-				fill_col = Color("f9dcc8f0")
-			var border_col := red if is_sel else (jade_ink if learned else (cyan_ink if can_learn else Color("8c7d6b99")))
-			draw_rect(card, fill_col)
-			draw_rect(card, border_col, false, 2.4 if is_sel else (1.8 if (learned or can_learn) else 1.0))
+				card_mod = Color(1.0, 0.88, 0.78, 0.98)
+			UiAssets.draw_nine_slice(self, &"panel_scroll", card, 5.0, card_mod)
+			if is_sel:
+				UiAssets.draw_frame_tex(self, &"select_bracket", card.grow(2.0), red)
+			elif learned:
+				UiAssets.draw_frame_tex(self, &"select_round", card, jade_ink)
+			elif can_learn:
+				UiAssets.draw_frame_tex(self, &"select_round", card, cyan_ink)
 
-			var status_txt := "✓ 已习得" if learned else ("★ 可学 %d点" % int(cfg["cost"]) if can_learn else ("需前置 · %d点" % int(cfg["cost"]) if cfg["parent"] != &"" and not ProgressionManager.is_node_unlocked(cfg["parent"]) else "需 %d点" % int(cfg["cost"])))
+			# Pixel Skill Icon Slot inside each Skill Tree node card!
+			var n_slot := Rect2(card.position.x + 6.0, card.position.y + 6.0, 38.0, 38.0)
+			UiAssets.draw_frame_tex(self, &"slot_dark", n_slot, Color.WHITE if (learned or can_learn) else Color(0.65, 0.65, 0.70, 0.82))
+			UiAssets.draw_icon(self, nid, n_slot.get_center(), 28.0, Color.WHITE if (learned or can_learn) else Color(0.62, 0.62, 0.68, 0.65))
+			if learned:
+				UiAssets.draw_frame_tex(self, &"ui_check", Rect2(n_slot.end.x - 12.0, n_slot.position.y - 2.0, 14.0, 12.0), Color.WHITE)
+
+			var status_txt := "已习得" if learned else ("可学 %d点" % int(cfg["cost"]) if can_learn else ("前置·%d点" % int(cfg["cost"]) if cfg["parent"] != &"" and not ProgressionManager.is_node_unlocked(cfg["parent"]) else "需 %d点" % int(cfg["cost"])))
 			var st_col := jade_ink if learned else (red if can_learn else muted)
-			_text(String(cfg["name"]), card.position.x + 10, card.position.y + 20, 15, ink if (learned or can_learn or is_sel) else muted, _title)
-			_text(String(cfg["input"]), card.position.x + 10, card.position.y + 40, 13, red if (learned or can_learn) else muted)
-			var sw := _body.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			_text(status_txt, card.end.x - sw - 8.0, card.position.y + 40, 12, st_col)
+			_text(String(cfg["name"]), card.position.x + 50, card.position.y + 20, 14, ink if (learned or can_learn or is_sel) else muted, _title)
+			_text(String(cfg["input"]), card.position.x + 50, card.position.y + 40, 12, red if (learned or can_learn) else muted)
+			var sw := _body.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			_text(status_txt, card.end.x - sw - 7.0, card.position.y + 40, 11, st_col)
 
 			if is_sel:
 				detail_title = "%s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
@@ -855,18 +880,23 @@ func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_i
 			if is_sel:
 				sel_id = iid
 			var card := Rect2(142.0 + float(ci) * (card_w + 16.0), ry, card_w, 68.0)
-			var fill_col := Color("f8dcc8f0") if is_sel else (Color("d7edd8e4") if equipped else (Color("f6ebd2d8") if unlocked else Color("e6dec899")))
-			var border_col := red if is_sel else (jade_ink if equipped else (cyan_ink if unlocked else Color("8c7d6b88")))
-			draw_rect(card, fill_col)
-			draw_rect(card, border_col, false, 2.4 if (is_sel or equipped) else 1.1)
+			var card_mod := Color(1.0, 0.88, 0.80, 0.98) if is_sel else (Color(0.84, 0.96, 0.86, 0.95) if equipped else (Color(0.98, 0.94, 0.86, 0.95) if unlocked else Color(0.88, 0.85, 0.78, 0.82)))
+			UiAssets.draw_nine_slice(self, &"panel_scroll", card, 5.0, card_mod)
+			if is_sel:
+				UiAssets.draw_frame_tex(self, &"select_bracket", card.grow(2.0), red)
+			elif equipped:
+				UiAssets.draw_frame_tex(self, &"select_round", card, jade_ink)
 			var dot_col: Color = meta.get("color", cyan_ink)
-			draw_rect(Rect2(card.position.x + 8, card.position.y + 10, 6, 48), dot_col if unlocked else Color("88827a88"))
-			_text(String(meta["name"]), card.position.x + 22, card.position.y + 26, 15, ink if unlocked else muted, _title)
-			_text(String(meta["tag"]), card.position.x + 22, card.position.y + 46, 12, cyan_ink if unlocked else muted)
-			var st_str := "★ 已装配 ×%d" % charges if equipped else ("库存 ×%d" % charges if unlocked else ("未拾取" if meta["category"] == &"drop" else "首领未破"))
+			var i_slot := Rect2(card.position.x + 8.0, card.position.y + 11.0, 46.0, 46.0)
+			UiAssets.draw_frame_tex(self, &"slot_dark", i_slot, Color.WHITE if unlocked else Color(0.60, 0.60, 0.66, 0.78))
+			UiAssets.draw_icon(self, iid, i_slot.get_center(), 32.0, Color.WHITE if unlocked else Color(0.55, 0.55, 0.60, 0.55))
+			UiAssets.draw_frame_tex(self, &"select_round", i_slot, dot_col if unlocked else Color(0.52, 0.50, 0.48, 0.55))
+			_text(String(meta["name"]), card.position.x + 62, card.position.y + 25, 14, ink if unlocked else muted, _title)
+			_text(String(meta["tag"]), card.position.x + 62, card.position.y + 44, 11, cyan_ink if unlocked else muted)
+			var st_str := "已装配 ×%d" % charges if equipped else ("库存 ×%d" % charges if unlocked else ("未拾取" if meta["category"] == &"drop" else "首领未破"))
 			var st_col := red if equipped else (jade_ink if unlocked else muted)
-			var sw := _body.get_string_size(st_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			_text(st_str, card.end.x - sw - 8.0, card.position.y + 62, 12, st_col)
+			var sw := _body.get_string_size(st_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			_text(st_str, card.end.x - sw - 8.0, card.position.y + 62, 11, st_col)
 
 	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
 	var sm := ProgressionManager.get_item_meta(sel_id)
@@ -916,22 +946,25 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 			var card := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
 			var is_sel := row_focus and ws_col == si
 			var is_heavy: bool = (step["input"] == &"attack_heavy")
-			var fill_col := Color("a725202e") if is_sel else Color("f6ebd2cc")
-			var border_col := red if is_sel else (Color("a2402c99") if is_heavy else Color("2a687c99"))
-			draw_rect(card, fill_col)
-			draw_rect(card, border_col, false, 2.2 if is_sel else 1.1)
+			UiAssets.draw_nine_slice(self, &"panel_scroll", card, 5.0, Color(1.0, 0.88, 0.80, 0.98) if is_sel else Color(0.97, 0.93, 0.84, 0.94))
+			if is_sel:
+				UiAssets.draw_frame_tex(self, &"select_bracket", card.grow(2.0), red)
+			else:
+				UiAssets.draw_frame_tex(self, &"select_round", card, Color("a2402c99") if is_heavy else Color("2a687c99"))
+			UiAssets.draw_icon(self, &"heavy" if is_heavy else &"light", Vector2(card.end.x - 16.0, card.position.y + 15.0), 17.0, Color.WHITE)
 			var key_txt := ("Y 重" if pad else "K 重") if is_heavy else ("X 轻" if pad else "J 轻")
 			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 18, 12, red if is_heavy else cyan_ink)
 			var mv: MoveData = moves_ref.get(step["move_id"], null)
 			var mname := mv.display_name.split("·")[-1] if mv != null else String(step["move_id"])
 			_text(mname, card.position.x + 8, card.position.y + 40, 14, ink, _body)
 			if si < chain.size() - 1:
-				_text("→", card.end.x + 2, ry + 32, 14, muted)
+				UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(card.end.x + 1.0, ry + 20.0, 12.0, 12.0), muted)
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
 			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 52.0)
 			var add_sel := row_focus and ws_col >= chain.size()
-			draw_rect(add_r, Color("125c732e") if add_sel else Color("e9ddc0aa"))
-			draw_rect(add_r, cyan_ink if add_sel else Color("976f4588"), false, 1.5 if add_sel else 1.0)
+			UiAssets.draw_nine_slice(self, &"panel_scroll", add_r, 5.0, Color(0.84, 0.96, 1.0, 0.95) if add_sel else Color(0.92, 0.88, 0.78, 0.86))
+			if add_sel:
+				UiAssets.draw_frame_tex(self, &"select_bracket", add_r.grow(1.5), cyan_ink)
 			_text("+增", add_r.position.x + 27, add_r.position.y + 32, 14, cyan_ink, _body, true)
 
 	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))

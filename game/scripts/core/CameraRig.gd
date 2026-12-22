@@ -19,9 +19,11 @@ var _smoothed_lookahead: float = 78.0
 var _noise := FastNoiseLite.new()
 var _phase := 0.0
 var _focus_time := -1.0
+var _reward_time := -1.0
 var _strike_time := -1.0
 var _exec_time := -1.0
 var _dodge_time := -1.0
+const REWARD_CLOSEUP_DURATION := 1.20
 var _impact := Vector2.ZERO
 var _look_dir := 1
 var _turn_frames := 0
@@ -47,6 +49,24 @@ func _ready() -> void:
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
+	CombatDirector.reward_mob_defeated.connect(_on_reward_mob_defeated)
+
+
+func _on_reward_mob_defeated(_enemy: Node, player: Node, world_pos: Vector2) -> void:
+	if _focus_time >= 0.0:
+		return
+	_reward_time = 0.0
+	_exec_time = -1.0
+	_dodge_time = -1.0
+	_strike_time = -1.0
+	if player is Node2D:
+		_impact = world_pos.lerp((player as Node2D).global_position + Vector2(0.0, -52.0), 0.35)
+	else:
+		_impact = world_pos
+
+
+func is_reward_closeup_active() -> bool:
+	return _reward_time >= 0.0
 
 
 func _on_perfect_dodge(player: Node, enemy: Node) -> void:
@@ -126,6 +146,7 @@ func snap_to_target() -> void:
 	global_position = Vector2(p.x + lookahead_x, _anchor_floor_y + base_camera_offset_y)
 	offset = Vector2.ZERO
 	_focus_time = -1.0
+	_reward_time = -1.0
 	_strike_time = -1.0
 	_exec_time = -1.0
 	_dodge_time = -1.0
@@ -187,6 +208,14 @@ func _physics_process(delta: float) -> void:
 		var framing := minf(1.7, 900.0 / maxf(1.0, chest.distance_to(_impact)))
 		focus_zoom = lerpf(1.0, lerpf(maxf(1.0, framing), 2.32, settle), approach)
 		desired = desired.lerp(midpoint.lerp(chest, settle), approach)
+	elif _reward_time >= 0.0:
+		# Dramatic 1.2s Kill-Cam Close-Up on Bounty Elite defeat (击杀奖励精英怪特写)
+		_reward_time += real_delta
+		var rw := smoothstep(0.0, 0.14, _reward_time) * (1.0 - smoothstep(0.72, REWARD_CLOSEUP_DURATION, _reward_time))
+		focus_zoom += 0.38 * rw
+		desired = desired.lerp(_impact, 0.42 * rw)
+		if _reward_time >= REWARD_CLOSEUP_DURATION:
+			_reward_time = -1.0
 	elif _exec_time >= 0.0:
 		# Dramatic bullet-time close-up for Poise-Break 4-Hit Elite Execution KO!
 		_exec_time += real_delta

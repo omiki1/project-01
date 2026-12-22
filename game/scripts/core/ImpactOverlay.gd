@@ -139,9 +139,13 @@ func _on_elite_executed(_enemy: Node, _world_pos: Vector2, facing: int, is_elite
 
 func _on_reward_mob_defeated(_enemy: Node, _player: Node, _world_pos: Vector2) -> void:
 	_reward_vignette_alpha = 0.95
-	_speed_lines_alpha = maxf(_speed_lines_alpha, 0.72)
+	_cinema_alpha = 1.0
+	_tear_alpha = 0.96
+	_tear_color = Color(1.0, 0.90, 0.36)
+	_tear_angle = -0.15
+	_speed_lines_alpha = maxf(_speed_lines_alpha, 0.80)
 	_speed_lines_color = Color(1.0, 0.88, 0.36)
-	_flash_alpha = maxf(_flash_alpha, 0.20)
+	_flash_alpha = maxf(_flash_alpha, 0.22)
 	_flash_color = Color(1.0, 0.90, 0.42)
 	_line_seed += 1.43
 	queue_redraw()
@@ -159,6 +163,7 @@ func _process(delta: float) -> void:
 	_exec_vignette_alpha = maxf(0.0, _exec_vignette_alpha - real_delta * 2.1)
 	if CombatDirector.is_reward_bullet_time_active():
 		_reward_vignette_alpha = maxf(0.62, _reward_vignette_alpha - real_delta * 0.45)
+		_cinema_alpha = maxf(0.70, _cinema_alpha - real_delta * 0.45)
 	else:
 		_reward_vignette_alpha = maxf(0.0, _reward_vignette_alpha - real_delta * 2.4)
 	queue_redraw()
