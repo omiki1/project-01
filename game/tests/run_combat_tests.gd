@@ -1209,5 +1209,171 @@ func _run_all() -> void:
 		]
 	)
 
+	# T56 (Three-Saint Rematch): enlarged, strengthened bosses with distinct enraged combo branches.
+	ProgressionManager.reset_for_tests()
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	var rush_warden := _arena.enemy_container.get_child(0) as ChapterBoss
+	var rush_ok := _arena.boss_rush_active and _arena.boss_rush_queue == [
+		ChapterBoss.Kind.WARDEN, ChapterBoss.Kind.KITE, ChapterBoss.Kind.SWORDMASTER
+	]
+	var warden_profile_ok := rush_warden != null and rush_warden.runtime.max_hp == 560 and rush_warden.runtime.max_poise == 124
+	var warden_combo_ok := false
+	var kite_fan_ok := false
+	var kite_dive_ok := false
+	var sword_combo_ok := false
+	var giant_hurtboxes_ok := false
+	if rush_warden != null:
+		var p_size := _player.hurtbox.get_world_rect().size
+		giant_hurtboxes_ok = rush_warden.hurtbox.get_world_rect().size.x > p_size.x and rush_warden.hurtbox.get_world_rect().size.y > p_size.y
+		rush_warden.runtime.hp = rush_warden.runtime.max_hp / 2
+		rush_warden._sequence = 0
+		_player.global_position = Vector2(rush_warden.global_position.x - 150.0, CombatArena.FLOOR_Y)
+		rush_warden._start_enemy_attack()
+		warden_combo_ok = rush_warden.is_enraged() and rush_warden.move == ChapterBoss.Move.SWEEP \
+			and rush_warden._followups == 1 and rush_warden._followup_move == int(ChapterBoss.Move.HAMMER)
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	var rush_kite := _arena.enemy_container.get_child(0) as ChapterBoss
+	if rush_kite != null:
+		rush_kite.runtime.hp = rush_kite.runtime.max_hp / 2
+		rush_kite._sequence = 1
+		rush_kite._start_enemy_attack()
+		rush_kite._fire_projectile()
+		await _step_frames(1)
+		kite_fan_ok = rush_kite.is_enraged() and rush_kite.move == ChapterBoss.Move.FAN \
+			and _arena.projectile_container.get_child_count() == 5
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	rush_kite = _arena.enemy_container.get_child(0) as ChapterBoss
+	if rush_kite != null:
+		rush_kite.runtime.hp = rush_kite.runtime.max_hp / 2
+		rush_kite._sequence = 0
+		rush_kite._start_enemy_attack()
+		kite_dive_ok = rush_kite.is_enraged() and rush_kite.move == ChapterBoss.Move.DIVE and rush_kite._followups == 2
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	var rush_sword := _arena.enemy_container.get_child(0) as ChapterBoss
+	if rush_sword != null:
+		rush_sword.phase = 2
+		rush_sword._sequence = 2
+		_player.global_position = Vector2(rush_sword.global_position.x - 110.0, CombatArena.FLOOR_Y)
+		rush_sword._start_enemy_attack()
+		sword_combo_ok = rush_sword.is_enraged() and rush_sword.move == ChapterBoss.Move.CUT \
+			and rush_sword._followups == 2 and rush_sword.get_visual_scale() >= 3.45
+	_assert(
+		rush_ok and warden_profile_ok and giant_hurtboxes_ok and warden_combo_ok and kite_fan_ok and kite_dive_ok and sword_combo_ok,
+		"Three-Saint Rematch: scaled profiles & enraged branches (Warden 560/124 double-act=%s, Kite five-fan=%s three-dive=%s, Swordmaster 1000/168 triple-cut=%s, hurtboxes=%s)" % [
+			warden_combo_ok, kite_fan_ok, kite_dive_ok, sword_combo_ok, giant_hurtboxes_ok
+		]
+	)
+	ProgressionManager.reset_for_tests()
+
+	# T57 (Ink Scroll domain): score behavior, deterministic sealing, recorder ownership and top-three archive.
+	InkGallery.reset_for_tests()
+	var sparse_tally := InkTally.new()
+	sparse_tally.record_hit(InkTally.HitFamily.LIGHT)
+	sparse_tally.max_combo = 1
+	var rich_tally := InkTally.new()
+	for family in [InkTally.HitFamily.LIGHT, InkTally.HitFamily.HEAVY, InkTally.HitFamily.LAUNCHER, InkTally.HitFamily.AERIAL, InkTally.HitFamily.DASH, InkTally.HitFamily.ARTS]:
+		rich_tally.record_hit(family)
+	rich_tally.max_combo = 16
+	rich_tally.perfect_dodges = 2
+	rich_tally.blade_clashes = 2
+	rich_tally.projectile_deflects = 1
+	rich_tally.executions = 1
+	rich_tally.poise_breaks = 2
+	var wounded_tally := rich_tally.duplicate_tally()
+	wounded_tally.damage_taken = 60
+	wounded_tally.damage_events = 3
+	var rich_context := {
+		"title": "三圣连战 · 墨卷", "subtitle": "铁岳 / 归羽 / 绯月", "outcome": "胜利",
+		"victory": true, "mode_id": 10, "gallery_key": "boss_rush", "elapsed": 84.0,
+	}
+	var rich_doc := InkComposer.compose(rich_tally, rich_context)
+	var repeat_doc := InkComposer.compose(rich_tally, rich_context)
+	var wounded_doc := InkComposer.compose(wounded_tally, rich_context)
+	var parsed_doc: Variant = JSON.parse_string(JSON.stringify(rich_doc.to_dict()))
+	var restored_doc := InkScrollDoc.from_dict(parsed_doc as Dictionary)
+	var motif_kinds: Array[int] = []
+	for motif in rich_doc.motifs:
+		motif_kinds.append(int(motif.kind))
+	_assert(
+		InkComposer.score_tally(sparse_tally) == 30 and InkComposer.grade_for_score(30) == InkScrollDoc.Grade.TRACE
+		and InkComposer.score_tally(rich_tally) == 97 and rich_doc.grade_label() == "神品"
+		and InkComposer.score_tally(wounded_tally) == 82 and wounded_doc.grade_label() == "妙品"
+		and wounded_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.STAIN)
+		and not motif_kinds.has(int(InkMotif.Kind.STAIN))
+		and motif_kinds.has(int(InkMotif.Kind.BAMBOO)) and motif_kinds.has(int(InkMotif.Kind.MOON))
+		and motif_kinds.has(int(InkMotif.Kind.PLUM)) and motif_kinds.has(int(InkMotif.Kind.FEATHER))
+		and motif_kinds.has(int(InkMotif.Kind.ROCK)) and motif_kinds.has(int(InkMotif.Kind.WIND)),
+		"Ink appraisal rewards varied offense, defense and clean play; wounds add stains and lower 墨保 (sparse=30, rich=97 神品, wounded=82 妙品)"
+	)
+	_assert(
+		rich_doc.seed == repeat_doc.seed and rich_doc.doc_id == repeat_doc.doc_id
+		and JSON.stringify(rich_doc.to_dict()) == JSON.stringify(repeat_doc.to_dict())
+		and restored_doc.tally.total_hits() == 6 and restored_doc.motifs.size() == rich_doc.motifs.size()
+		and restored_doc.grade_label() == "神品" and restored_doc.score == 97 and restored_doc.motifs[0].kind == rich_doc.motifs[0].kind,
+		"Identical performance seals identical seed, id and motifs; JSON round-trip preserves the scroll"
+	)
+	var recorder := InkRecorder.new(_player)
+	recorder.begin_new_run()
+	var record_target := _arena.enemy_container.get_child(0) as EnemyController
+	var sample_effect := HitEffectData.new()
+	for move_id: StringName in [&"ground_x1", &"ground_heavy_y", &"ground_launcher_xy", &"air_x2", &"flash_counter", &"ult_ronin_flash"]:
+		CombatDirector.hit_resolved.emit(_player, record_target, sample_effect, move_id)
+	CombatDirector.hit_resolved.emit(record_target, _player, sample_effect, &"ground_x1")
+	CombatDirector.combo_changed.emit(12, "test")
+	CombatDirector.perfect_dodge_triggered.emit(_player, record_target)
+	CombatDirector.blade_clashed.emit(_player, record_target, Vector2.ZERO)
+	CombatDirector.projectile_deflected.emit(_player, record_target, Vector2.ZERO)
+	CombatDirector.elite_executed.emit(record_target, Vector2.ZERO, 1, true)
+	CombatDirector.poise_broken.emit(record_target, Vector2.ZERO)
+	CombatDirector.counter_break_triggered.emit(record_target, Vector2.ZERO)
+	CombatDirector.back_break_triggered.emit(record_target, Vector2.ZERO)
+	CombatDirector.player_damaged.emit(_player, 17)
+	CombatDirector.player_damaged.emit(record_target, 40)
+	CombatDirector.enemy_defeated.emit(record_target, Vector2.ZERO)
+	var recorded := recorder.get_tally()
+	var record_ok := recorded.total_hits() == 6 and recorded.distinct_hit_families() == 6 and recorded.max_combo == 12 \
+		and recorded.perfect_dodges == 1 and recorded.blade_clashes == 1 and recorded.projectile_deflects == 1 \
+		and recorded.executions == 1 and recorded.poise_breaks == 1 and recorded.counter_breaks == 1 and recorded.back_breaks == 1 \
+		and recorded.damage_taken == 17 and recorded.damage_events == 1 and recorded.kills == 1 and recorded.boss_kills == 1
+	var sealed_from_recorder := recorder.seal(rich_context)
+	CombatDirector.hit_resolved.emit(_player, record_target, sample_effect, &"ground_x1")
+	var inert_after_seal := recorder.get_tally().total_hits() == 0
+	recorder.begin_new_run()
+	CombatDirector.hit_resolved.emit(_player, record_target, sample_effect, &"ground_x1")
+	var checkpoint_copy := recorder.snapshot()
+	CombatDirector.hit_resolved.emit(_player, record_target, sample_effect, &"ground_heavy_y")
+	CombatDirector.player_damaged.emit(_player, 30)
+	recorder.restore(checkpoint_copy)
+	var restored_tally := recorder.get_tally()
+	recorder.dispose()
+	_assert(
+		record_ok and sealed_from_recorder.tally.total_hits() == 6 and inert_after_seal
+		and restored_tally.total_hits() == 1 and restored_tally.damage_taken == 0,
+		"InkRecorder owns player-only capture, ignores enemies, stops after seal, and checkpoint restore discards the failed branch (%s, sealed=%d, inert=%s, restored=%d/%d)" % [
+			str(recorded.to_dict()), sealed_from_recorder.tally.total_hits(), inert_after_seal, restored_tally.total_hits(), restored_tally.damage_taken
+		]
+	)
+	var archive_ranks: Array[int] = []
+	for i in range(4):
+		var candidate_tally := rich_tally.duplicate_tally()
+		candidate_tally.max_combo = 16 - i * 3
+		var candidate_context := rich_context.duplicate(true)
+		candidate_context["gallery_key"] = "boss_0"
+		candidate_context["mode_id"] = 11
+		var candidate_doc := InkComposer.compose(candidate_tally, candidate_context)
+		archive_ranks.append(InkGallery.collect(candidate_doc))
+	var archived := InkGallery.entries("boss_0")
+	InkGallery.reset_for_tests()
+	_assert(
+		archive_ranks == [1, 2, 3, 0] and archived.size() == 3
+		and int(archived[0]["score"]) >= int(archived[1]["score"]) and int(archived[1]["score"]) >= int(archived[2]["score"])
+		and not archived.any(func(entry: Dictionary) -> bool: return int(entry["score"]) < 86),
+		"InkGallery keeps the top three victory scrolls per key and rejects lower-ranked rolls"
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

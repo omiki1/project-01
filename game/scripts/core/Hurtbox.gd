@@ -28,6 +28,16 @@ func set_vulnerable(enabled: bool) -> void:
 	queue_redraw()
 
 
+func set_box_size(new_size: Vector2, new_offset: Vector2 = Vector2.ZERO) -> void:
+	box_size = new_size
+	box_offset = new_offset
+	if _rect_shape != null:
+		_rect_shape.size = new_size
+	if _shape_node != null:
+		_shape_node.position = box_offset
+	queue_redraw()
+
+
 func get_world_rect() -> Rect2:
 	var half := _rect_shape.size * 0.5
 	var center := global_position + _shape_node.position

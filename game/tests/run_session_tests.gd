@@ -49,6 +49,7 @@ func _run() -> void:
 	reparent(tree.root)
 	# Windowed runs must also start with a clean loadout and leave user:// untouched.
 	CustomComboManager.reset_for_tests()
+	InkGallery.reset_for_tests()
 	tree.change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await tree.scene_changed
 	var arena := tree.current_scene as CombatArena
@@ -199,6 +200,8 @@ func _run() -> void:
 	CustomComboManager.reset_for_tests()
 	ProgressionManager.reset_for_tests()
 	await _test_chapter_duels(arena)
+	await _test_boss_rush(arena)
+	await _test_ink_scroll(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
 
@@ -234,7 +237,7 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 				_check(boss._state_frame == windup and menu.options[3][0] == "再战首领", "Pause freezes the warning and offers duel restart")
 				_key(KEY_ESCAPE)
 				await _frames(40)
-				_check(actor.runtime.hp == 48, "Sweep hits once across active frames")
+				_check(actor.runtime.hp == 41, "Strengthened sweep hits once across active frames (65 -> 41)")
 				actor.receive_hit(lethal, 1)
 				await _frames(95)
 				_check(menu.page == Page.RESULT and menu.options[0][0] == "再战首领", "Duel defeat offers checkpoint")
@@ -262,10 +265,10 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 					var dart := arena.projectile_container.get_child(1) as Projectile
 					_check(dart.kind == Projectile.Kind.FEATHER_DART and dart.deflect_by_player(actor), "Feather fan can be reflected")
 			14:
-				_check(boss.runtime.poise == 140 and boss.get_break_exec_threshold() == 0, "Swordmaster resists early execution")
+				_check(boss.runtime.poise == 168 and boss.get_break_exec_threshold() == 0, "Swordmaster resists early execution (poise=168)")
 				boss.apply_burn_tick(9999, 10)
 				await _frames(4)
-				_check(boss.phase == 2 and boss.runtime.hp == 380 and arena.room_locked, "Burn cannot skip blood moon phase")
+				_check(boss.phase == 2 and boss.runtime.hp == 500 and arena.room_locked, "Burn cannot skip blood moon phase (HP=500)")
 				_check(arena.hazard_container.get_child_count() == 2 and boss.get_break_exec_threshold() == 10, "Phase change lights both flanks and enables execution")
 				await _frames(66)
 				_check(boss.move == ChapterBoss.Move.MOON and not boss.get_upcoming_attack_rect().has_point(Vector2(480, CombatArena.PLATFORM_Y)), "Blood moon spares the platforms")
@@ -283,6 +286,7 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 				boss.receive_hit(lethal, 1, &"flash_counter")
 				await _frames(54)
 				_check(boss.phase == 2 and boss.state != EnemyController.State.DEAD, "Direct overkill cannot skip phase two")
+				actor.runtime.invuln_frames = 1000 # Isolate the three-dive chain from HP depletion.
 				var dives := 0
 				var previous_id := -1
 				for i in range(320):
@@ -309,3 +313,183 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 	_key(KEY_ENTER)
 	await _frames(35)
 	_check(arena.chapter_room_index == 0 and menu.bosses == 0 and menu.kills == 0, "New run forgets checkpoint and scores")
+
+
+func _test_boss_rush(arena: CombatArena) -> void:
+	var actor := arena.player
+	var menu := arena.session.menu
+	var tree := get_tree()
+	_key(KEY_ESCAPE)
+	await _frames(1)
+	_key(KEY_UP) # Pause wraps to last option: 返回主菜单
+	_key(KEY_ENTER)
+	await _frames(35)
+	_check(menu.page == Page.TITLE and tree.paused, "Boss Rush setup returns to title")
+	for _i in range(3):
+		_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(menu.page == Page.BOSS_RUSH and menu.options.size() == 5 and menu.options[0][1] == "boss_rush", "Title opens Boss Rush rematch menu with rush and three solo bosses")
+	_key(KEY_ENTER)
+	await _frames(35)
+	var first := arena.enemy_container.get_child(0) as ChapterBoss
+	var first_box := Vector2.ZERO
+	if first != null:
+		first_box = first.hurtbox.get_world_rect().size
+	var player_box := actor.hurtbox.get_world_rect().size
+	_check(arena.session.is_fighting() and arena.boss_rush_active and arena.boss_rush_queue.size() == 3 and first != null and first.kind == ChapterBoss.Kind.WARDEN, "Three-Saint Rush starts an independent Warden duel")
+	_check(
+		first != null and first.runtime.max_hp == 560 and first.runtime.max_poise == 124
+		and first.get_visual_scale() >= 3.2 and first_box.x > player_box.x and first_box.y > player_box.y + 20.0,
+		"Strengthened Warden is visibly larger with scaled hurtbox and higher stats"
+	)
+	# Defeat Warden with 40 HP and one consumed Tea Elixir: next duel heals +35 and refills core items.
+	ProgressionManager.consume_item_charge(&"item_tea_elixir")
+	actor.runtime.hp = 40
+	var lethal := HitEffectData.new()
+	lethal.damage = 9999
+	lethal.poise_damage = 500
+	first.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(110)
+	var second := arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		arena.boss_rush_index == 1 and second != null and second.kind == ChapterBoss.Kind.KITE
+		and menu.bosses == 1 and actor.runtime.hp == 75 and ProgressionManager.get_item_charges(&"item_tea_elixir") == 3
+		and ProgressionManager.is_ultimate_unlocked(ProgressionManager.get_ultimate_for_boss(int(ChapterBoss.Kind.WARDEN))),
+		"Rush auto-advances to strengthened Kite, heals +35, refills items, and unlocks Warden's reward"
+	)
+	# Defeat Kite as well; Swordmaster checkpoint must snapshot 2 defeated bosses and 75 HP.
+	actor.runtime.hp = 40
+	if second != null:
+		second.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(110)
+	var third := arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		arena.boss_rush_index == 2 and third != null and third.kind == ChapterBoss.Kind.SWORDMASTER
+		and menu.bosses == 2 and actor.runtime.hp == 75 and third.runtime.max_hp == 1000 and third.runtime.max_poise == 168
+		and third.get_visual_scale() >= 3.45,
+		"Swordmaster checkpoint arrives with strengthened stats, 2 bosses cleared, and carried HP"
+	)
+	# Die to Swordmaster; retry must restore the current-boss checkpoint, not restart from Warden.
+	actor.runtime.invuln_frames = 0
+	actor.runtime.hp = 30
+	actor.receive_hit(lethal, -1)
+	await _frames(95)
+	_check(menu.page == Page.RESULT and menu.outcome == "败北" and menu.options[0][0] == "重试当前首领", "Rush defeat offers current-boss checkpoint retry")
+	_key(KEY_ENTER)
+	await _frames(35)
+	third = arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		arena.session.is_fighting() and arena.boss_rush_index == 2 and third != null and third.kind == ChapterBoss.Kind.SWORDMASTER
+		and menu.bosses == 2 and menu.kills == 2 and actor.runtime.hp == 75,
+		"Retry restores Swordmaster checkpoint, cumulative record, and HP without replaying earlier bosses"
+	)
+	# Finish Swordmaster (two phases), verify victory, then fresh-run reset.
+	actor.runtime.invuln_frames = 1000
+	third.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(40)
+	var phase_two := third.phase == 2 and third.state != EnemyController.State.DEAD
+	third.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(150)
+	_check(phase_two and menu.page == Page.RESULT and menu.outcome == "胜利" and menu.options[0][0] == "重开三圣" and menu.bosses == 3, "Clearing all three boosted bosses yields Rush victory and fresh-run option")
+	_check(
+		menu.ink_doc != null and menu.ink_doc.victory and menu.ink_doc.tally.kills == 3
+		and menu.ink_doc.tally.boss_kills == 3 and menu.ink_doc.no_damage()
+		and not menu.ink_doc.motifs.is_empty(),
+		"Three-Saint victory seals one archive scroll; failed-branch damage is rolled back by the boss checkpoint"
+	)
+	_key(KEY_ENTER)
+	await _frames(35)
+	first = arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		arena.session.is_fighting() and arena.boss_rush_index == 0 and first != null and first.kind == ChapterBoss.Kind.WARDEN
+		and menu.bosses == 0 and menu.kills == 0 and actor.runtime.hp == 100,
+		"Replaying Three-Saint Rush resets bosses, stats, and HP"
+	)
+	# Solo rematch: select Kite directly and clear it without touching the other two bosses.
+	arena.session._change(Page.BATTLE, 12)
+	await _frames(35)
+	var solo := arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		arena.session.is_fighting() and arena.session.wave == 12 and arena.boss_rush_active
+		and arena.boss_rush_queue.size() == 1 and solo != null and solo.kind == ChapterBoss.Kind.KITE
+		and solo.runtime.max_hp == 500,
+		"Solo rematch launches only boosted Kite with a one-boss queue"
+	)
+	actor.runtime.invuln_frames = 1000
+	if solo != null:
+		solo.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(150)
+	_check(menu.page == Page.RESULT and menu.outcome == "胜利" and menu.options[0][0] == "再战此圣" and menu.bosses == 1, "Solo boss victory settles immediately with rematch-this-boss option")
+	ProgressionManager.reset_for_tests()
+
+
+func _test_ink_scroll(arena: CombatArena) -> void:
+	var actor := arena.player
+	var menu := arena.session.menu
+	arena.session._change(Page.BATTLE, 1)
+	await _frames(35)
+	var dummy := arena.enemy_container.get_child(0) as EnemyController
+	dummy.global_position = actor.global_position + Vector2(62.0, 0.0)
+	dummy.reset_physics_interpolation()
+	await _frames(3)
+	actor.inject_test_input(&"attack_light")
+	await _frames(20)
+	var live_tally := arena.session._ink.get_tally()
+	_check(arena.session.is_fighting() and live_tally.total_hits() >= 1, "Live player hit feeds the ink recorder")
+	CombatDirector.perfect_dodge_triggered.emit(actor, dummy)
+	CombatDirector.blade_clashed.emit(actor, dummy, actor.global_position)
+	CombatDirector.projectile_deflected.emit(actor, dummy, actor.global_position)
+	CombatDirector.poise_broken.emit(dummy, dummy.global_position)
+	CombatDirector.player_damaged.emit(actor, 12)
+	await _frames(2)
+	_key(KEY_ESCAPE)
+	_key(KEY_UP)
+	_key(KEY_UP)
+	_key(KEY_ENTER)
+	await _frames(35)
+	var practice_doc := menu.ink_doc
+	_check(
+		menu.page == Page.RESULT and menu.outcome == "演武录" and practice_doc != null
+		and practice_doc.outcome == "演武录" and not practice_doc.victory and practice_doc.gallery_key.is_empty()
+		and practice_doc.tally.perfect_dodges == 1 and practice_doc.tally.blade_clashes == 1
+		and practice_doc.tally.projectile_deflects == 1 and practice_doc.tally.damage_taken == 12
+		and practice_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.STAIN),
+		"Ending practice seals one non-archived ink scroll with moon, plum, feather and a damage stain"
+	)
+	_check(menu.scroll_preview.visible and menu.scroll_preview.model == practice_doc and practice_doc.gallery_rank == 0, "Result mounts the sealed scroll preview without archiving a practice roll")
+	_key(KEY_P)
+	await _frames(4)
+	_check(menu.ink_note.contains("导出未完成") and menu.ink_note.contains("headless"), "Headless export refuses cleanly with a visible reason")
+
+	arena.session._change(Page.BATTLE, 11)
+	await _frames(35)
+	var boss := arena.enemy_container.get_child(0) as ChapterBoss
+	var sample_hit := HitEffectData.new()
+	for move_id: StringName in [&"ground_x1", &"ground_heavy_y", &"ground_launcher_xy", &"air_x2", &"flash_counter", &"ult_ronin_flash"]:
+		CombatDirector.hit_resolved.emit(actor, boss, sample_hit, move_id)
+	CombatDirector.combo_changed.emit(16, "test")
+	CombatDirector.perfect_dodge_triggered.emit(actor, boss)
+	CombatDirector.perfect_dodge_triggered.emit(actor, boss)
+	CombatDirector.blade_clashed.emit(actor, boss, actor.global_position)
+	CombatDirector.poise_broken.emit(boss, boss.global_position)
+	CombatDirector.elite_executed.emit(boss, boss.global_position, 1, true)
+	await _frames(2)
+	actor.runtime.invuln_frames = 1000
+	var lethal := HitEffectData.new()
+	lethal.damage = 9999
+	lethal.poise_damage = 500
+	boss.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(155)
+	var victory_doc := menu.ink_doc
+	_check(
+		menu.page == Page.RESULT and menu.outcome == "胜利" and victory_doc != null and victory_doc.victory
+		and victory_doc.gallery_key == "boss_0" and victory_doc.score >= 70 and victory_doc.gallery_rank == 1
+		and victory_doc.tally.distinct_hit_families() == 6 and victory_doc.tally.max_combo == 16
+		and victory_doc.tally.executions == 1 and victory_doc.tally.damage_taken == 0
+		and victory_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.PLUM)
+		and victory_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.SEAL and m.label == "无伤"),
+		"Varied no-damage Warden win seals a high-grade scroll, archives it first, and stamps 无伤"
+	)
+	_check(InkGallery.entries("boss_0").size() == 1 and String(InkGallery.entries("boss_0")[0].get("doc_id", "")) == victory_doc.doc_id, "Winning boss scroll is archived in the boss_0 bucket")
+	InkGallery.reset_for_tests()

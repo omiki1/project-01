@@ -222,6 +222,17 @@ func play_for_chapter_room(room_idx: int) -> void:
 		play_track(&"practice_suzhou")
 
 
+func play_for_boss_rush(boss_index: int) -> void:
+	# 三圣试炼：按首位、次位、终位逐级推进配乐，不回退也不在单场内重置。
+	match boss_index:
+		0:
+			play_track(&"duel_ink")
+		1:
+			play_track(&"sky_ribbon")
+		_:
+			play_track(&"boss_bloom")
+
+
 func _on_bullet_duck_event(_e: Node, _p: Vector2, _f: int, is_elite: bool = true) -> void:
 	_bullet_duck_timer = maxf(_bullet_duck_timer, 0.42 if is_elite else 0.22)
 

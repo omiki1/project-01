@@ -5,6 +5,7 @@ signal encounter_won(at: Vector2)
 signal wave_cleared(stage: int)
 signal chapter_room_entered(room: CombatRoomData)
 signal chapter_boss_started(wave_index: int)
+signal boss_rush_started(boss_index: int, total_bosses: int)
 signal chapter_room_transition_requested(next_room_index: int)
 
 const FLOOR_Y := ArenaGridOverlay.FLOOR_Y
@@ -16,6 +17,11 @@ const PLATFORM_Y := ArenaGridOverlay.PLATFORM_Y
 const PLATFORM_WIDTH := ArenaGridOverlay.PLATFORM_WIDTH
 const PLATFORM_XS := ArenaGridOverlay.PLATFORM_XS
 const PROP_XS: Array[float] = [-495.0, 495.0]
+const BOSS_RUSH_MODE := 10
+const BOSS_RUSH_SOLO_MODE_BASE := 11
+const BOSS_RUSH_HEAL_BETWEEN := 35
+const BOSS_RUSH_TRANSITION_FRAMES := 96
+const BOSS_RUSH_ORDER := [ChapterBoss.Kind.WARDEN, ChapterBoss.Kind.KITE, ChapterBoss.Kind.SWORDMASTER]
 
 var player: PlayerController
 var camera_rig: CameraRig
@@ -56,6 +62,13 @@ var _room_wave_index: int = 0
 var _room_wave_delay_frames: int = 0
 var _room_transition_sent: bool = false
 var _current_half_width: float = ARENA_HALF_WIDTH
+
+# 独立首领再战模式（三圣连战 / 单挑重温），与首章进度、机关补给和检查点解耦。
+var boss_rush_active: bool = false
+var boss_rush_queue: Array[int] = []
+var boss_rush_index: int = 0
+var boss_rush_defeated: int = 0
+var boss_rush_transition_frames: int = 0
 
 
 func _ready() -> void:
@@ -381,6 +394,11 @@ func _physics_process(_delta: float) -> void:
 		if _gauntlet_transition_frames == 0:
 			_spawn_gauntlet_stage(_gauntlet_stage)
 
+	if boss_rush_active and boss_rush_transition_frames > 0:
+		boss_rush_transition_frames -= 1
+		if boss_rush_transition_frames == 0:
+			_begin_boss_rush_duel(boss_rush_index + 1, true)
+
 	if chapter_active and current_room != null:
 		_tick_chapter_room()
 
@@ -550,6 +568,10 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	if remaining == 0 or is_elite:
 		CombatDirector.trigger_kill_slowmo(pos)
 
+	if boss_rush_active:
+		_handle_boss_rush_defeat(enemy, pos)
+		return
+
 	if chapter_active:
 		_grant_chapter_xp(_xp_for_enemy(enemy))
 		if enemy is ChapterBoss:
@@ -610,6 +632,33 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 			CombatDirector.wave_status_changed.emit("演武通关 · VICTORY", "按 5 再战三连实战 · 按 9 进入月湖残亭闯关", Color(1.0, 0.84, 0.32))
 
 
+func _handle_boss_rush_defeat(enemy: Node, pos: Vector2) -> void:
+	if not (enemy is ChapterBoss):
+		return
+	var boss := enemy as ChapterBoss
+	var reward := ProgressionManager.unlock_boss_ultimate(int(boss.kind))
+	var ult_id: StringName = reward.get("ult_id", &"")
+	var ult_name := String(ProgressionManager.get_ultimate_meta(ult_id).get("name", "首领必杀"))
+	boss_rush_defeated = maxi(boss_rush_defeated, boss_rush_index + 1)
+	if boss_rush_index + 1 < boss_rush_queue.size():
+		boss_rush_transition_frames = BOSS_RUSH_TRANSITION_FRAMES
+		var next_kind: int = boss_rush_queue[boss_rush_index + 1]
+		CombatDirector.wave_status_changed.emit(
+			"首领击破 · %s" % boss.get_archetype_label(),
+			"已得【%s】 · 下一圣「%s」将至" % [ult_name, ChapterBoss.NAMES[next_kind]],
+			ChapterBoss.COLORS[next_kind]
+		)
+		return
+	boss_rush_active = false
+	boss_rush_transition_frames = 0
+	CombatDirector.wave_status_changed.emit(
+		"三圣连战 · 全胜!",
+		"已得【%s】 · 三圣试炼完成" % ult_name,
+		Color(1.0, 0.84, 0.36)
+	)
+	encounter_won.emit(pos)
+
+
 func start_chapter_campaign(room_idx: int = 0) -> void:
 	_current_wave = 9
 	_gauntlet_active = false
@@ -625,6 +674,11 @@ func start_chapter_campaign(room_idx: int = 0) -> void:
 
 func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	var clamped_idx := clampi(room_idx, 0, maxi(0, chapter_rooms.size() - 1))
+	boss_rush_active = false
+	boss_rush_transition_frames = 0
+	boss_rush_queue.clear()
+	boss_rush_index = 0
+	boss_rush_defeated = 0
 	chapter_room_index = clamped_idx
 	current_room = chapter_rooms[clamped_idx]
 	chapter_active = true
@@ -695,6 +749,11 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 
 func _ensure_default_arena_layout() -> void:
 	chapter_active = false
+	boss_rush_active = false
+	boss_rush_transition_frames = 0
+	boss_rush_queue.clear()
+	boss_rush_index = 0
+	boss_rush_defeated = 0
 	ProgressionManager.enforce_skill_tree = false
 	ProgressionManager.refill_items(99)
 	current_room = null
@@ -763,8 +822,11 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 	if wave_id == 9:
 		start_chapter_campaign(0)
 		return
+	if wave_id >= BOSS_RUSH_MODE and wave_id <= BOSS_RUSH_SOLO_MODE_BASE + 2:
+		start_boss_rush(wave_id)
+		return
 	_gauntlet_active = false
-	if chapter_active or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9]:
+	if chapter_active or boss_rush_active or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9, 10, 11, 12, 13]:
 		_ensure_default_arena_layout()
 	else:
 		_clear_container(projectile_container)
@@ -812,9 +874,106 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 			CombatDirector.wave_status_changed.emit("远程演武 · 高台弓手与火油盆", "借障子门挡箭或瞬步闪箭一闪 · 击碎火油盆灼烧削韧", Color(0.55, 0.94, 0.72))
 
 
+func _boss_rush_queue_for_mode(mode: int) -> Array[int]:
+	var queue: Array[int] = []
+	var solo_idx := mode - BOSS_RUSH_SOLO_MODE_BASE
+	if solo_idx >= 0 and solo_idx < BOSS_RUSH_ORDER.size():
+		queue.append(int(BOSS_RUSH_ORDER[solo_idx]))
+	else:
+		for kind: int in BOSS_RUSH_ORDER:
+			queue.append(int(kind))
+	return queue
+
+
+func start_boss_rush(mode: int = BOSS_RUSH_MODE) -> void:
+	var resolved_mode := clampi(mode, BOSS_RUSH_MODE, BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1)
+	_current_wave = resolved_mode
+	_gauntlet_active = false
+	_gauntlet_transition_frames = 0
+	_ensure_default_arena_layout()
+	boss_rush_active = true
+	boss_rush_queue = _boss_rush_queue_for_mode(resolved_mode)
+	boss_rush_index = 0
+	boss_rush_defeated = 0
+	boss_rush_transition_frames = 0
+	player.reset_to_spawn(PLAYER_SPAWN)
+	player.ultimate_gauge = 100.0
+	camera_rig.snap_to_target()
+	_begin_boss_rush_duel(0, false)
+
+
+func _begin_boss_rush_duel(index: int, heal_between: bool = false) -> void:
+	if boss_rush_queue.is_empty():
+		return
+	boss_rush_index = clampi(index, 0, boss_rush_queue.size() - 1)
+	_clear_enemies()
+	_clear_container(hazard_container)
+	_clear_container(projectile_container)
+	if heal_between:
+		var before_hp := player.runtime.hp
+		player.runtime.hp = mini(player.runtime.max_hp, before_hp + BOSS_RUSH_HEAL_BETWEEN)
+		if player.runtime.hp > before_hp:
+			CombatDirector.player_healed.emit(player.runtime.hp - before_hp, player.global_position)
+		player.global_position = PLAYER_SPAWN
+		player.velocity = Vector2.ZERO
+		player.reset_physics_interpolation()
+		ProgressionManager.refill_items(99)
+	_start_duel(boss_rush_queue[boss_rush_index] as ChapterBoss.Kind)
+
+
+func retry_boss_rush(boss_index: int, hp: int, ultimate_gauge: float = 100.0) -> void:
+	var mode := _current_wave if _current_wave >= BOSS_RUSH_MODE and _current_wave <= BOSS_RUSH_SOLO_MODE_BASE + 2 else BOSS_RUSH_MODE
+	CombatDirector.reset_arena_state()
+	impact_overlay.clear_all()
+	slash_vfx.clear_all()
+	afterimage_pool.clear_all()
+	weapon_trail.clear_all()
+	floating_text.clear_all()
+	_clear_container(projectile_container)
+	_clear_container(hazard_container)
+	_ensure_default_arena_layout()
+	_current_wave = mode
+	boss_rush_active = true
+	boss_rush_queue = _boss_rush_queue_for_mode(mode)
+	boss_rush_index = clampi(boss_index, 0, boss_rush_queue.size() - 1)
+	boss_rush_defeated = boss_rush_index
+	boss_rush_transition_frames = 0
+	player.reset_to_spawn(PLAYER_SPAWN)
+	player.runtime.hp = clampi(hp, 1, player.runtime.max_hp)
+	player.ultimate_gauge = clampf(ultimate_gauge, 0.0, 100.0)
+	camera_rig.snap_to_target()
+	_begin_boss_rush_duel(boss_rush_index, false)
+
+
+func _boss_rush_props(id: ChapterBoss.Kind) -> Array[Dictionary]:
+	match id:
+		ChapterBoss.Kind.WARDEN:
+			return [
+				{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": -250.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": 250.0, "y": FLOOR_Y},
+			]
+		ChapterBoss.Kind.KITE:
+			return [
+				{"kind": BreakableProp.PropKind.BAMBOO_SPRING, "x": 0.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": -560.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 560.0, "y": FLOOR_Y},
+			]
+		_:
+			return [
+				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": -560.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 560.0, "y": FLOOR_Y},
+				{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": 0.0, "y": FLOOR_Y},
+			]
+
+
 func _start_duel(id: ChapterBoss.Kind) -> void:
 	_clear_container(hazard_container)
-	_build_room_props(current_room.props)
+	var duel_props: Array[Dictionary] = []
+	if boss_rush_active:
+		duel_props = _boss_rush_props(id)
+	elif current_room != null:
+		duel_props = current_room.props
+	_build_room_props(duel_props)
 	var healed := maxi(0, mini(player.runtime.max_hp, 65) - player.runtime.hp)
 	if healed > 0 and player.state != PlayerController.State.DEAD:
 		player.runtime.hp += healed
@@ -829,7 +988,12 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 	combat_hud.boss = boss
 	camera_rig.duel_target = boss
 	CombatDirector.wave_status_changed.emit(ChapterBoss.NAMES[id], ChapterBoss.HINTS[id], ChapterBoss.COLORS[id])
-	chapter_boss_started.emit(_room_wave_index)
+	if boss_rush_active:
+		if bgm_player != null:
+			bgm_player.play_for_boss_rush(int(id))
+		boss_rush_started.emit(boss_rush_index, boss_rush_queue.size())
+	else:
+		chapter_boss_started.emit(_room_wave_index)
 
 
 func _on_crimson_phase() -> void:
@@ -877,7 +1041,7 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyC
 
 
 func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
-	if wave_id in [1, 2, 3, 4, 5, 6, 7, 8, 9]:
+	if wave_id >= 1 and wave_id <= BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1:
 		_current_wave = wave_id
 	CombatDirector.reset_arena_state()
 	impact_overlay.clear_all()
@@ -891,6 +1055,8 @@ func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 		start_chapter_campaign(0)
 	elif _current_wave == 5:
 		start_combat_gauntlet()
+	elif _current_wave >= BOSS_RUSH_MODE and _current_wave <= BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1:
+		start_boss_rush(_current_wave)
 	else:
 		_gauntlet_active = false
 		_ensure_default_arena_layout()

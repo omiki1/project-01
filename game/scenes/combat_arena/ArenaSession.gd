@@ -20,6 +20,10 @@ var _victory_pending := false
 var _pending_chapter_room := -1
 var _checkpoint := {}
 var _retry_checkpoint := false
+var _boss_rush_checkpoint := {}
+var _retry_boss_rush := false
+var _ink: InkRecorder
+var _sealed_scroll: InkScrollDoc = null
 
 
 func _ready() -> void:
@@ -33,15 +37,19 @@ func _ready() -> void:
 	arena.wave_cleared.connect(_on_wave_cleared)
 	arena.chapter_room_entered.connect(_on_chapter_room_entered)
 	arena.chapter_boss_started.connect(_save_checkpoint)
+	arena.boss_rush_started.connect(_on_boss_rush_started)
 	arena.chapter_room_transition_requested.connect(_on_chapter_room_transition)
 	CombatDirector.combo_changed.connect(_on_combo)
 	CombatDirector.enemy_defeated.connect(_on_kill)
 	CombatDirector.perfect_dodge_triggered.connect(_on_dodge)
+	_ink = InkRecorder.new(arena.player)
 	_open(Page.TITLE)
 
 
 func _exit_tree() -> void:
 	get_tree().paused = false
+	if _ink != null:
+		_ink.dispose()
 	CombatDirector.reset_arena_state()
 
 
@@ -67,6 +75,7 @@ func _open(page: int, index := 0) -> void:
 
 func _change(page: int, mode := 0) -> void:
 	_retry_checkpoint = page == Page.BATTLE and mode == 0 and wave == 9 and menu.outcome != "胜利" and not _checkpoint.is_empty()
+	_retry_boss_rush = page == Page.BATTLE and mode == 0 and wave >= 10 and wave <= 13 and menu.outcome != "胜利" and not _boss_rush_checkpoint.is_empty()
 	if mode > 0:
 		wave = mode
 	_destination = page
@@ -77,6 +86,7 @@ func _change(page: int, mode := 0) -> void:
 func _swap_scene() -> void:
 	if _destination == Page.RESULT:
 		CombatDirector.end_slowmo()
+		_seal_scroll()
 	if _pending_chapter_room >= 0 and _destination == Page.BATTLE:
 		var target_idx := _pending_chapter_room
 		_pending_chapter_room = -1
@@ -94,7 +104,18 @@ func _swap_scene() -> void:
 		CombatDirector.show_combo_guide = false
 		CombatDirector.show_debug_hud = false
 		CombatDirector.show_hitboxes = false
-		if _retry_checkpoint:
+		if _retry_boss_rush:
+			var saved_rush := _boss_rush_checkpoint
+			menu.elapsed = float(saved_rush["elapsed"])
+			menu.kills = int(saved_rush["kills"])
+			menu.best_combo = int(saved_rush["best_combo"])
+			menu.dodges = int(saved_rush["dodges"])
+			menu.bosses = int(saved_rush["bosses"])
+			ProgressionManager.restore_from_checkpoint(saved_rush["progression"])
+			_ink.restore(saved_rush.get("ink", {}))
+			arena.retry_boss_rush(int(saved_rush["boss_index"]), int(saved_rush["hp"]), float(saved_rush.get("gauge", 100.0)))
+			_checkpoint = {}
+		elif _retry_checkpoint:
 			var saved := _checkpoint
 			menu.elapsed = saved.elapsed
 			menu.kills = saved.kills
@@ -104,10 +125,17 @@ func _swap_scene() -> void:
 			menu.bosses = saved.bosses
 			if saved.has("progression"):
 				ProgressionManager.restore_from_checkpoint(saved["progression"])
+			_ink.restore(saved.get("ink", {}))
 			arena.retry_chapter(saved.room, saved.boss_wave, saved.hp)
 			_checkpoint = saved
 		else:
 			_checkpoint = {}
+			_boss_rush_checkpoint = {}
+			_sealed_scroll = null
+			if _destination == Page.BATTLE:
+				_ink.begin_new_run()
+			else:
+				_ink.clear()
 			arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
 		# The world stays paused until the wipe clears, including the lake's parallax.
 		arena.camera_rig.force_update_scroll()
@@ -176,6 +204,22 @@ func _save_checkpoint(boss_wave: int) -> void:
 		"elapsed": menu.elapsed, "kills": menu.kills, "best_combo": menu.best_combo,
 		"dodges": menu.dodges, "cleared": menu.cleared, "bosses": menu.bosses,
 		"progression": ProgressionManager.snapshot_for_checkpoint(),
+		"ink": _ink.snapshot(),
+	}
+
+
+func _on_boss_rush_started(boss_index: int, _total_bosses: int) -> void:
+	_boss_rush_checkpoint = {
+		"boss_index": boss_index,
+		"hp": arena.player.runtime.hp,
+		"gauge": arena.player.ultimate_gauge,
+		"elapsed": menu.elapsed,
+		"kills": menu.kills,
+		"best_combo": menu.best_combo,
+		"dodges": menu.dodges,
+		"bosses": menu.bosses,
+		"progression": ProgressionManager.snapshot_for_checkpoint(),
+		"ink": _ink.snapshot(),
 	}
 
 
@@ -191,6 +235,73 @@ func _on_victory(at: Vector2) -> void:
 	# after the physics tick so that the final strike counts toward the record.
 	_victory_pending = true
 	arena.camera_rig.focus_finisher(at)
+
+
+func _seal_scroll() -> void:
+	if _ink == null:
+		return
+	var sealed: InkScrollDoc = _ink.seal(_scroll_context_for_result())
+	_sealed_scroll = sealed
+	var rank := InkGallery.collect(sealed)
+	menu.set_ink_document(sealed, rank)
+
+
+func _scroll_context_for_result() -> Dictionary:
+	var title: String = ArenaMenu.MODES[wave] if wave >= 0 and wave < ArenaMenu.MODES.size() else "月夜演武"
+	var subtitle := "月夜演武 · 自由演武"
+	var gallery_key := ""
+	match wave:
+		9:
+			title = "月湖残亭 · 首章墨卷"
+			subtitle = "三幕十五关 · 月湖试炼"
+			gallery_key = "chapter1"
+		10:
+			title = "三圣连战 · 墨卷"
+			subtitle = "铁岳 / 归羽 / 绯月"
+			gallery_key = "boss_rush"
+		11:
+			title = "焚灯守 · 铁岳"
+			subtitle = "三圣再战 · 焚灯断廊"
+			gallery_key = "boss_0"
+		12:
+			title = "巡天鸦 · 归羽"
+			subtitle = "三圣再战 · 巡天孤塔"
+			gallery_key = "boss_1"
+		13:
+			title = "浪人剑圣 · 绯月"
+			subtitle = "三圣再战 · 绯月剑圣殿"
+			gallery_key = "boss_2"
+		_:
+			subtitle = "月夜演武 · 自由演武"
+	return {
+		"title": title,
+		"subtitle": subtitle,
+		"outcome": menu.outcome,
+		"victory": menu.outcome == "胜利",
+		"mode_id": wave,
+		"gallery_key": gallery_key,
+		"elapsed": menu.elapsed,
+	}
+
+
+func _export_ink_scroll() -> void:
+	if menu.ink_doc == null:
+		menu.ink_note = "暂无可导出的墨卷"
+		menu.queue_redraw()
+		return
+	var doc := menu.ink_doc
+	var prefix := doc.gallery_key if not doc.gallery_key.is_empty() else "practice"
+	var path := "user://ink_scrolls/exports/%s_%s.png" % [prefix, doc.doc_id]
+	menu.ink_note = "正在晕染墨卷…"
+	menu.queue_redraw()
+	var result: Dictionary = await InkExporter.export_png(arena, doc, path)
+	if menu.ink_doc != doc:
+		return
+	if bool(result.get("ok", false)):
+		menu.ink_note = "已导出 PNG · %s" % path.get_file()
+	else:
+		menu.ink_note = "导出未完成 · %s" % String(result.get("error", "unknown"))
+	menu.queue_redraw()
 
 
 func _finish(won: bool) -> void:
@@ -261,10 +372,12 @@ func _back() -> void:
 			_open(Page.BATTLE)
 		Page.MODES:
 			_open(Page.TITLE, 1)
+		Page.BOSS_RUSH:
+			_open(Page.TITLE, 3)
 		Page.RESULT:
 			_change(Page.TITLE)
 		Page.QUIT:
-			_open(Page.TITLE, 5)
+			_open(Page.TITLE, 6)
 
 
 func _accept() -> void:
@@ -281,6 +394,16 @@ func _accept() -> void:
 			_change(Page.BATTLE, 5)
 		"chapter":
 			_change(Page.BATTLE, 9)
+		"boss_select":
+			_open(Page.BOSS_RUSH)
+		"boss_rush":
+			_change(Page.BATTLE, 10)
+		"boss_solo_0":
+			_change(Page.BATTLE, 11)
+		"boss_solo_1":
+			_change(Page.BATTLE, 12)
+		"boss_solo_2":
+			_change(Page.BATTLE, 13)
 		"modes":
 			_open(Page.MODES)
 		"scroll":
@@ -362,6 +485,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if menu.page == Page.WORKSHOP:
 		_handle_workshop_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_P and menu.page == Page.RESULT:
+		_export_ink_scroll()
 		get_viewport().set_input_as_handled()
 		return
 	if key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:

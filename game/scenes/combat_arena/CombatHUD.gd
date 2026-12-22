@@ -275,6 +275,8 @@ func _draw_duel() -> void:
 	var tag := "首 领"
 	if boss.kind == ChapterBoss.Kind.SWORDMASTER:
 		tag = "壹  ·  居合" if boss.phase == 1 else "贰  ·  血月"
+	elif boss.is_enraged():
+		tag = "首 领  ·  狂 怒"
 	_text(Vector2(left, 41), tag, 18, tint, HORIZONTAL_ALIGNMENT_LEFT, _title)
 	_text(Vector2(right, 43), boss.get_archetype_label(), 27, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, _title)
 	draw_rect(Rect2(left - 3, 51, width + 6, 23), Color("080b1def"))
@@ -294,6 +296,9 @@ func _draw_duel() -> void:
 		tint = CYAN
 	elif boss.phase == 2:
 		tip = "火焰削韧  ·  提防三连坠斩"
+	elif boss.is_enraged():
+		tip = "半血狂怒  ·  连段强化"
+		tint = Color("ff9c78")
 	_text(Vector2(right, 96), tip, 16, tint, HORIZONTAL_ALIGNMENT_RIGHT)
 
 

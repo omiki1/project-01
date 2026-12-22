@@ -1,6 +1,6 @@
 protocol_version: "2026-11-03-v3.6"
 project: "Project-01"
-updated: "2026-12-21"
+updated: "2026-12-22"
 status_enum:
   - draft
   - approved
@@ -186,6 +186,24 @@ documents:
     type: iteration-design
     topic: build-tree-boss-ult-15stages
     path: project-docs/iterations/构筑系统与首章15关方案/2026-12-22-零数值招式树与首领必杀构筑设计.md
+    status: active
+    canonical: true
+    updated: "2026-12-22"
+
+  - id: iter-three-saints-rematch-and-boosted-bosses-20261222
+    title: 三圣连战与强化首领再战设计
+    type: iteration-design
+    topic: three-saints-rematch-and-boosted-bosses
+    path: project-docs/iterations/三圣连战与首领再战方案/2026-12-22-三圣连战与强化首领设计.md
+    status: active
+    canonical: true
+    updated: "2026-12-22"
+
+  - id: iter-ink-scroll-architecture-20261222
+    title: 墨卷留痕架构草图与类型草图
+    type: iteration-design
+    topic: ink-scroll-architecture
+    path: project-docs/iterations/墨卷留痕方案/2026-12-22-墨卷留痕架构草图与类型草图.md
     status: active
     canonical: true
     updated: "2026-12-22"
