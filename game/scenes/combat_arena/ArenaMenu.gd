@@ -13,28 +13,28 @@ const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月�
 const HEAVY := {"name": "重斩三连", "kb": "K·K·K", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 const BOSS_RUSH_INFO := [
 	{
-		"action": "boss_rush", "label": "三圣连战", "title": "三 圣 连 战",
-		"tag": "三幕连战 · 强化首领", "color": Color("ffd28a"),
-		"desc": "连续迎战铁岳、归羽、绯月；每胜一场回复 35 生命并补满常备道具。",
-		"note": "中途败北可从当前首领重试，无需重跑已击破的首领。",
+		"action": "boss_rush", "label": "三圣连战 · Boss Rush", "title": "首章 Boss Rush · 三圣连战",
+		"tag": "直线递增难度 · ×1.00 → ×1.12 → ×1.25", "color": Color("ffd28a"),
+		"desc": "连续迎战全新巨型首领铁岳、归羽、绯月，血量/韧性/攻速逐战直线飙升！",
+		"note": "每胜一场回复 35 生命并补满常备道具；中途败北可从当前首领重试。",
 	},
 	{
-		"action": "boss_solo_0", "label": "单挑 · 焚灯守·铁岳", "title": "焚灯守 · 铁岳",
-		"tag": "首领再战 · 厚甲狂怒", "color": Color("ffa65c"),
-		"desc": "半血后狂怒：裂地横扫与碎岩重锤交替连段，起手更快、范围更大。",
+		"action": "boss_solo_0", "label": "单挑 · 焚灯守·铁岳", "title": "焚灯守 · 铁岳  [难度 ★☆☆]",
+		"tag": "新首领模组 · 巨型烈焰守将", "color": Color("ffa65c"),
+		"desc": "1.95倍巨型体型；半血狂怒触发裂地横扫与碎岩重锤交替二连。",
 		"note": "场景布置双火油盆；破盆灼烧可持续锁死铁岳的韧性回充。",
 	},
 	{
-		"action": "boss_solo_1", "label": "单挑 · 巡天鸦·归羽", "title": "巡天鸦 · 归羽",
-		"tag": "首领再战 · 苍穹狂羽", "color": Color("88eeff"),
-		"desc": "半血后狂怒：俯冲由两连变三连，羽扇由三羽增至五羽，均可挥刀弹返。",
+		"action": "boss_solo_1", "label": "单挑 · 巡天鸦·归羽", "title": "巡天鸦 · 归羽  [难度 ★★☆]",
+		"tag": "新首领模组 · 巨型苍穹猎影", "color": Color("88eeff"),
+		"desc": "2.05倍巨型体型；全面超越铁岳，半血狂怒三连俯冲与五羽扇射，全可斩返。",
 		"note": "场景布置翠竹跳垫与双灯柱；踏簧腾空、踩头破韧或瞬闪追击。",
 	},
 	{
-		"action": "boss_solo_2", "label": "单挑 · 浪人剑圣·绯月", "title": "浪人剑圣 · 绯月",
-		"tag": "首领再战 · 血月二阶段", "color": Color("ff617a"),
-		"desc": "半血进入血月：居合三连、三段坠空斩与全屏断潮；残血阶段全面提速。",
-		"note": "场景布置双灯柱与中央火油盆；二阶段燃起双侧火带，可引其入火削韧。",
+		"action": "boss_solo_2", "label": "单挑 · 浪人剑圣·绯月", "title": "浪人剑圣 · 绯月  [难度 ★★★]",
+		"tag": "新首领模组 · 巨型血月剑圣", "color": Color("ff617a"),
+		"desc": "2.22倍巨型体型；血月二阶段居合三连、三连坠空与全屏断潮全面提速。",
+		"note": "场景布置双灯柱与中央火油盆；二阶段燃起双侧火带，引其入火削韧。",
 	},
 ]
 var page := Page.TITLE
@@ -142,6 +142,8 @@ func open(next: Page, index: int, mode: int) -> void:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
 			if mode == 9:
 				options[0][0] = "重闯首章" if outcome == "胜利" else retry_label
+				if outcome == "胜利":
+					options[1] = ["首章 Boss Rush", "boss_rush"]
 			elif mode >= 10 and mode <= 13:
 				options[0][0] = ("重开三圣" if outcome == "胜利" else "重试当前首领") if mode == 10 else "再战此圣"
 				options[1] = ["选择首领", "boss_select"]
@@ -513,16 +515,21 @@ func _draw_boss_rush_panel() -> void:
 		return
 	var info: Dictionary = BOSS_RUSH_INFO[selected]
 	if selected == 0:
-		_text(String(info["title"]), 610, 250, 32, GOLD, _title)
-		_text(String(info["tag"]), 612, 278, 14, Color("c8d8e8"))
+		_text(String(info["title"]), 610, 250, 30, GOLD, _title)
+		var cleared_tag := "  ·  首章已破" if ProgressionManager.chapter1_cleared else ""
+		_text(String(info["tag"]) + cleared_tag, 612, 278, 14, Color("c8d8e8"))
 		draw_line(Vector2(612, 296), Vector2(1150, 296), Color("976f45"))
+		var stars := ["★☆☆", "★★☆", "★★★"]
 		for bi in range(3):
 			var y := 338.0 + float(bi) * 71.0
 			var col: Color = ChapterBoss.COLORS[bi]
 			draw_rect(Rect2(612, y - 25, 6, 58), col)
-			_text(ChapterBoss.NAMES[bi], 634, y, 24, IVORY, _title)
+			_text("%s   %s" % [ChapterBoss.NAMES[bi], stars[bi]], 634, y, 23, IVORY, _title)
 			_text(ChapterBoss.HINTS[bi], 634, y + 21, 14, Color("d5deea"))
-			_text("生命 %d  ·  韧性 %d  ·  半血狂怒 / 血月" % [ChapterBoss.MAX_HP_BY_KIND[bi], ChapterBoss.MAX_POISE_BY_KIND[bi]], 634, y + 40, 12, col.lightened(0.18))
+			var r_hp := ChapterBoss.get_rush_hp(bi, bi)
+			var r_poise := ChapterBoss.get_rush_poise(bi, bi)
+			var r_mult := ChapterBoss.RUSH_HP_MULTS[bi]
+			_text("连战生命 %d  ·  韧性 %d  ·  升压 ×%.2f  ·  体型 %.1f×" % [r_hp, r_poise, r_mult, ChapterBoss.BOSS_IDLE_PIXEL_HEIGHTS[bi] * ChapterBoss.SPRITE_SCALE_BY_KIND[bi] / 95.6], 634, y + 40, 12, col.lightened(0.18))
 		_text(String(info["desc"]), 612, 556, 14, IVORY)
 		_text(String(info["note"]), 612, 583, 13, GOLD)
 		return
@@ -537,7 +544,7 @@ func _draw_boss_rush_panel() -> void:
 	_text("生命 %d" % ChapterBoss.MAX_HP_BY_KIND[idx], 630, 396, 20, IVORY, _title)
 	_text("韧性 %d" % ChapterBoss.MAX_POISE_BY_KIND[idx], 766, 396, 20, IVORY, _title)
 	_text("速度 %.0f" % ChapterBoss.MOVE_SPEED_BY_KIND[idx], 898, 396, 20, IVORY, _title)
-	_text("体型 ×%.2f" % ChapterBoss.SPRITE_SCALE_BY_KIND[idx], 1012, 396, 20, tint.lightened(0.2), _title)
+	_text("身高 %.1f×" % (ChapterBoss.BOSS_IDLE_PIXEL_HEIGHTS[idx] * ChapterBoss.SPRITE_SCALE_BY_KIND[idx] / 95.6), 1012, 396, 20, tint.lightened(0.2), _title)
 	_text("强 化 机 制", 612, 440, 16, GOLD, _title)
 	var next_y := _wrap_text(String(info["desc"]), 612, 464, 15, IVORY, 34)
 	_text("战 术 提 示", 612, next_y + 9.0, 15, GOLD, _title)

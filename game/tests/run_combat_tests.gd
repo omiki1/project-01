@@ -1212,7 +1212,7 @@ func _run_all() -> void:
 		]
 	)
 
-	# T56 (Three-Saint Rematch): enlarged, strengthened bosses with distinct enraged combo branches.
+	# T56 (Three-Saint Boss Rush): new dedicated CC0 Boss templates, enlarged ~2x models, strictly linear difficulty escalation & enraged combo branches!
 	ProgressionManager.reset_for_tests()
 	_arena.reset_arena(10)
 	await _step_frames(2)
@@ -1220,15 +1220,20 @@ func _run_all() -> void:
 	var rush_ok := _arena.boss_rush_active and _arena.boss_rush_queue == [
 		ChapterBoss.Kind.WARDEN, ChapterBoss.Kind.KITE, ChapterBoss.Kind.SWORDMASTER
 	]
-	var warden_profile_ok := rush_warden != null and rush_warden.runtime.max_hp == 560 and rush_warden.runtime.max_poise == 124
+	var warden_h := rush_warden.get_rendered_height_px() if rush_warden != null else 0.0
+	var warden_profile_ok := rush_warden != null and rush_warden.runtime.max_hp == 640 and rush_warden.runtime.max_poise == 128 \
+		and rush_warden.sprite_folder_used == "res://assets/sprites/boss_warden" and warden_h >= 180.0 \
+		and rush_warden.animator.sprite.texture != null
 	var warden_combo_ok := false
 	var kite_fan_ok := false
 	var kite_dive_ok := false
+	var kite_template_ok := false
 	var sword_combo_ok := false
+	var sword_template_ok := false
 	var giant_hurtboxes_ok := false
 	if rush_warden != null:
 		var p_size := _player.hurtbox.get_world_rect().size
-		giant_hurtboxes_ok = rush_warden.hurtbox.get_world_rect().size.x > p_size.x and rush_warden.hurtbox.get_world_rect().size.y > p_size.y
+		giant_hurtboxes_ok = rush_warden.hurtbox.get_world_rect().size.x > p_size.x + 20.0 and rush_warden.hurtbox.get_world_rect().size.y > p_size.y + 30.0
 		rush_warden.runtime.hp = rush_warden.runtime.max_hp / 2
 		rush_warden._sequence = 0
 		_player.global_position = Vector2(rush_warden.global_position.x - 150.0, CombatArena.FLOOR_Y)
@@ -1239,6 +1244,10 @@ func _run_all() -> void:
 	await _step_frames(2)
 	var rush_kite := _arena.enemy_container.get_child(0) as ChapterBoss
 	if rush_kite != null:
+		kite_template_ok = rush_kite.sprite_folder_used == "res://assets/sprites/boss_kite" \
+			and rush_kite.get_rendered_height_px() > warden_h \
+			and rush_kite.runtime.max_hp == 840 and rush_kite.runtime.max_poise == 148 \
+			and rush_kite.animator.sprite.texture != null
 		rush_kite.runtime.hp = rush_kite.runtime.max_hp / 2
 		rush_kite._sequence = 1
 		rush_kite._start_enemy_attack()
@@ -1258,16 +1267,27 @@ func _run_all() -> void:
 	await _step_frames(2)
 	var rush_sword := _arena.enemy_container.get_child(0) as ChapterBoss
 	if rush_sword != null:
+		sword_template_ok = rush_sword.sprite_folder_used == "res://assets/sprites/boss_swordmaster" \
+			and rush_sword.get_rendered_height_px() >= 205.0 \
+			and rush_sword.runtime.max_hp == 1040 and rush_sword.runtime.max_poise == 172 \
+			and rush_sword.animator.sprite.texture != null
 		rush_sword.phase = 2
 		rush_sword._sequence = 2
 		_player.global_position = Vector2(rush_sword.global_position.x - 110.0, CombatArena.FLOOR_Y)
 		rush_sword._start_enemy_attack()
 		sword_combo_ok = rush_sword.is_enraged() and rush_sword.move == ChapterBoss.Move.CUT \
-			and rush_sword._followups == 2 and rush_sword.get_visual_scale() >= 3.45
+			and rush_sword._followups == 2 and rush_sword.get_visual_scale() >= 5.0
+	var linear_escalation_ok := ChapterBoss.get_rush_hp(0, 0) < ChapterBoss.get_rush_hp(1, 1) \
+		and ChapterBoss.get_rush_hp(1, 1) < ChapterBoss.get_rush_hp(2, 2) \
+		and ChapterBoss.get_rush_poise(0, 0) < ChapterBoss.get_rush_poise(1, 1) \
+		and ChapterBoss.get_rush_poise(1, 1) < ChapterBoss.get_rush_poise(2, 2) \
+		and ChapterBoss.BASE_COOLDOWN_BY_KIND[0] > ChapterBoss.BASE_COOLDOWN_BY_KIND[1] \
+		and ChapterBoss.BASE_COOLDOWN_BY_KIND[1] > ChapterBoss.BASE_COOLDOWN_BY_KIND[2]
 	_assert(
-		rush_ok and warden_profile_ok and giant_hurtboxes_ok and warden_combo_ok and kite_fan_ok and kite_dive_ok and sword_combo_ok,
-		"Three-Saint Rematch: scaled profiles & enraged branches (Warden 560/124 double-act=%s, Kite five-fan=%s three-dive=%s, Swordmaster 1000/168 triple-cut=%s, hurtboxes=%s)" % [
-			warden_combo_ok, kite_fan_ok, kite_dive_ok, sword_combo_ok, giant_hurtboxes_ok
+		rush_ok and warden_profile_ok and kite_template_ok and sword_template_ok and linear_escalation_ok
+		and giant_hurtboxes_ok and warden_combo_ok and kite_fan_ok and kite_dive_ok and sword_combo_ok,
+		"Boss Rush New CC0 Templates & Linear Scaling: Warden(640/128)->Kite(840/148)->Swordmaster(1040/172) Rush(%d->%d->%d), models=186/196/212px" % [
+			ChapterBoss.get_rush_hp(0, 0), ChapterBoss.get_rush_hp(1, 1), ChapterBoss.get_rush_hp(2, 2)
 		]
 	)
 	ProgressionManager.reset_for_tests()

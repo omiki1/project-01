@@ -281,6 +281,7 @@ static var unlocked_boss_items: Dictionary = {}
 static var equipped_ultimate_id: StringName = &"ult_ronin_flash"
 static var unlocked_ultimates: Dictionary = {&"ult_ronin_flash": true}
 static var defeated_bosses: Dictionary = {}
+static var chapter1_cleared: bool = false
 
 static var _move_to_node_cache: Dictionary = {}
 
@@ -319,6 +320,7 @@ static func _init_default_state() -> void:
 	equipped_ultimate_id = &"ult_ronin_flash"
 	unlocked_ultimates = {&"ult_ronin_flash": true}
 	defeated_bosses = {}
+	chapter1_cleared = false
 
 
 static func reset_for_tests() -> void:
@@ -640,6 +642,12 @@ static func unlock_boss_ultimate(boss_kind: int) -> Dictionary:
 	}
 
 
+static func mark_chapter1_cleared() -> void:
+	ensure_loaded()
+	chapter1_cleared = true
+	save_to_disk()
+
+
 static func snapshot_for_checkpoint() -> Dictionary:
 	ensure_loaded()
 	return {
@@ -689,6 +697,7 @@ static func save_to_disk() -> void:
 		"unlocked_boss_items": bitems_list,
 		"equipped_ultimate_id": String(equipped_ultimate_id),
 		"unlocked_ultimates": ults_list,
+		"chapter1_cleared": chapter1_cleared,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -733,3 +742,4 @@ static func load_from_disk() -> void:
 	var eu := StringName(String(d.get("equipped_ultimate_id", "ult_ronin_flash")))
 	if eu in ULTIMATE_ORDER and unlocked_ultimates.has(eu):
 		equipped_ultimate_id = eu
+	chapter1_cleared = bool(d.get("chapter1_cleared", false))

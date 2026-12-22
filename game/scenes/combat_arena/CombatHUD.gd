@@ -389,6 +389,11 @@ func _draw_duel() -> void:
 		_diamond(pc, 5.5, tint if active_p else Color("2a3346"))
 	if boss.is_enraged():
 		_draw_icon(&"flame", Vector2(left + 10.0 + float(phase_total) * 18.0 + 4.0, 37.0), 7.0, Color("ff8c4a"), AMBER)
+	# Boss Rush linear difficulty escalation stars (★ / ★★ / ★★★ — pure icon display!)
+	if boss.rush_tier >= 0:
+		var tier_stars := boss.rush_tier + 1
+		for si in range(tier_stars):
+			_draw_icon(&"star", Vector2(right - 46.0 - float(si) * 16.0, 37.0), 6.2, AMBER, PAPER)
 
 	# Boss HP + Poise Bar
 	draw_rect(Rect2(left - 3.0, 54.0, width + 6.0, 23.0), Color("080b1def"))

@@ -618,7 +618,8 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 					projectile.queue_free()
 				_set_room_gates_locked(false)
 				if current_room.is_boss_room or chapter_room_index >= chapter_rooms.size() - 1:
-					CombatDirector.wave_status_changed.emit("月湖残亭 · 全 15 关通关!", "归鞘结算 · 恭喜通关首章并掌握全首领必杀", Color(1.0, 0.86, 0.36))
+					ProgressionManager.mark_chapter1_cleared()
+					CombatDirector.wave_status_changed.emit("月湖残亭 · 全 15 关通关!", "归鞘结算 · 首章 Boss Rush 线性升压试炼已就绪", Color(1.0, 0.86, 0.36))
 					encounter_won.emit(pos)
 				else:
 					wave_cleared.emit(chapter_room_index + 1)
@@ -1008,7 +1009,8 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 	var type := EnemyController.Archetype.SHADOW_RONIN if id == ChapterBoss.Kind.SWORDMASTER else EnemyController.Archetype.ARMORED_GUARD
 	var boss := ChapterBoss.new()
 	_spawn_enemy(type, pos, boss)
-	boss.configure_duel(id)
+	var rush_tier := boss_rush_index if (boss_rush_active and boss_rush_queue.size() > 1) else -1
+	boss.configure_duel(id, rush_tier)
 	boss.crimson_phase_started.connect(_on_crimson_phase)
 	combat_hud.boss = boss
 	camera_rig.duel_target = boss

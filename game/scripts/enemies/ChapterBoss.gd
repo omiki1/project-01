@@ -12,15 +12,62 @@ const HINTS := ["火油可削韧，跃过扫地斩", "避开落点，落地后�
 const WARNINGS := ["焚地横扫  ·  跳跃", "碎岩重劈  ·  穿背", "坠空斩  ·  离开落点", "居合连斩  ·  瞬步", "绯月断潮  ·  上高台或一闪", "三羽散射  ·  挥刀弹返"]
 const FAN_ANGLES := [-0.42, 0.0, 0.42]
 const ENRAGED_FAN_ANGLES := [-0.58, -0.29, 0.0, 0.29, 0.58]
-## 强化后的首领档案：玩家侧零数值膨胀，首领侧采用独立的高压决战规格。
-const MAX_HP_BY_KIND: Array[int] = [560, 500, 1000]
-const MAX_POISE_BY_KIND: Array[int] = [124, 96, 168]
-const MOVE_SPEED_BY_KIND: Array[float] = [215.0, 340.0, 348.0]
-const SPRITE_SCALE_BY_KIND: Array[float] = [3.25, 3.10, 3.50]
-const HURTBOX_BY_KIND: Array[Vector2] = [Vector2(64.0, 124.0), Vector2(56.0, 112.0), Vector2(64.0, 132.0)]
+## 强化后的首领档案（新独立 CC0 角色模板 + 巨型化首领模型 + 严格直线递增难度曲线）：
+## Boss 1 (铁岳) -> Boss 2 (归羽) -> Boss 3 (绯月) 生命/韧性/移速/伤害/体型严格直线上升；
+## Boss Rush 模式叠加 3 阶线性升压倍率（×1.00 -> ×1.12 -> ×1.25）。
+const MAX_HP_BY_KIND: Array[int] = [640, 840, 1040]
+const MAX_POISE_BY_KIND: Array[int] = [128, 148, 172]
+const MOVE_SPEED_BY_KIND: Array[float] = [235.0, 355.0, 375.0]
+const BASE_COOLDOWN_BY_KIND: Array[int] = [24, 20, 16]
+const ENRAGED_COOLDOWN_BY_KIND: Array[int] = [16, 13, 11]
+const BOSS_SPRITE_FOLDERS: Array[String] = [
+	"res://assets/sprites/boss_warden",
+	"res://assets/sprites/boss_kite",
+	"res://assets/sprites/boss_swordmaster",
+]
+const BOSS_FOOT_OFFSETS: Array[float] = [42.0, 17.0, 20.0]
+const BOSS_IDLE_PIXEL_HEIGHTS: Array[float] = [95.0, 36.0, 45.0]
+const SPRITE_SCALE_BY_KIND: Array[float] = [1.96, 5.45, 4.72]
+const HURTBOX_BY_KIND: Array[Vector2] = [Vector2(76.0, 140.0), Vector2(78.0, 146.0), Vector2(88.0, 162.0)]
+const RUSH_HP_MULTS: Array[float] = [1.00, 1.12, 1.25]
+const RUSH_POISE_MULTS: Array[float] = [1.00, 1.12, 1.25]
+const RUSH_SPEED_MULTS: Array[float] = [1.00, 1.08, 1.16]
+const RUSH_TEMPO_SCALES: Array[float] = [1.00, 0.92, 0.84]
+const BOSS_WARDEN_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 10.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 12.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Attack1": {"file": "Attack1.png", "frames": 8, "fps": 15.0, "loop": false},
+	&"Attack2": {"file": "Attack2.png", "frames": 8, "fps": 15.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 7, "fps": 10.0, "loop": false},
+}
+const BOSS_KITE_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 10, "fps": 11.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 14.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Attack1": {"file": "Attack1.png", "frames": 6, "fps": 15.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 10, "fps": 11.0, "loop": false},
+}
+const BOSS_SWORDMASTER_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 10, "fps": 12.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 15.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 3, "fps": 12.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 3, "fps": 12.0, "loop": false},
+	&"Attack1": {"file": "Attack1.png", "frames": 7, "fps": 17.0, "loop": false},
+	&"Attack2": {"file": "Attack2.png", "frames": 7, "fps": 17.0, "loop": false},
+	&"Attack3": {"file": "Attack3.png", "frames": 8, "fps": 18.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 7, "fps": 11.0, "loop": false},
+}
 const FLOOR := ArenaGridOverlay.FLOOR_Y
 
 var kind: Kind
+var rush_tier: int = -1
+var sprite_folder_used: String = ""
 var phase := 1
 var move := Move.SWEEP
 var _sequence := 0
@@ -30,38 +77,70 @@ var _takeoff := Vector2.ZERO
 var _landing := Vector2.ZERO
 
 
-func configure_duel(id: Kind) -> void:
+static func get_rush_hp(id: int, tier: int) -> int:
+	var base_hp: int = MAX_HP_BY_KIND[clampi(id, 0, MAX_HP_BY_KIND.size() - 1)]
+	if tier < 0:
+		return base_hp
+	var m: float = RUSH_HP_MULTS[clampi(tier, 0, RUSH_HP_MULTS.size() - 1)]
+	return int(round(float(base_hp) * m))
+
+
+static func get_rush_poise(id: int, tier: int) -> int:
+	var base_poise: int = MAX_POISE_BY_KIND[clampi(id, 0, MAX_POISE_BY_KIND.size() - 1)]
+	if tier < 0:
+		return base_poise
+	var m: float = RUSH_POISE_MULTS[clampi(tier, 0, RUSH_POISE_MULTS.size() - 1)]
+	return int(round(float(base_poise) * m))
+
+
+func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	kind = id
+	rush_tier = p_rush_tier
 	show_overhead_health = false
-	var hp: int = MAX_HP_BY_KIND[id]
-	var poise: int = MAX_POISE_BY_KIND[id]
+	var hp: int = get_rush_hp(int(id), rush_tier)
+	var poise: int = get_rush_poise(int(id), rush_tier)
+	var spd_mult: float = RUSH_SPEED_MULTS[clampi(rush_tier, 0, RUSH_SPEED_MULTS.size() - 1)] if rush_tier >= 0 else 1.0
 	runtime.reset(hp, poise, -1 if target_player.position.x < position.x else 1)
 	phase = 1
 	_followups = 0
 	_followup_move = -1
 	_attack_cooldown_frames = 55
-	move_speed = MOVE_SPEED_BY_KIND[id]
+	move_speed = MOVE_SPEED_BY_KIND[id] * spd_mult
 	var sprite_scale: float = SPRITE_SCALE_BY_KIND[id]
+	var folder: String = BOSS_SPRITE_FOLDERS[id]
+	var foot_offset: float = BOSS_FOOT_OFFSETS[id]
+	sprite_folder_used = folder
 	match kind:
 		Kind.WARDEN:
-			animator.setup_sprite_set("res://assets/sprites/enemy_samurai", ENEMY_ANIMS, 1, sprite_scale, 22, Color("ffc486"))
+			animator.setup_sprite_set(folder, BOSS_WARDEN_ANIMS, 1, sprite_scale, foot_offset, Color("ffd29c"))
 		Kind.KITE:
-			animator.setup_sprite_set("res://assets/sprites/enemy_samurai", ENEMY_ANIMS, 1, sprite_scale, 22, Color("90ddff"))
+			animator.setup_sprite_set(folder, BOSS_KITE_ANIMS, 1, sprite_scale, foot_offset, Color("aee8ff"))
 		Kind.SWORDMASTER:
-			animator.setup_sprite_set("res://assets/sprites/player_ronin", SHADOW_RONIN_ANIMS, 1, sprite_scale, 19, Color("ff8b9e"))
+			animator.setup_sprite_set(folder, BOSS_SWORDMASTER_ANIMS, 1, sprite_scale, foot_offset, Color("ffa4b4"))
 	animator.set_facing(runtime.facing)
-	animator.trigger_aura(COLORS[kind], 0.75)
+	animator.trigger_aura(COLORS[kind], 0.85)
 	if hurtbox != null:
 		var h_box: Vector2 = HURTBOX_BY_KIND[id]
 		hurtbox.set_box_size(h_box, Vector2(0.0, -h_box.y * 0.5))
+	if _body_shape != null and _body_shape.shape is RectangleShape2D:
+		var b_rect := (_body_shape.shape as RectangleShape2D).duplicate() as RectangleShape2D
+		var h_box: Vector2 = HURTBOX_BY_KIND[id]
+		b_rect.size = Vector2(h_box.x * 0.72, h_box.y * 0.90)
+		_body_shape.shape = b_rect
+		_body_shape.position = Vector2(0.0, -b_rect.size.y * 0.5)
 
 
 func get_archetype_label() -> String:
 	return NAMES[kind]
 
 
+func get_rendered_height_px() -> float:
+	return BOSS_IDLE_PIXEL_HEIGHTS[kind] * SPRITE_SCALE_BY_KIND[kind]
+
+
 func get_visual_scale() -> float:
-	return SPRITE_SCALE_BY_KIND[kind]
+	# Normalized visual stature relative to standard ~39px hero sprite (player = 2.45; bosses = 4.77 / 5.03 / 5.45)
+	return get_rendered_height_px() / 39.0
 
 
 func is_enraged() -> bool:
@@ -159,37 +238,58 @@ func _start_enemy_attack() -> void:
 	_prepare_strike(false)
 
 
+func _tempo_scale() -> float:
+	if rush_tier < 0:
+		return 1.0
+	return RUSH_TEMPO_SCALES[clampi(rush_tier, 0, RUSH_TEMPO_SCALES.size() - 1)]
+
+
 func _prepare_strike(chained: bool) -> void:
 	velocity = Vector2.ZERO
 	var aim := target_player.global_position
 	runtime.facing = 1 if aim.x >= position.x else -1
 	animator.set_facing(runtime.facing)
+	var tempo := _tempo_scale()
 	active_frames = 6
-	recovery_frames = 34
+	recovery_frames = maxi(18, int(round(32.0 * tempo)))
+	var atk_anim := &"Attack1"
 	match move:
 		Move.SWEEP:
-			_set_strike(32 if chained else 42, 20 if chained else 24, Vector2(462, 52), Vector2(212, -26))
+			var w := maxi(24, int(round((30.0 if chained else 42.0) * tempo)))
+			_set_strike(w, 20 if chained else 24, Vector2(490, 54), Vector2(226, -27))
+			atk_anim = &"Attack1"
 		Move.HAMMER:
-			_set_strike(27 if chained else 35, 24 if chained else 30, Vector2(260, 224), Vector2(122, -112))
+			var w := maxi(22, int(round((26.0 if chained else 34.0) * tempo)))
+			_set_strike(w, 26 if chained else 32, Vector2(286, 248), Vector2(132, -124))
+			atk_anim = &"Attack2"
 		Move.DIVE:
 			_takeoff = global_position
 			_landing = Vector2(clampf(aim.x, -arena_half_width + 50, arena_half_width - 50), FLOOR)
-			_set_strike(30 if chained else 46, 18 if chained else 24, Vector2(184, 152), Vector2(0, -76))
-			recovery_frames = 54
-			# Fall through one-way platforms to the marked landing, even from the tower roof.
+			var w := maxi(24, int(round((28.0 if chained else 46.0) * tempo)))
+			_set_strike(w, 22 if chained else 28, Vector2(204, 168), Vector2(0, -84))
+			recovery_frames = maxi(32, int(round(48.0 * tempo)))
 			_drop_through_frames = telegraph_frames + active_frames + 2
 			collision_mask = 1
+			atk_anim = &"Attack2" if kind == Kind.SWORDMASTER else &"Attack1"
 		Move.CUT:
 			var high := aim.y < position.y - 80
-			var height := 232.0 if high else 124.0
-			_set_strike(21 if chained else 28, 16 if chained else 20, Vector2(238, height), Vector2(102, -height / 2))
+			var height := 252.0 if high else 142.0
+			var w := maxi(18, int(round((20.0 if chained else 27.0) * tempo)))
+			_set_strike(w, 18 if chained else 24, Vector2(268, height), Vector2(114, -height / 2))
+			atk_anim = &"Attack2" if chained else &"Attack1"
 		Move.FAN:
 			_ranged_shot_queued = true
-			_set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+			var w := maxi(28, int(round(38.0 * tempo)))
+			_set_strike(w, 12, Vector2.ZERO, Vector2.ZERO)
+			atk_anim = &"Attack1"
 		Move.MOON:
-			_set_strike(64, 36, Vector2(arena_half_width * 2, 104), Vector2(-position.x * runtime.facing, FLOOR - position.y - 52))
-			recovery_frames = 60
+			var w := maxi(50, int(round(64.0 * tempo)))
+			_set_strike(w, 40, Vector2(arena_half_width * 2, 104), Vector2(-position.x * runtime.facing, FLOOR - position.y - 52))
+			recovery_frames = maxi(40, int(round(54.0 * tempo)))
+			atk_anim = &"Attack3"
 	super._start_enemy_attack()
+	if animator != null and animator.has_animation(atk_anim):
+		animator.play(atk_anim, true)
 
 
 func _set_strike(windup: int, damage: int, extent: Vector2, center: Vector2) -> void:
@@ -214,7 +314,7 @@ func _tick_attack_telegraph(delta: float) -> void:
 
 func get_upcoming_attack_rect() -> Rect2:
 	if move == Move.DIVE:
-		return Rect2(_landing + Vector2(0, -76) - attack_box_size * 0.5, attack_box_size)
+		return Rect2(_landing + Vector2(0.0, attack_box_offset.y) - attack_box_size * 0.5, attack_box_size)
 	return super.get_upcoming_attack_rect()
 
 
@@ -245,41 +345,41 @@ func _tick_attack_recovery(delta: float) -> void:
 			return
 	super._tick_attack_recovery(delta)
 	if state == State.IDLE:
-		if kind == Kind.SWORDMASTER and phase == 2:
-			_attack_cooldown_frames = 14
-		elif is_enraged():
-			_attack_cooldown_frames = 18
-		else:
-			_attack_cooldown_frames = 26
+		var tempo := _tempo_scale()
+		var base_cd: int = ENRAGED_COOLDOWN_BY_KIND[kind] if is_enraged() else BASE_COOLDOWN_BY_KIND[kind]
+		_attack_cooldown_frames = maxi(9, int(round(float(base_cd) * tempo)))
 
 
 func _draw() -> void:
 	if state == State.DEAD:
 		return
 	var accent: Color = COLORS[kind]
-	var center := Vector2(0, -72)
+	var center := Vector2(0, -96)
 	var time := CombatDirector.physics_frame * 0.045
+	# Grounding dark ink boss shadow proportional to enlarged model stature
+	if is_on_floor() or absf(global_position.y - FLOOR) < 42.0:
+		_draw_ellipse_fill(Vector2(0.0, 2.0), 66.0 if kind == Kind.SWORDMASTER else 58.0, 12.0, Color(0.03, 0.04, 0.08, 0.52), 28)
 	match kind:
 		Kind.WARDEN:
 			for i in range(7):
-				var p := center + Vector2.from_angle(time * 0.4 + TAU * i / 7) * 84
-				draw_circle(p, 8, Color("311e24"))
-				draw_arc(p, 7, 0, TAU, 12, accent, 2, true)
-				draw_circle(p, 2.4, Color("ffe4ab"))
+				var p := center + Vector2.from_angle(time * 0.4 + TAU * i / 7) * 106
+				draw_circle(p, 9.5, Color("311e24"))
+				draw_arc(p, 8.5, 0, TAU, 12, accent, 2.2, true)
+				draw_circle(p, 3.0, Color("ffe4ab"))
 		Kind.KITE:
 			for side: float in [-1.0, 1.0]:
 				for i in range(6):
-					var root := center + Vector2(side * 14, 0)
-					var tip := center + Vector2(side * (130 - 10 * i), -70 + 19 * i + sin(time * 4) * 16)
-					var ridge := (root + tip) / 2 + Vector2(0, -25)
-					draw_colored_polygon(PackedVector2Array([root, ridge, tip, ridge + Vector2(0, 16)]), Color("13253c"))
-					draw_line(ridge, tip, accent, 1.6, true)
+					var root := center + Vector2(side * 18, 0)
+					var tip := center + Vector2(side * (162 - 12 * i), -86 + 22 * i + sin(time * 4) * 18)
+					var ridge := (root + tip) / 2 + Vector2(0, -30)
+					draw_colored_polygon(PackedVector2Array([root, ridge, tip, ridge + Vector2(0, 18)]), Color("13253c"))
+					draw_line(ridge, tip, accent, 1.8, true)
 		Kind.SWORDMASTER:
-			var radius := 88.0 if phase == 2 else 70.0
-			draw_arc(center, radius, 0, TAU, 64, Color(accent, 0.48), 1.6, true)
+			var radius := 116.0 if phase == 2 else 96.0
+			draw_arc(center, radius, 0, TAU, 64, Color(accent, 0.54), 2.0, true)
 			for i in range(phase * 3):
 				var a := time + TAU * i / (phase * 3)
-				draw_arc(center, radius, a, a + 0.38, 10, accent, 4, true)
+				draw_arc(center, radius, a, a + 0.42, 10, accent, 4.5, true)
 	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
 		_draw_warning()
 	super._draw()
