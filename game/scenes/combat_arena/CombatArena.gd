@@ -4,6 +4,7 @@ extends Node2D
 signal encounter_won(at: Vector2)
 signal wave_cleared(stage: int)
 signal chapter_room_entered(room: CombatRoomData)
+signal chapter_boss_started(wave_index: int)
 signal chapter_room_transition_requested(next_room_index: int)
 
 const FLOOR_Y := ArenaGridOverlay.FLOOR_Y
@@ -383,6 +384,8 @@ func _physics_process(_delta: float) -> void:
 
 
 func _tick_chapter_room() -> void:
+	if player.state == PlayerController.State.DEAD:
+		return
 	# Soft recovery on C1 broken bridge gap (non-lethal -10 HP mercy teleport to deck lip)
 	if current_room.has_bridge_gap and player.state != PlayerController.State.DEAD and player.global_position.y > FLOOR_Y + 92.0:
 		var safe_x := current_room.gap_start_x - 36.0 if player.global_position.x <= (current_room.gap_start_x + current_room.gap_end_x) * 0.5 else current_room.gap_end_x + 36.0
@@ -451,12 +454,7 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 
 	match kind:
 		BreakableProp.PropKind.OIL_BRAZIER:
-			var hz := HazardZone.new()
-			hz.global_position = Vector2(impact_pos.x, FLOOR_Y)
-			hz.enemy_container = enemy_container
-			hz.floating_text = floating_text
-			hazard_container.add_child(hz)
-			CombatDirector.hazard_zone_spawned.emit(hz.global_position, hz.zone_width, 3.5)
+			_spawn_fire(impact_pos.x)
 			CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2.ZERO)
 			if floating_text != null:
 				floating_text.spawn_text("火油爆燃! 锁死回韧", Vector2(impact_pos.x, FLOOR_Y - 120.0), Vector2(0.0, -48.0), Color(1.0, 0.62, 0.20), 17, 0.82, true)
@@ -493,6 +491,8 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 
 
 func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
+	if enemy.get_parent() != enemy_container:
+		return
 	var remaining := 0
 	for child: Node in enemy_container.get_children():
 		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
@@ -506,9 +506,17 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 			if _room_wave_index + 1 < current_room.waves.size():
 				_room_wave_index += 1
 				_room_wave_delay_frames = 45
-				CombatDirector.wave_status_changed.emit("%s · 波次推进" % current_room.room_title, "下一波敌人即将进场", Color(1.0, 0.78, 0.36))
+				if current_room.waves[_room_wave_index].has("boss"):
+					_room_wave_delay_frames = 90
+					CombatDirector.wave_status_changed.emit("首领将至", "整备机关 · 生命至少恢复至 65", Color("ffbc74"))
+				else:
+					CombatDirector.wave_status_changed.emit("%s · 波次推进" % current_room.room_title, "下一波敌人即将进场", Color(1.0, 0.78, 0.36))
 			else:
 				room_cleared = true
+				# The last blow may be a reflected dart still resolving its hit.
+				for projectile in projectile_container.get_children():
+					projectile.set_physics_process(false)
+					projectile.queue_free()
 				_set_room_gates_locked(false)
 				if current_room.is_boss_room or chapter_room_index >= chapter_rooms.size() - 1:
 					CombatDirector.wave_status_changed.emit("月湖残亭 · 全章通关!", "归鞘结算 · 恭喜通关首章", Color(1.0, 0.86, 0.36))
@@ -591,6 +599,9 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 	_clear_enemies()
 	_clear_container(projectile_container)
 	var w: Dictionary = current_room.waves[wave_idx]
+	if w.has("boss"):
+		_start_duel(w.boss as ChapterBoss.Kind)
+		return
 	var enemies_list: Array = w.get("enemies", [])
 	for spec_raw in enemies_list:
 		var spec: Dictionary = spec_raw
@@ -720,8 +731,55 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 			CombatDirector.wave_status_changed.emit("远程演武 · 高台弓手与火油盆", "借障子门挡箭或瞬步闪箭一闪 · 击碎火油盆灼烧削韧", Color(0.55, 0.94, 0.72))
 
 
-func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2) -> EnemyController:
-	var enemy := EnemyController.new()
+func _start_duel(id: ChapterBoss.Kind) -> void:
+	_clear_container(hazard_container)
+	_build_room_props(current_room.props)
+	var healed := maxi(0, mini(player.runtime.max_hp, 65) - player.runtime.hp)
+	if healed > 0 and player.state != PlayerController.State.DEAD:
+		player.runtime.hp += healed
+		CombatDirector.player_healed.emit(healed, player.global_position)
+	var x := clampf(player.position.x + (390 if player.position.x <= 0 else -390), -440, 440)
+	var pos := Vector2(x, FLOOR_Y - (190 if id == ChapterBoss.Kind.KITE else 0))
+	var type := EnemyController.Archetype.SHADOW_RONIN if id == ChapterBoss.Kind.SWORDMASTER else EnemyController.Archetype.ARMORED_GUARD
+	var boss := ChapterBoss.new()
+	_spawn_enemy(type, pos, boss)
+	boss.configure_duel(id)
+	boss.crimson_phase_started.connect(_on_crimson_phase)
+	combat_hud.boss = boss
+	camera_rig.duel_target = boss
+	CombatDirector.wave_status_changed.emit(ChapterBoss.NAMES[id], ChapterBoss.HINTS[id], ChapterBoss.COLORS[id])
+	chapter_boss_started.emit(_room_wave_index)
+
+
+func _on_crimson_phase() -> void:
+	for prop: BreakableProp in prop_container.get_children():
+		if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR:
+			prop.take_hit(prop.hp, -1 if prop.position.x > 0 else 1)
+			_spawn_fire(prop.position.x)
+	CombatDirector.camera_impulse_requested.emit(0.68, 0.06, 0, Vector2.ZERO)
+	CombatDirector.wave_status_changed.emit("绯月 · 断潮", "跃上高台避开横斩，引剑圣入火削韧", Color("ff7080"))
+
+
+func _spawn_fire(x: float) -> void:
+	var hz := HazardZone.new()
+	hz.position = Vector2(x, FLOOR_Y)
+	hz.enemy_container = enemy_container
+	hz.floating_text = floating_text
+	hazard_container.add_child(hz)
+	CombatDirector.hazard_zone_spawned.emit(hz.global_position, hz.zone_width, 3.5)
+
+
+func retry_chapter(room_index: int, boss_wave: int, hp: int) -> void:
+	CombatDirector.reset_arena_state()
+	load_chapter_room(room_index, false)
+	player.runtime.hp = hp
+	if boss_wave >= 0:
+		_room_wave_index = boss_wave
+		_set_room_gates_locked(true)
+		_spawn_chapter_wave(boss_wave)
+
+
+func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyController.new()) -> EnemyController:
 	enemy.archetype = kind
 	enemy.target_player = player
 	enemy.slash_vfx = slash_vfx

@@ -10,6 +10,7 @@ extends Camera2D
 @export var arena_bottom: float = 720.0
 
 var target_node: Node2D = null
+var duel_target: EnemyController
 var _trauma: float = 0.0
 var _zoom_punch: float = 0.0
 var _lift_bias: float = 0.0
@@ -170,6 +171,10 @@ func _physics_process(delta: float) -> void:
 	var extra_air_lift := maxf(0.0, height_above_anchor - 135.0) * 0.78
 	var desired_y := _smoothed_anchor_y + base_camera_offset_y - extra_air_lift + _lift_bias
 	var desired := Vector2(target_pos.x + _smoothed_lookahead, desired_y)
+	if is_instance_valid(duel_target) and duel_target.state != EnemyController.State.DEAD:
+		var gap := duel_target.global_position - target_pos
+		desired.x = target_pos.x + clampf(gap.x * 0.44, -360, 360)
+		desired.y += clampf(gap.y * 0.2, -65, 65)
 
 	var focus_zoom := 1.0
 	if _focus_time >= 0.0:

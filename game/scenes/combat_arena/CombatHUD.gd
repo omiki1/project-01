@@ -31,6 +31,7 @@ const GUIDE = [
 ]
 
 var player: PlayerController
+var boss: ChapterBoss
 var bgm_player: BgmPlayer = null
 var _body := SystemFont.new()
 var _title := SystemFont.new()
@@ -101,7 +102,10 @@ func _draw() -> void:
 	_draw_status()
 	_draw_skill_slots(pad)
 	if not CombatDirector.show_debug_hud:
-		_draw_wave()
+		if is_instance_valid(boss) and boss.state != EnemyController.State.DEAD:
+			_draw_duel()
+		else:
+			_draw_wave()
 	if CombatDirector.combo_count > 0:
 		_draw_combo()
 	_draw_controls(pad)
@@ -208,6 +212,38 @@ func _draw_skill_slots(pad: bool) -> void:
 	if bgm_player != null and bgm_player.current_track_id != &"":
 		var bgm_txt := "♪ 配乐静音  [F7 恢复]" if bgm_player.is_muted else ("♪ %s  [F6 切歌 · F7 静音]" % bgm_player.get_track_short())
 		_text(Vector2(398.0, 93.0), bgm_txt, 12, MUTED if bgm_player.is_muted else GOLD)
+
+
+func _draw_duel() -> void:
+	var right := size.x - 36
+	var width := minf(495, size.x - 785)
+	var left := right - width
+	var tint: Color = ChapterBoss.COLORS[boss.kind]
+	var hp := float(boss.runtime.hp) / boss.runtime.max_hp
+	var poise := float(boss.runtime.poise) / boss.runtime.max_poise
+	var tag := "首 领"
+	if boss.kind == ChapterBoss.Kind.SWORDMASTER:
+		tag = "壹  ·  居合" if boss.phase == 1 else "贰  ·  血月"
+	_text(Vector2(left, 41), tag, 18, tint, HORIZONTAL_ALIGNMENT_LEFT, _title)
+	_text(Vector2(right, 43), boss.get_archetype_label(), 27, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, _title)
+	draw_rect(Rect2(left - 3, 51, width + 6, 23), Color("080b1def"))
+	draw_rect(Rect2(left, 54, width * hp, 10), Color("bc273b"))
+	draw_rect(Rect2(left, 54, width * hp, 3), tint)
+	draw_rect(Rect2(left, 68, width * poise, 3), GOLD)
+	for i in range(1, 4):
+		draw_line(Vector2(left + width * i / 4, 54), Vector2(left + width * i / 4, 71), INK, 2)
+	for x in [left, right]:
+		_diamond(Vector2(x, 59), 5, GOLD)
+	var tip: String = ChapterBoss.HINTS[boss.kind]
+	if boss.state in [EnemyController.State.ATTACK_TELEGRAPH, EnemyController.State.ATTACK_ACTIVE]:
+		tip = ChapterBoss.WARNINGS[boss.move]
+		tint = Color("ff8975")
+	elif boss.runtime.poise_broken_frames > 0:
+		tip = "破韧  ·  趁势追击"
+		tint = CYAN
+	elif boss.phase == 2:
+		tip = "火焰削韧  ·  提防三连坠斩"
+	_text(Vector2(right, 96), tip, 16, tint, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _draw_wave() -> void:

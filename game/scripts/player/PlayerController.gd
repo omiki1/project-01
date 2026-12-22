@@ -1324,7 +1324,7 @@ func _try_air_blink_chase() -> bool:
 			EnemyController.State.AIR_JUGGLED,
 			EnemyController.State.GROUND_BOUNCE,
 		] or (enemy.runtime.max_poise > 0 and enemy.runtime.poise_broken_frames > 0) \
-			or enemy.archetype == EnemyController.Archetype.SKY_TENGU \
+			or enemy.is_air_chase_target() \
 			or (enemy.archetype == EnemyController.Archetype.BOW_ASHIGARU and enemy.global_position.y < CombatArena.FLOOR_Y - 40.0)
 		if not chaseable:
 			continue
@@ -1437,7 +1437,10 @@ func try_clash_enemy_attack(enemy: EnemyController, enemy_rect: Rect2) -> bool:
 	if not in_clash_swing:
 		return false
 	var can_clash_heavy := current_move.category != MoveData.MoveCategory.GROUND_LIGHT
-	if not can_clash_heavy and enemy.archetype == EnemyController.Archetype.ARMORED_GUARD:
+	if not can_clash_heavy and (enemy is ChapterBoss or enemy.archetype == EnemyController.Archetype.ARMORED_GUARD):
+		return false
+	# The sword can be parried up close. Hitting the distant shockwave cannot stagger its caster.
+	if enemy is ChapterBoss and absf(enemy.global_position.x - global_position.x) > 165:
 		return false
 	var clash_rect := hitbox.get_world_rect() if hitbox.active else Rect2(global_position + Vector2(float(runtime.facing) * 32.0 - 52.0, -96.0), Vector2(104.0, 92.0))
 	if not clash_rect.intersects(enemy_rect):

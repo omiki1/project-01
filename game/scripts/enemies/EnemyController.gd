@@ -111,6 +111,7 @@ var afterimage_pool: AfterimagePool = null
 var prop_container: Node = null
 var projectile_container: Node = null
 var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
+var show_overhead_health := true
 
 
 func _ready() -> void:
@@ -739,12 +740,17 @@ func _tick_attack_active(delta: float) -> void:
 
 
 func _fire_projectile() -> void:
+	var kind := Projectile.Kind.FEATHER_DART if archetype == Archetype.SKY_TENGU else Projectile.Kind.ARROW
+	_launch_projectile(kind, _aim_dir)
+
+
+func _launch_projectile(kind: Projectile.Kind, direction: Vector2) -> void:
 	if projectile_container == null:
 		return
 	var proj := Projectile.new()
-	proj.kind = Projectile.Kind.FEATHER_DART if archetype == Archetype.SKY_TENGU else Projectile.Kind.ARROW
-	var speed := 540.0 if archetype == Archetype.SKY_TENGU else 740.0
-	proj.velocity = _aim_dir * speed
+	proj.kind = kind
+	var speed := 540.0 if kind == Projectile.Kind.FEATHER_DART else 740.0
+	proj.velocity = direction * speed
 	proj.damage = attack_damage
 	proj.owner_enemy = self
 	proj.attack_instance_id = runtime.active_attack_instance_id
@@ -755,9 +761,9 @@ func _fire_projectile() -> void:
 	proj.arena_half_width = arena_half_width
 	proj.global_position = global_position + Vector2(float(runtime.facing) * 24.0, -56.0)
 	projectile_container.add_child(proj)
-	CombatDirector.swing_started.emit(self, &"feather_dart" if archetype == Archetype.SKY_TENGU else &"arrow")
+	CombatDirector.swing_started.emit(self, &"feather_dart" if kind == Projectile.Kind.FEATHER_DART else &"arrow")
 	if slash_vfx != null:
-		slash_vfx.spawn_spark_burst(proj.global_position, _aim_dir * 180.0, 7, Color(1.0, 0.92, 0.78), Color(1.0, 0.28, 0.34))
+		slash_vfx.spawn_spark_burst(proj.global_position, direction * 180.0, 7, Color(1.0, 0.92, 0.78), Color(1.0, 0.28, 0.34))
 
 
 func _tick_attack_recovery(delta: float) -> void:
@@ -875,7 +881,7 @@ func apply_burn_tick(dmg: int, poise_dmg: int) -> void:
 	if state == State.DEAD:
 		return
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
-	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - maxi(1, dmg))
+	runtime.hp = maxi(_minimum_hp(), runtime.hp - maxi(1, dmg))
 	if animator != null:
 		animator.trigger_hit_flash(2, Color(1.0, 0.56, 0.18, 1.0))
 	if runtime.max_poise > 0 and runtime.poise > 0:
@@ -888,6 +894,14 @@ func apply_burn_tick(dmg: int, poise_dmg: int) -> void:
 		_enter_state(State.DEAD)
 		animator.play(&"Death", true)
 		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
+
+
+func _minimum_hp() -> int:
+	return 1 if archetype == Archetype.TRAINING_DUMMY else 0
+
+
+func is_air_chase_target() -> bool:
+	return archetype == Archetype.SKY_TENGU
 
 
 func is_elite() -> bool:
@@ -984,7 +998,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		dmg_mult *= 1.25
 	var actual_damage := maxi(1, int(round(float(effect.damage) * dmg_mult)))
 
-	runtime.hp = maxi(1 if archetype == Archetype.TRAINING_DUMMY else 0, runtime.hp - actual_damage)
+	runtime.hp = maxi(_minimum_hp(), runtime.hp - actual_damage)
 	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.38, 0.32) if is_counter_break else Color.WHITE)
 	if effect.is_launcher:
 		animator.impulse_squash(0.76, 1.28)
@@ -1007,7 +1021,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
 			attacker_hitstop = maxi(attacker_hitstop, 9 if is_elite() else 5)
 			animator.trigger_hit_flash(5, Color(1.0, 0.86, 0.26, 1.0))
-		elif has_super_armor_poise() and not is_counter_break:
+		elif runtime.hp > 0 and has_super_armor_poise() and not is_counter_break:
 			runtime.hitstop_frames = maxi(runtime.hitstop_frames, mini(3, effect.hitstop_frames))
 			return {
 				"launched": false, "poise_broken": false, "armor_held": true,
@@ -1158,9 +1172,12 @@ func _draw() -> void:
 	# Floating status bars (HP + segmented Poise + Poise-Broken / Back-Weakpoint / Counter-Telegraph markers)
 	var bar_w := 70.0
 	var top_y := -130.0 if archetype == Archetype.ARMORED_GUARD else -118.0
-	_draw_vitality(bar_w, top_y)
+	if show_overhead_health:
+		_draw_vitality(bar_w, top_y)
+	else:
+		top_y = -168.0
 
-	if runtime.max_poise > 0:
+	if runtime.max_poise > 0 and (show_overhead_health or runtime.poise_broken_frames > 0):
 		draw_rect(Rect2(-bar_w * 0.5 - 1.0, top_y + 8.0, bar_w + 2.0, 7.0), Color(0.04, 0.05, 0.08, 0.90), true)
 		if runtime.poise > 0:
 			var poise_ratio := clampf(float(runtime.poise) / float(runtime.max_poise), 0.0, 1.0)

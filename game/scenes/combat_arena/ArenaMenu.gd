@@ -23,6 +23,8 @@ var kills := 0
 var dodges := 0
 var best_combo := 0
 var cleared := 0
+var bosses := 0
+var retry_label := ""
 var wave_time := 0.0
 var room_banner_title := ""
 var room_banner_sub := ""
@@ -53,6 +55,8 @@ func reset_record() -> void:
 	dodges = 0
 	best_combo = 0
 	cleared = 0
+	bosses = 0
+	retry_label = ""
 	wave_time = 0
 	room_banner_title = ""
 	room_banner_sub = ""
@@ -74,6 +78,8 @@ func open(next: Page, index: int, mode: int) -> void:
 			options.append(["返回", "back"])
 		Page.PAUSE:
 			options = [["继续战斗", "resume"], ["招式卷轴", "scroll"], ["自创连段", "workshop"], ["重新挑战", "retry"]]
+			if mode == 9:
+				options[3][0] = retry_label
 			if mode == 1:
 				options.append(["结束练习", "record"])
 			options.append(["返回主菜单", "title"])
@@ -81,6 +87,8 @@ func open(next: Page, index: int, mode: int) -> void:
 			options = [["留在演武场", "back"], ["确认退出", "exit"]]
 		Page.RESULT:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
+			if mode == 9:
+				options[0][0] = "重闯首章" if outcome == "胜利" else retry_label
 	selected = clampi(index, 0, maxi(0, options.size() - 1))
 	queue_redraw()
 
@@ -276,7 +284,8 @@ func _draw() -> void:
 				_text(room_banner_title, 640, 148, 38, Color(IVORY, ba), _title, true)
 				_text(room_banner_sub, 640, 182, 16, Color(GOLD, ba * 0.92), _body, true)
 			elif wave_time > 0:
-				_text("第 %d 波   清场" % cleared, 640, 145, 32, Color(GOLD, minf(wave_time * 5, 1)), _title, true)
+				var message := "结界已解  ·  向右前行" if _mode == 9 else "第 %d 波   清场" % cleared
+				_text(message, 640, 145, 32, Color(GOLD, minf(wave_time * 5, 1)), _title, true)
 		Page.FINISH:
 			_draw_cinema(pad)
 	for i in range(options.size()):
@@ -359,6 +368,8 @@ func _draw_record() -> void:
 	var label: String = MODES[_mode]
 	if _mode == 5:
 		label += "    ·    已过 %d / 3 波" % cleared
+	elif _mode == 9:
+		label += "    ·    击败首领 %d / 3" % bosses
 	_text(label, 640, 133, 20, GOLD, _body, true)
 	_text(outcome, 640, 244, 90, Color("ff8d77") if outcome == "败北" else IVORY, _title, true)
 	_rule(Vector2(640, 286), 766)

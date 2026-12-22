@@ -18,6 +18,8 @@ var _sheath_elapsed := -1.0
 var _sword := SwordReturn.new()
 var _victory_pending := false
 var _pending_chapter_room := -1
+var _checkpoint := {}
+var _retry_checkpoint := false
 
 
 func _ready() -> void:
@@ -30,6 +32,7 @@ func _ready() -> void:
 	arena.encounter_won.connect(_on_victory)
 	arena.wave_cleared.connect(_on_wave_cleared)
 	arena.chapter_room_entered.connect(_on_chapter_room_entered)
+	arena.chapter_boss_started.connect(_save_checkpoint)
 	arena.chapter_room_transition_requested.connect(_on_chapter_room_transition)
 	CombatDirector.combo_changed.connect(_on_combo)
 	CombatDirector.enemy_defeated.connect(_on_kill)
@@ -63,6 +66,7 @@ func _open(page: int, index := 0) -> void:
 
 
 func _change(page: int, mode := 0) -> void:
+	_retry_checkpoint = page == Page.BATTLE and mode == 0 and wave == 9 and menu.outcome != "胜利" and not _checkpoint.is_empty()
 	if mode > 0:
 		wave = mode
 	_destination = page
@@ -90,7 +94,19 @@ func _swap_scene() -> void:
 		CombatDirector.show_combo_guide = false
 		CombatDirector.show_debug_hud = false
 		CombatDirector.show_hitboxes = false
-		arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
+		if _retry_checkpoint:
+			var saved := _checkpoint
+			menu.elapsed = saved.elapsed
+			menu.kills = saved.kills
+			menu.best_combo = saved.best_combo
+			menu.dodges = saved.dodges
+			menu.cleared = saved.cleared
+			menu.bosses = saved.bosses
+			arena.retry_chapter(saved.room, saved.boss_wave, saved.hp)
+			_checkpoint = saved
+		else:
+			_checkpoint = {}
+			arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
 		# The world stays paused until the wipe clears, including the lake's parallax.
 		arena.camera_rig.force_update_scroll()
 		arena.arena_grid.sync_camera()
@@ -129,6 +145,8 @@ func _on_combo(count: int, _label: String) -> void:
 func _on_kill(enemy: Node, _pos: Vector2) -> void:
 	if is_fighting() and enemy.get_parent() == arena.enemy_container:
 		menu.kills += 1
+		if enemy is ChapterBoss:
+			menu.bosses += 1
 
 
 func _on_dodge(who: Node, _enemy: Node) -> void:
@@ -142,9 +160,20 @@ func _on_wave_cleared(stage: int) -> void:
 
 
 func _on_chapter_room_entered(room: CombatRoomData) -> void:
+	_save_checkpoint(-1)
 	menu.room_banner_title = room.room_title
 	menu.room_banner_sub = room.room_subtitle
 	menu.room_banner_time = 2.4
+
+
+func _save_checkpoint(boss_wave: int) -> void:
+	menu.retry_label = "再战首领" if boss_wave >= 0 else "重试本房"
+	menu.room_banner_time = 0
+	_checkpoint = {
+		"room": arena.chapter_room_index, "boss_wave": boss_wave, "hp": arena.player.runtime.hp,
+		"elapsed": menu.elapsed, "kills": menu.kills, "best_combo": menu.best_combo,
+		"dodges": menu.dodges, "cleared": menu.cleared, "bosses": menu.bosses,
+	}
 
 
 func _on_chapter_room_transition(next_room_idx: int) -> void:

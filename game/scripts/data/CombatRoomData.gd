@@ -118,7 +118,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 	]
 	r2.waves = [
 		{
-			"banner": "竹影回廊院 · 第 1/2 波",
+			"banner": "竹影回廊院 · 第 1/3 波",
 			"sub": "高台弓足轻锁瞄 · 借障子门挡箭或瞬步极限闪避箭矢反杀",
 			"color": Color(0.55, 0.94, 0.72),
 			"enemies": [
@@ -128,7 +128,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			],
 		},
 		{
-			"banner": "竹影回廊院 · 第 2/2 波",
+			"banner": "竹影回廊院 · 第 2/3 波",
 			"sub": "重甲步步紧逼 · 打碎火油铜盆铺设 3.5s 灼烧带持续削韧",
 			"color": Color(1.0, 0.62, 0.24),
 			"enemies": [
@@ -138,6 +138,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			],
 		},
 	]
+	r2.waves.append({"boss": ChapterBoss.Kind.WARDEN})
 	r2.biome_tint = Color(0.90, 1.02, 0.98)
 	r2.has_bamboo_mid = true
 	r2.has_fg_eaves = true
@@ -191,7 +192,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 	]
 	r3.waves = [
 		{
-			"banner": "垂檐登塔亭 · 第 1/2 波",
+			"banner": "垂檐登塔亭 · 第 1/3 波",
 			"sub": "双空战妖鸦盘旋俯冲 · 空中瞬闪追击或风路踩头瞬破韧坠落",
 			"color": Color(0.84, 0.72, 1.0),
 			"enemies": [
@@ -201,7 +202,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			],
 		},
 		{
-			"banner": "垂檐登塔亭 · 第 2/2 波",
+			"banner": "垂檐登塔亭 · 第 2/3 波",
 			"sub": "影武精英坐镇中路 · 借翠竹跳垫先斩 L2 弓手再破影步反击",
 			"color": Color(1.0, 0.56, 0.74),
 			"enemies": [
@@ -211,6 +212,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			],
 		},
 	]
+	r3.waves.append({"boss": ChapterBoss.Kind.KITE})
 	r3.biome_tint = Color(0.92, 0.90, 1.06)
 	r3.has_fg_eaves = true
 	rooms.append(r3)
@@ -247,8 +249,8 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			],
 		},
 		{
-			"banner": "绯月剑圣殿 · 绯月双影决战",
-			"sub": "终极影武双人白刃对决 · 清场触发收刀归鞘通关",
+			"banner": "绯月剑圣殿 · 双影护法",
+			"sub": "击败双影，迎战浪人剑圣",
 			"color": Color(1.0, 0.54, 0.68),
 			"enemies": [
 				{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": -260.0, "y": fy},
@@ -256,6 +258,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			],
 		},
 	]
+	r4.waves.append({"boss": ChapterBoss.Kind.SWORDMASTER})
 	r4.biome_tint = Color(1.08, 0.88, 0.94)
 	r4.has_fg_eaves = true
 	r4.has_torii_landmark = true

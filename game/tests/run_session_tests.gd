@@ -47,6 +47,8 @@ func _run() -> void:
 	# Survive the scene change to exercise the real startup path, including tree pause.
 	var tree := get_tree()
 	reparent(tree.root)
+	# Windowed runs must also start with a clean loadout and leave user:// untouched.
+	CustomComboManager.reset_for_tests()
 	tree.change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await tree.scene_changed
 	var arena := tree.current_scene as CombatArena
@@ -192,5 +194,111 @@ func _run() -> void:
 	_check(bgm_muted and not arena.bgm_player.is_muted, "F7 key toggles live BGM mute and unmute")
 	arena.bgm_player.clear_manual_override()
 	CustomComboManager.reset_for_tests()
+	await _test_chapter_duels(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
+
+
+func _test_chapter_duels(arena: CombatArena) -> void:
+	var actor := arena.player
+	var menu := arena.session.menu
+	var lethal := HitEffectData.new()
+	lethal.damage = 9999
+	lethal.poise_damage = 500
+	for room in [2, 4, 5]:
+		arena.load_chapter_room(room, false)
+		actor.position.x = -190
+		actor.runtime.hp = 38
+		await _frames(3)
+		for wave in range(2):
+			for enemy in arena.enemy_container.get_children():
+				enemy.receive_hit(lethal, 1, &"flash_counter")
+			await _frames(49 if wave == 0 else 96)
+		var boss := arena.enemy_container.get_child(0) as ChapterBoss
+		_check(boss != null and arena.room_locked and not arena.room_cleared, "Room %d locks until its solo duel is won" % room)
+		if boss == null:
+			return
+		_check(actor.runtime.hp == 65 and arena.combat_hud.boss == boss, "Duel restores low HP and binds boss HUD")
+		match room:
+			2:
+				var kills := menu.kills
+				await _frames(70)
+				_check(boss.move == ChapterBoss.Move.SWEEP and boss.get_upcoming_attack_rect().size.y < 60, "Warden opens with jumpable sweep")
+				_key(KEY_ESCAPE)
+				var windup := boss._state_frame
+				await _frames(12)
+				_check(boss._state_frame == windup and menu.options[3][0] == "再战首领", "Pause freezes the warning and offers duel restart")
+				_key(KEY_ESCAPE)
+				await _frames(40)
+				_check(actor.runtime.hp == 48, "Sweep hits once across active frames")
+				actor.receive_hit(lethal, 1)
+				await _frames(95)
+				_check(menu.page == Page.RESULT and menu.options[0][0] == "再战首领", "Duel defeat offers checkpoint")
+				_key(KEY_ENTER)
+				await _frames(35)
+				boss = arena.enemy_container.get_child(0) as ChapterBoss
+				_check(boss != null and arena.room_locked and menu.kills == kills and actor.runtime.hp == 65, "Retry skips escorts, restores record and HP")
+				await _frames(74)
+				actor.inject_test_input(&"jump")
+				await _frames(32)
+				_check(actor.runtime.hp == 65, "Jump clears sweep")
+			4:
+				await _frames(65)
+				var marked := boss.get_upcoming_attack_rect()
+				_check(boss.is_air_chase_target() and marked.has_point(actor.position - Vector2(0, 40)), "Kite locks the landing and allows aerial chase")
+				actor.position.x += 270
+				await _frames(34)
+				_check(boss.hitbox.active and boss.hitbox.get_world_rect().get_center().distance_to(marked.get_center()) < 2 and actor.runtime.hp == 65, "Dive lands on the warning after player escapes")
+				for i in range(165):
+					if arena.projectile_container.get_child_count() > 0:
+						break
+					await _frames(1)
+				_check(arena.projectile_container.get_child_count() == 3, "Kite follows dive with three feather darts")
+				if arena.projectile_container.get_child_count() == 3:
+					var dart := arena.projectile_container.get_child(1) as Projectile
+					_check(dart.kind == Projectile.Kind.FEATHER_DART and dart.deflect_by_player(actor), "Feather fan can be reflected")
+			5:
+				_check(boss.runtime.poise == 140 and boss.get_break_exec_threshold() == 0, "Swordmaster resists early execution")
+				boss.apply_burn_tick(9999, 10)
+				await _frames(4)
+				_check(boss.phase == 2 and boss.runtime.hp == 380 and arena.room_locked, "Burn cannot skip blood moon phase")
+				_check(arena.hazard_container.get_child_count() == 2 and boss.get_break_exec_threshold() == 10, "Phase change lights both flanks and enables execution")
+				await _frames(66)
+				_check(boss.move == ChapterBoss.Move.MOON and not boss.get_upcoming_attack_rect().has_point(Vector2(480, CombatArena.PLATFORM_Y)), "Blood moon spares the platforms")
+				for i in range(50):
+					if boss._state_frame >= boss.telegraph_frames - 4:
+						break
+					await _frames(1)
+				actor.inject_test_input(&"dash", Vector2i.RIGHT)
+				await _frames(3)
+				_check(actor.state == PlayerController.State.PERFECT_DODGE_WINDOW, "Blood moon allows perfect dodge")
+				_key(KEY_R)
+				await _frames(35)
+				boss = arena.enemy_container.get_child(0) as ChapterBoss
+				_check(boss.phase == 1 and arena.hazard_container.get_child_count() == 0 and menu.bosses == 2, "Restart clears fire and phase state")
+				boss.receive_hit(lethal, 1, &"flash_counter")
+				await _frames(54)
+				_check(boss.phase == 2 and boss.state != EnemyController.State.DEAD, "Direct overkill cannot skip phase two")
+				var dives := 0
+				var previous_id := -1
+				for i in range(320):
+					if boss.move == ChapterBoss.Move.DIVE and boss.hitbox.active and boss.hitbox.attack_instance_id != previous_id:
+						previous_id = boss.hitbox.attack_instance_id
+						dives += 1
+						if dives == 3:
+							break
+					await _frames(1)
+				_check(dives == 3, "Blood moon chains three distinct aerial attacks")
+		boss.receive_hit(lethal, 1, &"flash_counter")
+		await _frames(5)
+		_check(arena.room_cleared and not arena.room_locked, "Room %d unlocks on boss defeat" % room)
+		if room != 5:
+			_check(arena.session.is_fighting(), "Midboss never triggers chapter result")
+			_check(arena.projectile_container.get_child_count() == 0, "No stray projectiles after unlocking")
+	_check(menu.page == Page.FINISH and menu.bosses == 3, "Only swordmaster victory triggers final cinematic")
+	_key(KEY_ENTER)
+	await _frames(35)
+	_check(menu.page == Page.RESULT and menu.outcome == "胜利" and menu.options[0][0] == "重闯首章", "Chapter victory offers a fresh run")
+	_key(KEY_ENTER)
+	await _frames(35)
+	_check(arena.chapter_room_index == 0 and menu.bosses == 0 and menu.kills == 0, "New run forgets checkpoint and scores")

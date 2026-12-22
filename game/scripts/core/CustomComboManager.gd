@@ -94,6 +94,7 @@ const SKILL_META: Dictionary = {
 }
 
 static var _loaded: bool = false
+static var _test_mode := false
 static var preset_id: StringName = &"default"
 static var hero_pack_id: StringName = &"ronin_mh3"
 static var skill_i_id: StringName = &"skill_thunder_flash"
@@ -112,6 +113,7 @@ static func ensure_loaded() -> void:
 
 
 static func reset_for_tests() -> void:
+	_test_mode = true
 	_loaded = true
 	preset_id = &"default"
 	hero_pack_id = &"ronin_mh3"
@@ -500,7 +502,7 @@ static func compute_chain_stats(chain: Array, moves: Dictionary) -> Dictionary:
 
 
 static func save_to_disk() -> void:
-	if DisplayServer.get_name() == "headless":
+	if _test_mode or DisplayServer.get_name() == "headless":
 		return
 	var payload := {
 		"preset_id": String(preset_id),
