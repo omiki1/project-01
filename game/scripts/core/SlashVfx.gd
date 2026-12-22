@@ -147,6 +147,8 @@ func _ready() -> void:
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
 	CombatDirector.player_healed.connect(_on_player_healed)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.item_used.connect(_on_item_used)
+	CombatDirector.ultimate_casted.connect(_on_ultimate_casted)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
@@ -449,6 +451,46 @@ func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_s
 			spawn_sprite_fx(&"slash_phantom_arc", pos, 1, Vector2(1.7, 1.7), 0.0, 0.26, col)
 		&"skill_iaido_judgement":
 			spawn_sprite_fx(&"hit_star_explode", pos, 1, Vector2(1.5, 1.5), 0.0, 0.26, col)
+
+
+func _on_item_used(actor: Node, item_id: StringName, _rem: int) -> void:
+	if not (actor is Node2D):
+		return
+	var pos := (actor as Node2D).global_position + Vector2(0.0, -54.0)
+	var meta := ProgressionManager.get_item_meta(item_id)
+	var col: Color = meta.get("color", Color("54f0a8"))
+	spawn_shockwave(pos, 148.0 if item_id == &"item_thunder_talisman" else 92.0, col, 0.28)
+	spawn_spark_burst(pos, Vector2(0.0, -210.0), 16, Color(1.0, 0.98, 0.90), col)
+	if item_id == &"item_thunder_talisman":
+		spawn_sprite_fx(&"fx_fire_burst", pos + Vector2(0.0, 12.0), 1, Vector2(2.1, 2.1), 0.0, 0.34, col)
+		spawn_sprite_fx(&"fx_lightning_bolt", pos + Vector2(0.0, -24.0), 1, Vector2(1.5, 1.6), 0.0, 0.28, Color("ffd866"))
+	elif item_id == &"item_whetstone_oil":
+		spawn_glint_star(pos, Color(1.0, 0.96, 0.80), col, 72.0, 0.26)
+		spawn_sprite_fx(&"fx_fire_burst", pos, 1, Vector2(1.3, 1.3), 0.0, 0.26, col)
+	elif item_id == &"item_wind_incense":
+		spawn_sprite_fx(&"hit_burst_ring", pos, 1, Vector2(1.5, 1.5), 0.0, 0.26, col)
+
+
+func _on_ultimate_casted(actor: Node, ult_id: StringName) -> void:
+	if not (actor is Node2D):
+		return
+	var pos := (actor as Node2D).global_position + Vector2(0.0, -56.0)
+	var meta := ProgressionManager.get_ultimate_meta(ult_id)
+	var col: Color = meta.get("color", Color("ff4d6d"))
+	spawn_shockwave(pos, 168.0, col, 0.36)
+	spawn_shockwave(pos, 96.0, Color(1.0, 0.98, 0.90), 0.24)
+	spawn_glint_star(pos, Color.WHITE, col, 96.0, 0.28)
+	spawn_spark_burst(pos, Vector2(0.0, -240.0), 22, Color(1.0, 0.98, 0.90), col)
+	match ult_id:
+		&"ult_ronin_flash":
+			spawn_sprite_fx(&"fx_lightning_bolt", pos + Vector2(0.0, -28.0), 1, Vector2(1.7, 1.8), 0.0, 0.30, col)
+		&"ult_boss_warden":
+			spawn_sprite_fx(&"fx_fire_burst", pos + Vector2(0.0, 14.0), 1, Vector2(2.4, 2.2), 0.0, 0.38, col)
+		&"ult_boss_kite":
+			spawn_sprite_fx(&"hit_burst_ring", pos, 1, Vector2(1.85, 1.85), 0.0, 0.32, col)
+		&"ult_boss_swordmaster":
+			spawn_sprite_fx(&"slash_phantom_arc", pos, 1, Vector2(2.2, 2.2), 0.0, 0.34, col)
+			spawn_sprite_fx(&"hit_crimson_splash", pos, 1, Vector2(1.8, 1.8), 0.0, 0.32, col)
 
 
 func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:

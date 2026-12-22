@@ -33,6 +33,8 @@ func find_next_move(
 			continue
 		if not _matches_direction(edge.direction_filter, dir_snapshot, facing):
 			continue
+		if not ProgressionManager.is_move_unlocked(edge.to_move_id):
+			continue
 		if edge.priority > best_priority:
 			best_priority = edge.priority
 			best_move = edge.to_move_id

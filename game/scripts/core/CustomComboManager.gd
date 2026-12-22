@@ -431,7 +431,7 @@ static func resolve_next_step(
 		var chain_is_air := active_chain_id == &"air_light"
 		if next_idx < chain.size() and chain_is_air == (not is_grounded):
 			var next_step: Dictionary = chain[next_idx]
-			if next_step["input"] == input_action:
+			if next_step["input"] == input_action and ProgressionManager.is_move_unlocked(next_step["move_id"]):
 				return {
 					"move_id": next_step["move_id"],
 					"chain_id": active_chain_id,
@@ -449,7 +449,7 @@ static func resolve_next_step(
 			start_chain_id = &"ground_heavy"
 		if start_chain_id != &"":
 			var chain: Array = chains.get(start_chain_id, [])
-			if not chain.is_empty():
+			if not chain.is_empty() and ProgressionManager.is_move_unlocked(chain[0]["move_id"]):
 				return {
 					"move_id": chain[0]["move_id"],
 					"chain_id": start_chain_id,

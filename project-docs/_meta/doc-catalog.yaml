@@ -181,6 +181,15 @@ documents:
     canonical: true
     updated: "2026-12-21"
 
+  - id: iter-build-tree-boss-ult-15stages-20261222
+    title: 零数值膨胀招式树、I/O 道具必杀重构与首章 15 关构筑设计
+    type: iteration-design
+    topic: build-tree-boss-ult-15stages
+    path: project-docs/iterations/构筑系统与首章15关方案/2026-12-22-零数值招式树与首领必杀构筑设计.md
+    status: active
+    canonical: true
+    updated: "2026-12-22"
+
   # ── deploy/ 运维与环境配置 ───────────────────────────────────────────────
   - id: deploy-godot4-local-dev-env-20261221
     title: Godot 4.8 本地开发与测试环境配置

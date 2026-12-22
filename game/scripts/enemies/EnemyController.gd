@@ -927,7 +927,7 @@ func get_break_exec_threshold() -> int:
 	return 0
 
 
-func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO) -> Dictionary:
+func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO, extra_poise_mult: float = 1.0) -> Dictionary:
 	if state == State.KNOCKDOWN:
 		if not effect.hits_otg or _otg_used:
 			return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
@@ -984,7 +984,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	# Heavy iron armor resists mindless frontal light-spam poise chipping (rewards heavy/breaker/counter/back-break/skills!)
 	if poise_mult == 1.0 and runtime.max_poise >= 60 and move_id in [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"]:
 		poise_mult = 0.45
-	var effective_poise_dmg := int(round(float(effect.poise_damage + bonus_poise) * poise_mult))
+	var effective_poise_dmg := int(round(float(effect.poise_damage + bonus_poise) * poise_mult * extra_poise_mult))
 
 	# Armored Guard Mitigation (0.45x while super-armor holds) vs Poise-Broken Amplification (1.35x)
 	# Creates a clean 3.0x DPS incentive rewarding intentional poise-break over mindless light-mashing!

@@ -69,8 +69,12 @@ var _custom_chain_id: StringName = &""
 var _custom_step_idx: int = -1
 var skill_i_cd: float = 0.0
 var skill_o_cd: float = 0.0
-var skill_i_max_cd: float = 3.5
-var skill_o_max_cd: float = 5.0
+var skill_i_max_cd: float = 1.2
+var skill_o_max_cd: float = 2.0
+var ultimate_gauge: float = 100.0
+var whetstone_buff_timer: float = 0.0
+var wind_incense_timer: float = 0.0
+var iron_armor_timer: float = 0.0
 var _last_skill_slot: StringName = &""
 var _segment_vfx_fired: Dictionary = {}
 var _startup_glint_fired: bool = false
@@ -217,6 +221,9 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	_dash_cooldown_frames = 0
 	skill_i_cd = 0.0
 	skill_o_cd = 0.0
+	whetstone_buff_timer = 0.0
+	wind_incense_timer = 0.0
+	iron_armor_timer = 0.0
 	_last_skill_slot = &""
 	_drop_through_frames = 0
 	_double_jump_spin_frames = 0
@@ -361,6 +368,12 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 		skill_i_cd = maxf(0.0, skill_i_cd - delta * flow_cd)
 	if skill_o_cd > 0.0:
 		skill_o_cd = maxf(0.0, skill_o_cd - delta * flow_cd)
+	if whetstone_buff_timer > 0.0:
+		whetstone_buff_timer = maxf(0.0, whetstone_buff_timer - delta)
+	if wind_incense_timer > 0.0:
+		wind_incense_timer = maxf(0.0, wind_incense_timer - delta)
+	if iron_armor_timer > 0.0:
+		iron_armor_timer = maxf(0.0, iron_armor_timer - delta)
 
 	# Variable jump height on early button release (live input only so tests stay deterministic)
 	if read_live_input and state == State.JUMP_RISE and velocity.y < -220.0 and Input.is_action_just_released("jump"):
@@ -420,6 +433,12 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 func _update_iaido_charge(holding_heavy: bool, heavy_just_released: bool) -> void:
 	# Allow continuous Hold-K charging seamlessly across IDLE, RUN, and ANY grounded attack!
 	# Mid-combo charging accelerates to 12 frames (0.20s) so JJ+HoldK+TapK and JJJ+HoldK feel razor-snappy.
+	if not ProgressionManager.is_move_unlocked(&"ground_iaido_hold_y"):
+		_iaido_charge_frames = 0
+		_iaido_charge_ready_fired = false
+		_pending_iaido_release = false
+		animator.set_charge_glow(0.0)
+		return
 	var already_iaido := current_move != null and current_move.move_id == &"ground_iaido_hold_y"
 	var in_attack := state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.ATTACK_RECOVERY]
 	var can_charge := runtime.is_grounded and not already_iaido and state in [
@@ -482,11 +501,11 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 		animator.set_facing(runtime.facing)
 	_prev_move_dir_x = new_dir_x
 
-	# Priority: Dash > Ready I/O Active Skill > Jump / Enemy Step > Heavy > Light
+	# Priority: Dash > Ready Quick Item (I) / Full-Gauge Ultimate (O) > Jump / Enemy Step > Heavy > Light
 	var loco_actions: Array[StringName] = [&"dash"]
-	if skill_i_cd <= 0.0:
+	if _can_use_item():
 		loco_actions.append(&"skill_i")
-	if skill_o_cd <= 0.0:
+	if _can_cast_ultimate():
 		loco_actions.append(&"skill_o")
 	loco_actions.append_array([&"jump", &"attack_heavy", &"attack_light"])
 	var buffered := input_buffer.peek_highest_priority(loco_actions)
@@ -1071,72 +1090,80 @@ func _end_current_move() -> void:
 func _enter_attack_recovery_after_land() -> void:
 	if current_move == null:
 		return
-	if current_move.move_id == &"skill_meteor_drop":
-		_trigger_meteor_land_shockwave()
+	if current_move.move_id in [&"skill_meteor_drop", &"ult_boss_kite"]:
+		_trigger_meteor_land_shockwave(current_move.move_id)
 	move_frame = current_move.startup_frames + current_move.active_frames
 	hitbox.deactivate()
 	if slash_vfx != null:
 		slash_vfx.spawn_dust_ring(global_position, 1.35)
 
 
+func add_ultimate_gauge(base_amount: float) -> void:
+	if base_amount <= 0.0:
+		return
+	var flow_mult := CombatDirector.get_flow_cooldown_scale()
+	var incense_mult := 1.65 if wind_incense_timer > 0.0 else 1.0
+	ultimate_gauge = clampf(ultimate_gauge + base_amount * flow_mult * incense_mult, 0.0, 100.0)
+
+
+func _can_use_item() -> bool:
+	return skill_i_cd <= 0.0 and ProgressionManager.get_item_charges() > 0
+
+
+func _can_cast_ultimate() -> bool:
+	return skill_o_cd <= 0.0 and ultimate_gauge >= 100.0
+
+
 func _try_cast_buffered_skill(is_cancel: bool) -> bool:
 	var ready_actions: Array[StringName] = []
-	if skill_i_cd <= 0.0:
+	if _can_use_item():
 		ready_actions.append(&"skill_i")
-	if skill_o_cd <= 0.0:
+	if _can_cast_ultimate():
 		ready_actions.append(&"skill_o")
 	if ready_actions.is_empty():
 		return false
 	var entry := input_buffer.peek_highest_priority(ready_actions)
 	if entry == null:
 		return false
-	var slot: StringName = &"i" if entry.action == &"skill_i" else &"o"
-	var skill_id := CustomComboManager.get_skill_for_slot(slot)
-	if not moves.has(skill_id):
+	if entry.action == &"skill_i":
+		return _execute_quick_item(entry)
+	return _execute_boss_ultimate(entry, is_cancel)
+
+
+func _execute_quick_item(entry: InputBuffer.Entry) -> bool:
+	var item_id := ProgressionManager.equipped_item_id
+	if not ProgressionManager.consume_item_charge(item_id):
 		return false
-
-	# Check I <-> O Skill Chain Synergy (canceling one skill into the other refunds 0.6s CD!)
-	var is_synergy := is_cancel and current_move != null and current_move.category == MoveData.MoveCategory.ACTIVE_SKILL and _last_skill_slot != &"" and _last_skill_slot != slot
-	if is_synergy:
-		if _last_skill_slot == &"i":
-			skill_i_cd = maxf(0.0, skill_i_cd - 0.6)
-		else:
-			skill_o_cd = maxf(0.0, skill_o_cd - 0.6)
-
 	input_buffer.consume_entry(entry)
-	if entry.direction_snapshot.x != 0:
-		runtime.facing = entry.direction_snapshot.x
-		animator.set_facing(runtime.facing)
-
-	var meta := CustomComboManager.get_skill_meta(skill_id)
-	var cd_val := float(meta.get("cd", 4.0))
-	if slot == &"i":
-		skill_i_max_cd = cd_val
-		skill_i_cd = cd_val
-	else:
-		skill_o_max_cd = cd_val
-		skill_o_cd = cd_val
-
-	if current_move != null:
-		_end_current_move()
-	_last_skill_slot = slot
-	_execute_skill_special_onset(skill_id)
-	_start_move(skill_id)
-	var sk_col: Color = meta.get("color", Color.CYAN)
+	var meta := ProgressionManager.get_item_meta(item_id)
+	var cd_val := float(meta.get("cd", 1.2))
+	skill_i_max_cd = cd_val
+	skill_i_cd = cd_val
+	var item_col: Color = meta.get("color", Color("54f0a8"))
 	if animator != null:
-		animator.trigger_aura(sk_col, 0.45)
-	if afterimage_pool != null and animator != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(sk_col.r, sk_col.g, sk_col.b, 0.88), 0.24, Vector2(-float(runtime.facing) * 85.0, 0.0))
-	CombatDirector.skill_casted.emit(self, slot, skill_id, is_synergy)
-	return true
+		animator.trigger_aura(item_col, 0.45)
 
-
-func _execute_skill_special_onset(skill_id: StringName) -> void:
-	match skill_id:
-		&"skill_moon_vortex":
-			# Magnetic 260px vacuum pulling nearby enemies straight into the cyclone!
+	match item_id:
+		&"item_tea_elixir":
+			var before_hp := runtime.hp
+			runtime.hp = mini(runtime.max_hp, runtime.hp + 38)
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 12)
+			var healed := runtime.hp - before_hp
+			CombatDirector.player_healed.emit(maxi(1, healed), global_position + Vector2(0.0, -56.0))
+		&"item_thunder_talisman":
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 8)
+			CombatDirector.camera_impulse_requested.emit(0.56, 0.05, 0.0, Vector2(float(runtime.facing) * 14.0, -4.0))
+			CombatDirector.boss_ult_hazard_requested.emit(global_position + Vector2(float(runtime.facing) * 90.0, 0.0), runtime.facing, &"talisman_fire")
 			if enemy_container != null:
-				var pull_center := global_position + Vector2(float(runtime.facing) * 56.0, 0.0)
+				var tal_eff := HitEffectData.new()
+				tal_eff.damage = 24
+				tal_eff.poise_damage = 55
+				tal_eff.hitstun_frames = 24
+				tal_eff.hitstop_frames = 4
+				tal_eff.ground_knockback = Vector2(210.0, -110.0)
+				tal_eff.air_knockback = Vector2(180.0, -250.0)
+				tal_eff.camera_shake_trauma = 0.44
+				tal_eff.camera_punch_px = 12.0
 				for child: Node in enemy_container.get_children():
 					if not (child is EnemyController):
 						continue
@@ -1144,51 +1171,216 @@ func _execute_skill_special_onset(skill_id: StringName) -> void:
 					if e.state == EnemyController.State.DEAD:
 						continue
 					if e.global_position.distance_to(global_position) <= 265.0:
-						e.global_position.x = lerpf(e.global_position.x, pull_center.x, 0.55)
-						e.reset_physics_interpolation()
-		&"skill_blade_tempest":
-			# Defensive gale heals +15 HP and refreshes mid-air mobility!
-			var before_hp := runtime.hp
-			runtime.hp = mini(runtime.max_hp, runtime.hp + 15)
-			var healed := runtime.hp - before_hp
+						var dir := 1 if e.global_position.x >= global_position.x else -1
+						var out := e.receive_hit(tal_eff, dir, &"item_thunder_talisman", global_position)
+						if not bool(out.get("ignored", false)):
+							CombatDirector.record_player_hit(self, e, tal_eff, &"item_thunder_talisman", "破甲雷火符", e.global_position + Vector2(0.0, -52.0), dir, out)
+		&"item_wind_incense":
 			runtime.air_dash_remaining = 1
 			runtime.air_jumps_remaining = 1
 			runtime.air_combo_used = false
-			if healed > 0:
-				CombatDirector.player_healed.emit(healed, global_position + Vector2(0.0, -56.0))
-		&"skill_meteor_drop":
-			# Leap high if grounded so the player arcs up and slams straight down!
+			wind_incense_timer = 8.0
+			ultimate_gauge = clampf(ultimate_gauge + 35.0, 0.0, 100.0)
+		&"item_whetstone_oil":
+			whetstone_buff_timer = 10.0
+		&"item_lantern_bomb":
+			# One-time Lantern Prop Drop: 300px ember blast (36 dmg + 70 poise + launch!)
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 10)
+			CombatDirector.camera_impulse_requested.emit(0.70, 0.07, 0.0, Vector2(0.0, -14.0))
+			if enemy_container != null:
+				var bomb_eff := HitEffectData.new()
+				bomb_eff.damage = 36
+				bomb_eff.poise_damage = 70
+				bomb_eff.hitstun_frames = 26
+				bomb_eff.hitstop_frames = 6
+				bomb_eff.is_launcher = true
+				bomb_eff.launch_velocity = Vector2(120.0, -540.0)
+				bomb_eff.ground_knockback = Vector2(220.0, -320.0)
+				bomb_eff.air_knockback = Vector2(200.0, -360.0)
+				bomb_eff.camera_shake_trauma = 0.56
+				bomb_eff.camera_punch_px = 16.0
+				for child: Node in enemy_container.get_children():
+					if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
+						var e := child as EnemyController
+						if e.global_position.distance_to(global_position) <= 305.0:
+							var dir := 1 if e.global_position.x >= global_position.x else -1
+							var out := e.receive_hit(bomb_eff, dir, &"item_lantern_bomb", global_position)
+							if not bool(out.get("ignored", false)):
+								CombatDirector.record_player_hit(self, e, bomb_eff, &"item_lantern_bomb", "灯火爆炎珠", e.global_position + Vector2(0.0, -52.0), dir, out)
+		&"item_oil_gourd":
+			# One-time Oil Brazier Drop: twin blazing fire zones + 8s fire whetstone buff!
+			whetstone_buff_timer = maxf(whetstone_buff_timer, 8.0)
+			CombatDirector.boss_ult_hazard_requested.emit(global_position, runtime.facing, &"warden_flames")
+		&"item_paper_decoy":
+			# One-time Shoji Screen Drop: instant 0.56s Bullet-Time + 24f invuln + 25 Resolve!
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 24)
+			ultimate_gauge = clampf(ultimate_gauge + 25.0, 0.0, 100.0)
+			CombatDirector.trigger_perfect_dodge_slowmo(self, self, 0.56, 0.18)
+		&"item_boss_warden_bell":
+			# Boss Relic (Warden): 6s Super-Armor + 50% DR + 280px 65-poise flame ring!
+			iron_armor_timer = 6.0
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 12)
+			CombatDirector.camera_impulse_requested.emit(0.68, 0.07, 0.0, Vector2(0.0, 10.0))
+			if enemy_container != null:
+				var bell_eff := HitEffectData.new()
+				bell_eff.damage = 28
+				bell_eff.poise_damage = 65
+				bell_eff.hitstun_frames = 26
+				bell_eff.hitstop_frames = 6
+				bell_eff.ground_knockback = Vector2(280.0, -140.0)
+				bell_eff.air_knockback = Vector2(240.0, -240.0)
+				for child: Node in enemy_container.get_children():
+					if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
+						var e := child as EnemyController
+						if e.global_position.distance_to(global_position) <= 285.0:
+							var dir := 1 if e.global_position.x >= global_position.x else -1
+							var out := e.receive_hit(bell_eff, dir, &"item_boss_warden_bell", global_position)
+							if not bool(out.get("ignored", false)):
+								CombatDirector.record_player_hit(self, e, bell_eff, &"item_boss_warden_bell", "镇狱焚灯铃", e.global_position + Vector2(0.0, -52.0), dir, out)
+		&"item_boss_kite_plume":
+			# Boss Relic (Kite): 3 piercing feathers + sky lift + air mobility reset + 30 Resolve!
+			runtime.air_dash_remaining = 1
+			runtime.air_jumps_remaining = 1
+			runtime.air_combo_used = false
+			ultimate_gauge = clampf(ultimate_gauge + 30.0, 0.0, 100.0)
+			velocity.y = minf(velocity.y, -420.0)
+			runtime.is_grounded = false
+			_spawn_boss_item_plumes()
+		&"item_boss_crimson_seal":
+			# Boss Relic (Swordmaster): +65 Resolve + 0.48s Bullet-Time + 12s Fire Whetstone!
+			ultimate_gauge = clampf(ultimate_gauge + 65.0, 0.0, 100.0)
+			whetstone_buff_timer = maxf(whetstone_buff_timer, 12.0)
+			runtime.invuln_frames = maxi(runtime.invuln_frames, 18)
+			CombatDirector.trigger_perfect_dodge_slowmo(self, self, 0.48, 0.20)
+
+	CombatDirector.item_used.emit(self, item_id, ProgressionManager.get_item_charges(item_id))
+	return true
+
+
+func _spawn_boss_item_plumes() -> void:
+	if projectile_container == null:
+		return
+	var base_dir := Vector2(float(runtime.facing), 0.08).normalized()
+	for ang: float in [-0.24, 0.0, 0.24]:
+		var dart := Projectile.new()
+		dart.kind = Projectile.Kind.FEATHER_DART
+		dart.reflected_by_player = true
+		dart.dodged_by_player = true
+		dart.custom_reflected_damage = 16
+		dart.custom_reflected_poise = 22
+		dart.velocity = base_dir.rotated(ang) * 800.0
+		dart.target_player = self
+		dart.enemy_container = enemy_container
+		dart.prop_container = prop_container
+		dart.slash_vfx = slash_vfx
+		dart.arena_half_width = arena_half_width
+		dart.global_position = global_position + Vector2(float(runtime.facing) * 24.0, -64.0)
+		projectile_container.add_child(dart)
+
+
+func _execute_boss_ultimate(entry: InputBuffer.Entry, _is_cancel: bool) -> bool:
+	var ult_id := ProgressionManager.equipped_ultimate_id
+	if not moves.has(ult_id):
+		return false
+	input_buffer.consume_entry(entry)
+	if entry.direction_snapshot.x != 0:
+		runtime.facing = entry.direction_snapshot.x
+		animator.set_facing(runtime.facing)
+	ultimate_gauge = 0.0
+	skill_o_max_cd = 2.0
+	skill_o_cd = 2.0
+	runtime.invuln_frames = maxi(runtime.invuln_frames, 22)
+
+	if current_move != null:
+		_end_current_move()
+	_last_skill_slot = &"o"
+	_execute_ultimate_special_onset(ult_id)
+	_start_move(ult_id)
+	var meta := ProgressionManager.get_ultimate_meta(ult_id)
+	var u_col: Color = meta.get("color", Color("ff617a"))
+	if animator != null:
+		animator.trigger_aura(u_col, 0.65)
+	if afterimage_pool != null and animator != null:
+		afterimage_pool.spawn_ghost(animator.sprite, Color(u_col.r, u_col.g, u_col.b, 0.92), 0.30, Vector2(-float(runtime.facing) * 90.0, 0.0))
+	CombatDirector.ultimate_casted.emit(self, ult_id)
+	CombatDirector.skill_casted.emit(self, &"o", ult_id, false)
+	return true
+
+
+func _execute_ultimate_special_onset(ult_id: StringName) -> void:
+	match ult_id:
+		&"ult_ronin_flash":
+			if slash_vfx != null:
+				var aim := global_position + Vector2(float(runtime.facing) * 160.0, -56.0)
+				slash_vfx.schedule_delayed_cut(aim + Vector2(0.0, -14.0), 0.55 * float(runtime.facing), 260.0, Color.WHITE, Color("46e8ff"), runtime.facing, 0.08, 12)
+				slash_vfx.schedule_delayed_cut(aim + Vector2(0.0, 10.0), -0.48 * float(runtime.facing), 240.0, Color.WHITE, Color("ffd866"), runtime.facing, 0.14, 12)
+		&"ult_boss_warden":
+			# Signature Warden boss ultimate: twin blazing fire strips on both sides!
+			CombatDirector.boss_ult_hazard_requested.emit(global_position, runtime.facing, &"warden_flames")
+		&"ult_boss_kite":
+			# Signature Kite boss ultimate: soar skyward + unleash 5 piercing azure feather darts!
 			if runtime.is_grounded:
-				global_position.y -= 18.0
-				velocity.y = -470.0
+				global_position.y -= 24.0
+				velocity.y = -480.0
 				runtime.is_grounded = false
+			_spawn_kite_feather_volley()
+		&"ult_boss_swordmaster":
+			# Signature Swordmaster boss ultimate: crimson blood-moon tide + brief cinematic slow-mo + 3 cross-cuts!
+			CombatDirector.play_cinematic_slowmo(0.24, 0.30)
+			if slash_vfx != null:
+				var center := global_position + Vector2(float(runtime.facing) * 200.0, -58.0)
+				slash_vfx.schedule_delayed_cut(center + Vector2(-40.0, -18.0), 0.62 * float(runtime.facing), 320.0, Color("fff4d6"), Color("ff3b5c"), runtime.facing, 0.07, 14)
+				slash_vfx.schedule_delayed_cut(center + Vector2(20.0, 4.0), -0.54 * float(runtime.facing), 340.0, Color("fff4d6"), Color("ff4d6d"), runtime.facing, 0.13, 14)
+				slash_vfx.schedule_delayed_cut(center + Vector2(60.0, -8.0), 0.12 * float(runtime.facing), 380.0, Color.WHITE, Color("ff2848"), runtime.facing, 0.19, 16)
 
 
-func _trigger_meteor_land_shockwave() -> void:
+func _spawn_kite_feather_volley() -> void:
+	if projectile_container == null:
+		return
+	var base_dir := Vector2(float(runtime.facing), 0.22).normalized()
+	for ang: float in [-0.46, -0.23, 0.0, 0.23, 0.46]:
+		var dart := Projectile.new()
+		dart.kind = Projectile.Kind.FEATHER_DART
+		dart.reflected_by_player = true
+		dart.dodged_by_player = true
+		dart.custom_reflected_damage = 14
+		dart.custom_reflected_poise = 18
+		dart.velocity = base_dir.rotated(ang) * 760.0
+		dart.target_player = self
+		dart.enemy_container = enemy_container
+		dart.prop_container = prop_container
+		dart.slash_vfx = slash_vfx
+		dart.arena_half_width = arena_half_width
+		dart.global_position = global_position + Vector2(float(runtime.facing) * 24.0, -68.0)
+		projectile_container.add_child(dart)
+
+
+func _trigger_meteor_land_shockwave(move_id: StringName = &"ult_boss_kite") -> void:
 	CombatDirector.slam_impacted.emit(self, global_position)
 	CombatDirector.camera_impulse_requested.emit(0.76, 0.06, 0.0, Vector2(0.0, 18.0))
 	if enemy_container == null:
 		return
 	var aoe_eff := HitEffectData.new()
-	aoe_eff.damage = 22
-	aoe_eff.poise_damage = 36
+	aoe_eff.damage = 26 if move_id == &"ult_boss_kite" else 22
+	aoe_eff.poise_damage = 44 if move_id == &"ult_boss_kite" else 36
 	aoe_eff.hitstun_frames = 24
 	aoe_eff.hitstop_frames = 4
 	aoe_eff.is_launcher = true
-	aoe_eff.launch_velocity = Vector2(90.0, -440.0)
+	aoe_eff.launch_velocity = Vector2(90.0, -460.0)
 	aoe_eff.ground_knockback = Vector2(180.0, -320.0)
 	aoe_eff.air_knockback = Vector2(160.0, -360.0)
+	var label := "苍穹羽岚·裂地冲击" if move_id == &"ult_boss_kite" else "天降·陨星震波"
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
 		var e := child as EnemyController
 		if e.state == EnemyController.State.DEAD:
 			continue
-		if absf(e.global_position.x - global_position.x) <= 220.0 and absf(e.global_position.y - global_position.y) <= 130.0:
+		if absf(e.global_position.x - global_position.x) <= 240.0 and absf(e.global_position.y - global_position.y) <= 135.0:
 			var dir := 1 if e.global_position.x >= global_position.x else -1
-			var out := e.receive_hit(aoe_eff, dir, &"skill_meteor_drop", global_position)
+			var out := e.receive_hit(aoe_eff, dir, move_id, global_position)
 			if not bool(out.get("ignored", false)):
-				CombatDirector.record_player_hit(self, e, aoe_eff, &"skill_meteor_drop", "天降·陨星震波", e.global_position + Vector2(0.0, -48.0), dir, out)
+				CombatDirector.record_player_hit(self, e, aoe_eff, move_id, label, e.global_position + Vector2(0.0, -48.0), dir, out)
 
 
 func _can_jump() -> bool:
@@ -1457,6 +1649,7 @@ func try_clash_enemy_attack(enemy: EnemyController, enemy_rect: Rect2) -> bool:
 	runtime.hitstop_frames = maxi(runtime.hitstop_frames, 7)
 	skill_i_cd = maxf(0.0, skill_i_cd - 0.8)
 	skill_o_cd = maxf(0.0, skill_o_cd - 0.8)
+	add_ultimate_gauge(20.0)
 	_move_hit_confirmed = true
 	if animator != null:
 		animator.trigger_aura(Color(1.0, 0.90, 0.42), 0.40)
@@ -1480,6 +1673,7 @@ func try_deflect_projectile(proj: Projectile) -> bool:
 	runtime.hitstop_frames = maxi(runtime.hitstop_frames, 4)
 	skill_i_cd = maxf(0.0, skill_i_cd - 0.5)
 	skill_o_cd = maxf(0.0, skill_o_cd - 0.5)
+	add_ultimate_gauge(14.0)
 	if animator != null:
 		animator.trigger_aura(Color(0.32, 0.96, 1.0), 0.34)
 	CombatDirector.projectile_deflected.emit(self, proj, proj.global_position)
@@ -1523,23 +1717,28 @@ func _resolve_active_hitbox() -> void:
 		):
 			continue
 
-		var outcome: Dictionary = enemy.receive_hit(hitbox.current_effect, runtime.facing, hitbox.move_id, global_position)
+		var extra_poise := 1.5 if whetstone_buff_timer > 0.0 else 1.0
+		var outcome: Dictionary = enemy.receive_hit(hitbox.current_effect, runtime.facing, hitbox.move_id, global_position, extra_poise)
 		if bool(outcome.get("ignored", false)):
 			continue
+		if not String(hitbox.move_id).begins_with("ult_"):
+			add_ultimate_gauge(9.0 if hitbox.current_effect.hitstop_frames >= 5 else 5.0)
 		if not bool(outcome.get("armor_held", false)) or current_move == null or current_move.category != MoveData.MoveCategory.GROUND_LIGHT:
 			_move_hit_confirmed = true
 		if bool(outcome.get("launched", false)):
 			_move_launched_target = true
 		if bool(outcome.get("poise_broken", false)):
-			# Rapid poise-break reward: refresh air-dash & unlock instant launcher follow-up!
+			# Rapid poise-break reward: refresh air-dash & build Resolve gauge!
+			add_ultimate_gauge(14.0)
 			runtime.air_dash_remaining = 1
 			runtime.air_jumps_remaining = 1
 			runtime.air_combo_used = false
 		if bool(outcome.get("elite_executed", false)):
-			# Poise-Break Execution KO reward (6-hit Elite / 3-hit Mob): CD refund + aerial reset + aura!
+			# Poise-Break Execution KO reward: CD refund + Resolve gauge burst + aerial reset!
 			var cd_refund := 1.2 if bool(outcome.get("executed_is_elite", true)) else 0.6
 			skill_i_cd = maxf(0.0, skill_i_cd - cd_refund)
 			skill_o_cd = maxf(0.0, skill_o_cd - cd_refund)
+			add_ultimate_gauge(22.0 if bool(outcome.get("executed_is_elite", true)) else 14.0)
 			runtime.air_dash_remaining = 1
 			runtime.air_jumps_remaining = 1
 			runtime.air_combo_used = false
@@ -1612,6 +1811,7 @@ func _resolve_perfect_dodge_sensor() -> void:
 		if animator != null:
 			animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.56)
 		CombatDirector.trigger_perfect_dodge_slowmo(self, enemy)
+		add_ultimate_gauge(18.0)
 		CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.095)
 		return
 
@@ -1643,6 +1843,7 @@ func trigger_perfect_dodge_from_projectile(proj: Projectile) -> void:
 	if animator != null:
 		animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.56)
 	CombatDirector.trigger_perfect_dodge_slowmo(self, source)
+	add_ultimate_gauge(18.0)
 	CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.095)
 
 
@@ -1707,6 +1908,17 @@ func _resolve_bamboo_springs() -> void:
 func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	if runtime.invuln_frames > 0 or state == State.DEAD:
 		return false
+	if iron_armor_timer > 0.0:
+		# Warden Boss Relic (镇狱焚灯铃): Super-Armor + 50% damage reduction!
+		var reduced := maxi(1, int(ceil(float(effect.damage) * 0.5)))
+		runtime.hp = maxi(0, runtime.hp - reduced)
+		animator.trigger_hit_flash(2, Color("ffa65c"))
+		CombatDirector.player_damaged.emit(self, reduced)
+		if runtime.hp <= 0:
+			_end_current_move()
+			state = State.DEAD
+			animator.play(&"Death", true)
+		return true
 	_end_current_move()
 	_iaido_charge_frames = 0
 	_iaido_charge_ready_fired = false

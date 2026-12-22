@@ -85,6 +85,7 @@ func _on_hit(attacker: Node, victim: Node, _effect: HitEffectData, move_id: Stri
 		&"ground_iaido_hold_y", &"iaido_aftershock", &"air_slam_y", &"air_x4", &"flash_counter",
 		&"skill_crimson_cleave", &"skill_iaido_judgement", &"skill_thunder_flash",
 		&"skill_meteor_drop", &"skill_phantom_barrage",
+		&"ult_ronin_flash", &"ult_boss_warden", &"ult_boss_kite", &"ult_boss_swordmaster",
 	]:
 		_strike_time = 0.0
 		_impact = (victim as Node2D).global_position + Vector2(0, -50)

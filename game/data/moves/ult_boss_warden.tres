@@ -1,0 +1,71 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_bugfo"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_205rn"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_2wdk4"]
+
+[sub_resource type="Resource" id="Resource_r2vu6"]
+script = ExtResource("2_205rn")
+damage = 24
+poise_damage = 38
+hitstun_frames = 26
+hitstop_frames = 5
+ground_knockback = Vector2(90, -120)
+air_knockback = Vector2(90, -240)
+camera_shake_trauma = 0.64
+camera_punch_px = 18.0
+camera_zoom_punch = 0.05
+
+[sub_resource type="Resource" id="Resource_0pwwy"]
+script = ExtResource("1_bugfo")
+start_frame = 6
+end_frame = 10
+box_offset = Vector2(140, -34)
+box_size = Vector2(360, 82)
+effect = SubResource("Resource_r2vu6")
+
+[sub_resource type="Resource" id="Resource_kr086"]
+script = ExtResource("2_205rn")
+damage = 48
+poise_damage = 64
+hitstun_frames = 32
+hitstop_frames = 10
+ground_knockback = Vector2(280, -180)
+air_knockback = Vector2(280, -340)
+is_launcher = true
+launch_velocity = Vector2(130, -580)
+juggle_cost = 1
+causes_wall_bounce = true
+camera_shake_trauma = 0.92
+camera_punch_px = 26.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.1
+
+[sub_resource type="Resource" id="Resource_qth5q"]
+script = ExtResource("1_bugfo")
+segment_index = 1
+start_frame = 12
+end_frame = 17
+box_offset = Vector2(118, -70)
+box_size = Vector2(280, 156)
+effect = SubResource("Resource_kr086")
+
+[resource]
+script = ExtResource("3_2wdk4")
+move_id = &"ult_boss_warden"
+display_name = "铁岳专属·焚地碎岳斩"
+category = 10
+required_air_state = 2
+startup_frames = 6
+active_frames = 12
+recovery_frames = 14
+cancel_window_start = 15
+cancel_window_end = 26
+dash_cancel_start = 14
+jump_cancel_on_hit = true
+invuln_during_active = true
+self_impulse = Vector2(260, 0)
+self_gravity_scale = 0.25
+hitbox_segments = Array[ExtResource("1_bugfo")]([SubResource("Resource_0pwwy"), SubResource("Resource_qth5q")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"crimson_exec"

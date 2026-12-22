@@ -50,6 +50,9 @@ func _ready() -> void:
 	CombatDirector.player_healed.connect(_on_player_healed)
 	CombatDirector.bamboo_sprung.connect(_on_bamboo_sprung)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.item_used.connect(_on_item_used)
+	CombatDirector.ultimate_casted.connect(_on_ultimate_casted)
+	CombatDirector.level_up_achieved.connect(_on_level_up)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
@@ -130,7 +133,7 @@ func _on_bamboo_sprung(_actor: Node, world_pos: Vector2) -> void:
 
 
 func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
-	if not (actor is Node2D):
+	if not (actor is Node2D) or String(skill_id).begins_with("ult_"):
 		return
 	var meta := CustomComboManager.get_skill_meta(skill_id)
 	var title := String(meta.get("name", String(skill_id)))
@@ -140,6 +143,31 @@ func _on_skill_casted(actor: Node, _slot: StringName, skill_id: StringName, is_s
 		_spawn_unique_callout("双技连携 · " + title + "  -0.6s", pos, Vector2(0.0, -64.0), Color(1.0, 0.92, 0.42), 20, 0.92)
 	else:
 		_spawn_unique_callout("奥义 · " + title, pos, Vector2(0.0, -60.0), col, 18, 0.82)
+
+
+func _on_item_used(actor: Node, item_id: StringName, rem: int) -> void:
+	if not (actor is Node2D):
+		return
+	var meta := ProgressionManager.get_item_meta(item_id)
+	var col: Color = meta.get("color", Color("54f0a8"))
+	var pos := (actor as Node2D).global_position + Vector2(0.0, -118.0)
+	_spawn_unique_callout("道具 · %s (余%d)" % [String(meta.get("short", "")), rem], pos, Vector2(0.0, -58.0), col, 17, 0.82)
+
+
+func _on_ultimate_casted(actor: Node, ult_id: StringName) -> void:
+	if not (actor is Node2D):
+		return
+	var meta := ProgressionManager.get_ultimate_meta(ult_id)
+	var col: Color = meta.get("color", Color("ff4d6d"))
+	var pos := (actor as Node2D).global_position + Vector2(0.0, -128.0)
+	_spawn_unique_callout("必杀 · " + String(meta.get("name", "")), pos, Vector2(0.0, -56.0), col, 23, 0.98)
+
+
+func _on_level_up(new_level: int, points: int) -> void:
+	var arena := get_parent()
+	if arena is CombatArena and (arena as CombatArena).player != null:
+		var pos := (arena as CombatArena).player.global_position + Vector2(0.0, -142.0)
+		_spawn_unique_callout("悟剑 Lv.%d · 获招式点 (余 %d)" % [new_level, points], pos, Vector2(0.0, -54.0), Color("ffe078"), 20, 1.15)
 
 
 func _on_blade_clashed(_player: Node, _enemy: Node, world_pos: Vector2) -> void:

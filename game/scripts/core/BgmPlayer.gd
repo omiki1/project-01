@@ -208,10 +208,16 @@ func play_for_wave(wave_id: int, _gauntlet_stage: int = 1) -> void:
 
 
 func play_for_chapter_room(room_idx: int) -> void:
-	# Keep ONE steady exploration/combat theme through R0..R4 so rooms never cut off BGM mid-song;
-	# transition cleanly ONLY once when entering the Chapter 1 Final Boss arena (R5)!
-	if room_idx >= 5:
+	# Steady 3-Act 15-stage BGM cadence (only shifts on major act milestones, never per-room thrashing!):
+	# Stages 1-4 (0..3): 姑苏月夜 | Stage 5 Boss (4): 墨局对决 | Stages 6-10 (5..9): 断绫惊鸿 | Stages 11-14 (10..13): 墨局对决 | Stage 15 Final Boss (14): 琉璃怒放
+	if room_idx >= 14:
 		play_track(&"boss_bloom")
+	elif room_idx >= 10:
+		play_track(&"duel_ink")
+	elif room_idx >= 5:
+		play_track(&"sky_ribbon")
+	elif room_idx >= 4:
+		play_track(&"duel_ink")
 	else:
 		play_track(&"practice_suzhou")
 

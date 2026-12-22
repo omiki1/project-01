@@ -7,9 +7,9 @@ const PAPER := Color("fff2d7")
 const GOLD := Color("edc888")
 const MUTED := Color("b3c4d8")
 const CYAN := Color("88eefb")
-const KEYBOARD := [["A D", "移动"], ["Space", "跳跃"], ["J", "轻击"], ["K", "重击"], ["I O", "双技"], ["L", "瞬步"], ["S+Space", "下落"]]
-const GAMEPAD := [["摇杆", "移动"], ["A", "跳跃"], ["X", "轻击"], ["Y", "重击"], ["LB RB", "双技"], ["B", "瞬步"], ["↓+A", "下落"]]
-const SHORTCUTS := [["C", "工坊"], ["V", "动作"], ["Tab", "卷轴"], ["H", "简表"], ["R", "重置"], ["Esc", "暂停"]]
+const KEYBOARD := [["A D", "移动"], ["Space", "跳跃"], ["J", "轻击"], ["K", "重击"], ["I", "道具"], ["O", "必杀"], ["L", "瞬步"]]
+const GAMEPAD := [["摇杆", "移动"], ["A", "跳跃"], ["X", "轻击"], ["Y", "重击"], ["LB", "道具"], ["RB", "必杀"], ["B", "瞬步"]]
+const SHORTCUTS := [["C", "武学树"], ["V", "动作"], ["Tab", "卷轴"], ["H", "简表"], ["R", "重置"], ["Esc", "暂停"]]
 const PAD_SHORTCUTS := [["View", "招式卷轴"], ["Start", "暂停"]]
 
 const GUIDE = [
@@ -31,6 +31,7 @@ const GUIDE = [
 ]
 
 var player: PlayerController
+var arena_ref: CombatArena = null
 var boss: ChapterBoss
 var bgm_player: BgmPlayer = null
 var _body := SystemFont.new()
@@ -161,57 +162,107 @@ func _draw_status() -> void:
 	draw_circle(center, 34, Color("bc905d"), false, 1, true)
 	_diamond(center + Vector2(0, 39), 4, GOLD)
 	CustomComboManager.ensure_loaded()
-	var pack_short := "狂刀浪客" if player.active_hero_pack == &"ronin_mh3" else "鬼面影忍"
-	var style_short := String(CustomComboManager.PRESET_LABELS.get(CustomComboManager.preset_id, "官方默认")).split(" · ")[0]
-	var badge_col := GOLD if CustomComboManager.preset_id != &"default" else MUTED
-	_text(Vector2(114, 96), "%s  ·  %s" % [pack_short, style_short], 13, badge_col)
+	ProgressionManager.ensure_loaded()
+	if arena_ref != null and arena_ref.chapter_active:
+		var stage_no := arena_ref.chapter_room_index + 1
+		var total_stages := maxi(1, arena_ref.chapter_rooms.size())
+		var pts := ProgressionManager.skill_points
+		var lv_str := "Lv.%d  第 %d/%d 关" % [ProgressionManager.level, stage_no, total_stages]
+		if pts > 0:
+			var pulse := 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.008)
+			_text(Vector2(114, 96), "%s  ·  招式点 +%d [按C学习]" % [lv_str, pts], 13, Color(1.0, 0.88, 0.34, pulse))
+		else:
+			_text(Vector2(114, 96), "%s  ·  已悟 %d/12 招 [C]" % [lv_str, ProgressionManager.get_unlocked_node_count()], 13, GOLD)
+	else:
+		var pack_short := "狂刀浪客" if player.active_hero_pack == &"ronin_mh3" else "鬼面影忍"
+		var style_short := String(CustomComboManager.PRESET_LABELS.get(CustomComboManager.preset_id, "官方默认")).split(" · ")[0]
+		var badge_col := GOLD if CustomComboManager.preset_id != &"default" else MUTED
+		_text(Vector2(114, 96), "%s  ·  %s" % [pack_short, style_short], 13, badge_col)
 
 
 func _draw_skill_slots(pad: bool) -> void:
-	CustomComboManager.ensure_loaded()
-	var slots := [
-		{"key": "LB" if pad else "I", "id": CustomComboManager.skill_i_id, "cd": player.skill_i_cd, "max_cd": player.skill_i_max_cd},
-		{"key": "RB" if pad else "O", "id": CustomComboManager.skill_o_id, "cd": player.skill_o_cd, "max_cd": player.skill_o_max_cd},
-	]
+	ProgressionManager.ensure_loaded()
 	var cur_mid: StringName = player.current_move.move_id if player.current_move != null else &""
-	for i in range(2):
-		var s: Dictionary = slots[i]
-		var sk_id: StringName = s["id"]
-		var meta: Dictionary = CustomComboManager.get_skill_meta(sk_id)
-		var col: Color = meta.get("color", CYAN)
-		var cd_rem: float = float(s["cd"])
-		var cd_max: float = maxf(0.1, float(s["max_cd"]))
-		var ready: bool = cd_rem <= 0.0
-		var active: bool = cur_mid == sk_id
-		var x := 398.0 + float(i) * 158.0
-		var card := Rect2(x, 30.0, 148.0, 44.0)
 
-		draw_rect(card, Color("091224e6"))
-		if not ready:
-			var frac := clampf(1.0 - cd_rem / cd_max, 0.0, 1.0)
-			draw_rect(Rect2(card.position.x + 1.0, card.position.y + 1.0, (card.size.x - 2.0) * frac, card.size.y - 2.0), Color(col.r, col.g, col.b, 0.16))
-		elif active:
-			draw_rect(card.grow(2.0), Color(col.r, col.g, col.b, 0.28))
-		var border_col := Color(col.r, col.g, col.b, 0.95 if (ready or active) else 0.34)
-		draw_rect(card, border_col, false, 2.0 if active else (1.5 if ready else 1.0))
+	# Slot 0 (I / LB): Tactical Quick Item card with charge counter & active buff timer
+	var item_id := ProgressionManager.equipped_item_id
+	var item_meta := ProgressionManager.get_item_meta(item_id)
+	var item_col: Color = item_meta.get("color", Color("54f0a8"))
+	var charges := ProgressionManager.get_item_charges(item_id)
+	var max_charges := int(item_meta.get("max_charges", 3))
+	var item_ready := player.skill_i_cd <= 0.0 and charges > 0
+	var i_card := Rect2(398.0, 30.0, 152.0, 44.0)
+	draw_rect(i_card, Color("091224e6"))
+	if charges > 0 and player.skill_i_cd > 0.0:
+		var frac := clampf(1.0 - player.skill_i_cd / maxf(0.1, player.skill_i_max_cd), 0.0, 1.0)
+		draw_rect(Rect2(i_card.position.x + 1.0, i_card.position.y + 1.0, (i_card.size.x - 2.0) * frac, i_card.size.y - 2.0), Color(item_col.r, item_col.g, item_col.b, 0.16))
+	var i_border := Color(item_col.r, item_col.g, item_col.b, 0.92 if item_ready else 0.34)
+	draw_rect(i_card, i_border, false, 1.5 if item_ready else 1.0)
+	var i_cap := Rect2(403.0, 35.0, 32.0, 34.0)
+	draw_rect(i_cap, Color("131f36f2"))
+	draw_rect(i_cap, i_border, false, 1.2)
+	_text(Vector2(i_cap.position.x + 16.0, i_cap.position.y + 23.0), "LB" if pad else "I", 15, item_col if item_ready else MUTED, HORIZONTAL_ALIGNMENT_CENTER, _title)
+	_text(Vector2(442.0, 49.0), "%s ×%d" % [String(item_meta.get("short", "道具")), charges], 13, PAPER if charges > 0 else MUTED)
+	if player.iron_armor_timer > 0.0:
+		_text(Vector2(442.0, 67.0), "霸体减伤 %.1fs" % player.iron_armor_timer, 11, Color("ffa65c"))
+	elif player.whetstone_buff_timer > 0.0:
+		_text(Vector2(442.0, 67.0), "炽焰破韧 %.1fs" % player.whetstone_buff_timer, 11, Color("ff7642"))
+	elif player.wind_incense_timer > 0.0:
+		_text(Vector2(442.0, 67.0), "疾风聚意 %.1fs" % player.wind_incense_timer, 11, CYAN)
+	elif charges <= 0:
+		_text(Vector2(442.0, 67.0), "耗尽 [Q 切道具]", 11, MUTED)
+	elif player.skill_i_cd > 0.0:
+		_text(Vector2(442.0, 67.0), "冷却 %.1fs" % player.skill_i_cd, 11, GOLD)
+	else:
+		var cat_tag := "一次性" if item_meta.get("category", &"core") == &"drop" else ("首领" if item_meta.get("category", &"core") == &"boss" else "常备")
+		_text(Vector2(442.0, 67.0), "%s · 余 %d [Q切]" % [cat_tag, charges], 11, item_col)
 
-		# Key cap on left
-		var cap := Rect2(x + 5.0, 35.0, 32.0, 34.0)
-		draw_rect(cap, Color("131f36f2"))
-		draw_rect(cap, border_col, false, 1.2)
-		_text(Vector2(cap.position.x + 16.0, cap.position.y + 23.0), String(s["key"]), 15, col if ready else MUTED, HORIZONTAL_ALIGNMENT_CENTER, _title)
+	# Slot 1 (O / RB): Replaceable Boss Ultimate card with live 0..100% Resolve Gauge
+	var ult_id := ProgressionManager.equipped_ultimate_id
+	var ult_meta := ProgressionManager.get_ultimate_meta(ult_id)
+	var ult_col: Color = ult_meta.get("color", Color("ff617a"))
+	var gauge_frac := clampf(player.ultimate_gauge / 100.0, 0.0, 1.0)
+	var ult_ready := player.ultimate_gauge >= 100.0 and player.skill_o_cd <= 0.0
+	var ult_active := cur_mid == ult_id
+	var o_card := Rect2(560.0, 30.0, 166.0, 44.0)
+	draw_rect(o_card, Color("091224e6"))
+	draw_rect(Rect2(o_card.position.x + 1.0, o_card.position.y + 1.0, (o_card.size.x - 2.0) * gauge_frac, o_card.size.y - 2.0), Color(ult_col.r, ult_col.g, ult_col.b, 0.28 if ult_ready else 0.14))
+	if ult_ready or ult_active:
+		var upulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.010)
+		draw_rect(o_card.grow(2.0), Color(ult_col.r, ult_col.g, ult_col.b, 0.26 * upulse))
+	var o_border := Color(ult_col.r, ult_col.g, ult_col.b, 0.98 if (ult_ready or ult_active) else 0.42)
+	draw_rect(o_card, o_border, false, 2.0 if (ult_ready or ult_active) else 1.2)
+	var o_cap := Rect2(565.0, 35.0, 32.0, 34.0)
+	draw_rect(o_cap, Color("131f36f2"))
+	draw_rect(o_cap, o_border, false, 1.2)
+	_text(Vector2(o_cap.position.x + 16.0, o_cap.position.y + 23.0), "RB" if pad else "O", 15, ult_col if ult_ready else MUTED, HORIZONTAL_ALIGNMENT_CENTER, _title)
+	_text(Vector2(604.0, 49.0), String(ult_meta.get("short", "必杀技")), 13, PAPER if ult_ready else Color("d5dde8"))
+	if ult_ready:
+		_text(Vector2(604.0, 67.0), "剑意满 · 可释放!", 11, GOLD)
+	elif player.skill_o_cd > 0.0 and player.ultimate_gauge >= 100.0:
+		_text(Vector2(604.0, 67.0), "蓄势 %.1fs" % player.skill_o_cd, 11, GOLD)
+	else:
+		_text(Vector2(604.0, 67.0), "剑意 %d%%" % int(round(player.ultimate_gauge)), 11, ult_col)
 
-		# Skill name + status / countdown
-		var short_name := String(meta.get("short", String(sk_id)))
-		_text(Vector2(x + 44.0, 50.0), short_name, 14, PAPER if ready else MUTED)
-		if ready:
-			_text(Vector2(x + 44.0, 67.0), "就绪  ·  可取消", 11, col)
-		else:
-			_text(Vector2(x + 44.0, 67.0), "冷却  %.1fs" % cd_rem, 11, GOLD)
+	# Mini Live Item Belt strip right under I/O cards (shows stocked Core + Scene Drop + Boss Relics!)
+	var belt := ProgressionManager.get_belt_items()
+	var bx := 398.0
+	for bi_i in range(mini(belt.size(), 6)):
+		var bid: StringName = belt[bi_i]
+		var b_meta := ProgressionManager.get_item_meta(bid)
+		var b_col: Color = b_meta.get("color", CYAN)
+		var b_ch := ProgressionManager.get_item_charges(bid)
+		var b_sel := bid == item_id
+		var chip := Rect2(bx, 79.0, 52.0, 15.0)
+		draw_rect(chip, Color("132238ee") if b_sel else Color("080f1ecc"))
+		draw_rect(chip, b_col if b_sel else Color(b_col.r, b_col.g, b_col.b, 0.35), false, 1.5 if b_sel else 1.0)
+		var b_short := String(b_meta.get("short", "")).left(2)
+		_text(Vector2(bx + 26.0, 91.0), "%s×%d" % [b_short, b_ch], 10, b_col if b_sel else (PAPER if b_ch > 0 else MUTED), HORIZONTAL_ALIGNMENT_CENTER)
+		bx += 55.0
 
 	if bgm_player != null and bgm_player.current_track_id != &"":
-		var bgm_txt := "♪ 配乐静音  [F7 恢复]" if bgm_player.is_muted else ("♪ %s  [F6 切歌 · F7 静音]" % bgm_player.get_track_short())
-		_text(Vector2(398.0, 93.0), bgm_txt, 12, MUTED if bgm_player.is_muted else GOLD)
+		var bgm_txt := "♪ 配乐静音 [F7]" if bgm_player.is_muted else ("♪ %s [F6/F7]" % bgm_player.get_track_short())
+		_text(Vector2(398.0, 108.0), bgm_txt, 11, MUTED if bgm_player.is_muted else GOLD)
 
 
 func _draw_duel() -> void:

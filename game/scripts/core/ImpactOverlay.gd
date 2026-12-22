@@ -28,6 +28,7 @@ func _ready() -> void:
 	CombatDirector.impact_flash_requested.connect(_on_impact_flash)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 	CombatDirector.skill_casted.connect(_on_skill_casted)
+	CombatDirector.ultimate_casted.connect(_on_ultimate_casted)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
@@ -80,6 +81,21 @@ func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_
 		_tear_color = Color(1.0, 0.92, 0.46)
 		_tear_angle = -0.14 if fmod(_line_seed, 2.0) < 1.0 else 0.14
 	_line_seed += 0.91
+	queue_redraw()
+
+
+func _on_ultimate_casted(_actor: Node, ult_id: StringName) -> void:
+	var meta := ProgressionManager.get_ultimate_meta(ult_id)
+	var col: Color = meta.get("color", Color("ff4d6d"))
+	_speed_lines_alpha = maxf(_speed_lines_alpha, 0.82)
+	_speed_lines_color = col
+	_flash_alpha = maxf(_flash_alpha, 0.22)
+	_flash_color = col
+	_tear_alpha = maxf(_tear_alpha, 0.92)
+	_tear_color = col
+	_tear_angle = -0.14 if fmod(_line_seed, 2.0) < 1.0 else 0.16
+	_cinema_alpha = maxf(_cinema_alpha, 0.88)
+	_line_seed += 1.27
 	queue_redraw()
 
 

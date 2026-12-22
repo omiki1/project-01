@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_us7ih"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_nnat5"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_2u23d"]
+
+[sub_resource type="Resource" id="Resource_5n7n2"]
+script = ExtResource("2_nnat5")
+damage = 30
+poise_damage = 42
+hitstun_frames = 28
+hitstop_frames = 4
+ground_knockback = Vector2(110, -80)
+air_knockback = Vector2(110, -220)
+camera_shake_trauma = 0.62
+camera_punch_px = 18.0
+camera_zoom_punch = 0.06
+
+[sub_resource type="Resource" id="Resource_h72mj"]
+script = ExtResource("1_us7ih")
+end_frame = 7
+box_offset = Vector2(168, -56)
+box_size = Vector2(380, 96)
+effect = SubResource("Resource_5n7n2")
+
+[sub_resource type="Resource" id="Resource_vlqku"]
+script = ExtResource("2_nnat5")
+damage = 36
+poise_damage = 40
+hitstun_frames = 30
+hitstop_frames = 9
+ground_knockback = Vector2(440, -170)
+air_knockback = Vector2(440, -230)
+causes_wall_bounce = true
+camera_shake_trauma = 0.88
+camera_punch_px = 24.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.09
+
+[sub_resource type="Resource" id="Resource_d1p75"]
+script = ExtResource("1_us7ih")
+segment_index = 1
+start_frame = 9
+end_frame = 13
+box_offset = Vector2(182, -58)
+box_size = Vector2(400, 108)
+effect = SubResource("Resource_vlqku")
+
+[resource]
+script = ExtResource("3_2u23d")
+move_id = &"ult_ronin_flash"
+display_name = "浪人奥义·雷切空间断"
+category = 10
+required_air_state = 2
+motion_style = 5
+active_frames = 10
+recovery_frames = 12
+cancel_window_start = 12
+cancel_window_end = 22
+dash_cancel_start = 11
+invuln_during_active = true
+self_impulse = Vector2(580, 0)
+self_gravity_scale = 0.08
+hitbox_segments = Array[ExtResource("1_us7ih")]([SubResource("Resource_h72mj"), SubResource("Resource_d1p75")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"iaido_beam"

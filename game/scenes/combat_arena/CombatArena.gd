@@ -159,6 +159,7 @@ func _ready() -> void:
 
 	combat_hud = CombatHUD.new()
 	combat_hud.player = player
+	combat_hud.arena_ref = self
 	combat_hud.bgm_player = bgm_player
 	hud_layer.add_child(combat_hud)
 
@@ -170,6 +171,7 @@ func _ready() -> void:
 	CombatDirector.slam_impacted.connect(_on_slam_impacted)
 	CombatDirector.prop_shattered.connect(_on_prop_shattered)
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
+	CombatDirector.boss_ult_hazard_requested.connect(_on_boss_ult_hazard_requested)
 
 	if get_tree().current_scene == self:
 		spawn_wave(1, false)
@@ -455,21 +457,27 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 	match kind:
 		BreakableProp.PropKind.OIL_BRAZIER:
 			_spawn_fire(impact_pos.x)
+			_grant_prop_drop(&"item_oil_gourd", impact_pos)
 			CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2.ZERO)
 			if floating_text != null:
 				floating_text.spawn_text("火油爆燃! 锁死回韧", Vector2(impact_pos.x, FLOOR_Y - 120.0), Vector2(0.0, -48.0), Color(1.0, 0.62, 0.20), 17, 0.82, true)
 			return
 		BreakableProp.PropKind.SHOJI_SCREEN:
+			_grant_prop_drop(&"item_paper_decoy", impact_pos)
 			if floating_text != null:
 				floating_text.spawn_text("破障!", impact_pos + Vector2(0.0, -48.0), Vector2(float(hit_dir) * 40.0, -54.0), Color(0.95, 0.92, 0.84), 16, 0.56)
 			return
 		BreakableProp.PropKind.TEA_SHRINE:
 			var heal_amt := 30
 			player.runtime.hp = mini(player.runtime.max_hp, player.runtime.hp + heal_amt)
+			ProgressionManager.refill_items(99)
 			CombatDirector.player_healed.emit(heal_amt, impact_pos)
+			if floating_text != null:
+				floating_text.spawn_text("道具补满!", impact_pos + Vector2(0.0, -118.0), Vector2(0.0, -46.0), Color("54f0a8"), 15, 0.85, true)
 			return
 
-	# Default LANTERN_PILLAR: +28 bonus poise shatter shock-burst
+	# Default LANTERN_PILLAR: +28 bonus poise shatter shock-burst + one-time Ember Bomb drop!
+	_grant_prop_drop(&"item_lantern_bomb", impact_pos)
 	var burst := HitEffectData.new()
 	burst.damage = 14
 	burst.poise_damage = 28
@@ -490,6 +498,47 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 				floating_text.spawn_text("破柱震荡! +28破韧", enemy.global_position + Vector2(0.0, -178.0), Vector2(0.0, -54.0), Color(1.0, 0.84, 0.34), 17, 0.80, true)
 
 
+func _grant_prop_drop(item_id: StringName, world_pos: Vector2) -> void:
+	var res := ProgressionManager.grant_drop_item(item_id, 1)
+	if bool(res.get("granted", false)):
+		var meta := ProgressionManager.get_item_meta(item_id)
+		var col: Color = meta.get("color", Color("ffbe42"))
+		if floating_text != null:
+			floating_text.spawn_text("拾得一次性道具 · %s +1 [Q切]" % String(meta.get("short", "")), Vector2(world_pos.x, FLOOR_Y - 148.0), Vector2(0.0, -52.0), col, 16, 1.05, true)
+
+
+func _on_boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: StringName) -> void:
+	if kind == &"warden_flames":
+		_spawn_fire(clampf(world_pos.x - 165.0, -_current_half_width + 90.0, _current_half_width - 90.0))
+		_spawn_fire(clampf(world_pos.x + 165.0, -_current_half_width + 90.0, _current_half_width - 90.0))
+	elif kind == &"talisman_fire":
+		_spawn_fire(clampf(world_pos.x + float(facing) * 36.0, -_current_half_width + 90.0, _current_half_width - 90.0))
+
+
+func _xp_for_enemy(enemy: Node) -> int:
+	if enemy is ChapterBoss:
+		return 160
+	if enemy is EnemyController:
+		match (enemy as EnemyController).archetype:
+			EnemyController.Archetype.STRIKER_GRUNT, EnemyController.Archetype.BOW_ASHIGARU:
+				return 25
+			EnemyController.Archetype.SKY_TENGU:
+				return 30
+			EnemyController.Archetype.ARMORED_GUARD:
+				return 55
+			EnemyController.Archetype.SHADOW_RONIN:
+				return 65
+	return 0
+
+
+func _grant_chapter_xp(amount: int) -> void:
+	if not chapter_active or amount <= 0:
+		return
+	var res := ProgressionManager.grant_xp(amount)
+	if bool(res.get("leveled_up", false)):
+		CombatDirector.level_up_achieved.emit(int(res["new_level"]), int(res["skill_points"]))
+
+
 func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	if enemy.get_parent() != enemy_container:
 		return
@@ -500,6 +549,23 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	var is_elite := enemy is EnemyController and (enemy as EnemyController).archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
 	if remaining == 0 or is_elite:
 		CombatDirector.trigger_kill_slowmo(pos)
+
+	if chapter_active:
+		_grant_chapter_xp(_xp_for_enemy(enemy))
+		if enemy is ChapterBoss:
+			var b := enemy as ChapterBoss
+			var b_res := ProgressionManager.unlock_boss_ultimate(int(b.kind))
+			var uid: StringName = b_res.get("ult_id", &"")
+			var bi_id: StringName = b_res.get("boss_item_id", &"")
+			if uid != &"":
+				var u_name := String(ProgressionManager.get_ultimate_meta(uid).get("name", ""))
+				var bi_name := String(ProgressionManager.get_item_meta(bi_id).get("name", "")) if bi_id != &"" else ""
+				CombatDirector.boss_ultimate_unlocked.emit(uid, b.get_archetype_label())
+				CombatDirector.wave_status_changed.emit(
+					"首领击破 · 习得必杀【%s】!" % u_name,
+					"同获首领道具【%s】与 +1 招式点 · 按 C 装配 / Q 切换" % bi_name,
+					ChapterBoss.COLORS[b.kind]
+				)
 
 	if chapter_active and current_room != null:
 		if remaining == 0 and room_locked:
@@ -513,17 +579,19 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 					CombatDirector.wave_status_changed.emit("%s · 波次推进" % current_room.room_title, "下一波敌人即将进场", Color(1.0, 0.78, 0.36))
 			else:
 				room_cleared = true
+				_grant_chapter_xp(50)
 				# The last blow may be a reflected dart still resolving its hit.
 				for projectile in projectile_container.get_children():
 					projectile.set_physics_process(false)
 					projectile.queue_free()
 				_set_room_gates_locked(false)
 				if current_room.is_boss_room or chapter_room_index >= chapter_rooms.size() - 1:
-					CombatDirector.wave_status_changed.emit("月湖残亭 · 全章通关!", "归鞘结算 · 恭喜通关首章", Color(1.0, 0.86, 0.36))
+					CombatDirector.wave_status_changed.emit("月湖残亭 · 全 15 关通关!", "归鞘结算 · 恭喜通关首章并掌握全首领必杀", Color(1.0, 0.86, 0.36))
 					encounter_won.emit(pos)
 				else:
 					wave_cleared.emit(chapter_room_index + 1)
-					CombatDirector.wave_status_changed.emit("%s · 结界解封" % current_room.room_title, "向右跨过金灯门框进入下一区域", Color(0.46, 0.96, 0.76))
+					if not (enemy is ChapterBoss):
+						CombatDirector.wave_status_changed.emit("%s · 结界解封" % current_room.room_title, "向右跨过金灯门框进入下一关 · 按 C 研习招式树", Color(0.46, 0.96, 0.76))
 		return
 
 	if remaining == 0 and (not _gauntlet_active or _gauntlet_stage == 3):
@@ -547,7 +615,12 @@ func start_chapter_campaign(room_idx: int = 0) -> void:
 	_gauntlet_active = false
 	_gauntlet_transition_frames = 0
 	chapter_active = true
+	ProgressionManager.enforce_skill_tree = true
+	if room_idx == 0:
+		ProgressionManager.start_new_chapter_run()
 	load_chapter_room(room_idx, false)
+	if room_idx == 0:
+		player.ultimate_gauge = 40.0
 
 
 func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
@@ -555,6 +628,7 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	chapter_room_index = clamped_idx
 	current_room = chapter_rooms[clamped_idx]
 	chapter_active = true
+	ProgressionManager.enforce_skill_tree = true
 	if bgm_player != null:
 		bgm_player.play_for_chapter_room(clamped_idx)
 	room_locked = false
@@ -564,6 +638,7 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	_room_transition_sent = false
 
 	var saved_hp := player.runtime.hp
+	var saved_gauge := player.ultimate_gauge
 	_clear_enemies()
 	_clear_container(projectile_container)
 	_clear_container(hazard_container)
@@ -584,6 +659,9 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	player.reset_to_spawn(Vector2(current_room.player_spawn_x, FLOOR_Y))
 	if preserve_hp and saved_hp > 0:
 		player.runtime.hp = clampi(saved_hp, 1, player.runtime.max_hp)
+		player.ultimate_gauge = saved_gauge
+	else:
+		player.ultimate_gauge = 60.0
 
 	camera_rig.set_room_bounds(-current_room.half_width, current_room.half_width, current_room.ceiling_y, 720.0)
 	camera_rig.snap_to_target()
@@ -617,6 +695,8 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 
 func _ensure_default_arena_layout() -> void:
 	chapter_active = false
+	ProgressionManager.enforce_skill_tree = false
+	ProgressionManager.refill_items(99)
 	current_room = null
 	room_locked = false
 	room_cleared = false
@@ -643,6 +723,7 @@ func start_combat_gauntlet() -> void:
 	_gauntlet_stage = 1
 	_gauntlet_transition_frames = 0
 	player.reset_to_spawn(PLAYER_SPAWN)
+	player.ultimate_gauge = 100.0
 	camera_rig.snap_to_target()
 	_spawn_gauntlet_stage(1)
 
@@ -814,5 +895,6 @@ func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 		_gauntlet_active = false
 		_ensure_default_arena_layout()
 		player.reset_to_spawn(PLAYER_SPAWN)
+		player.ultimate_gauge = 100.0
 		camera_rig.snap_to_target()
 		spawn_wave(_current_wave, update_bgm)

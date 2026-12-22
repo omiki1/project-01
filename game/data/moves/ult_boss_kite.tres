@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_t6yy4"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_218nx"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_ojnb7"]
+
+[sub_resource type="Resource" id="Resource_ekr1e"]
+script = ExtResource("2_218nx")
+damage = 46
+poise_damage = 70
+hitstun_frames = 28
+hitstop_frames = 9
+ground_knockback = Vector2(190, 0)
+air_knockback = Vector2(180, 880)
+juggle_cost = 1
+is_ground_slam = true
+slam_velocity = Vector2(180, 880)
+camera_shake_trauma = 0.86
+camera_punch_px = 22.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.08
+
+[sub_resource type="Resource" id="Resource_mvl1o"]
+script = ExtResource("1_t6yy4")
+start_frame = 7
+end_frame = 26
+box_offset = Vector2(40, -38)
+box_size = Vector2(228, 136)
+effect = SubResource("Resource_ekr1e")
+
+[resource]
+script = ExtResource("3_ojnb7")
+move_id = &"ult_boss_kite"
+display_name = "归羽专属·苍穹羽岚阵"
+category = 10
+required_air_state = 2
+motion_style = 4
+startup_frames = 7
+active_frames = 16
+recovery_frames = 12
+cancel_window_start = 16
+cancel_window_end = 28
+dash_cancel_start = 13
+invuln_during_active = true
+sustain_until_land = true
+self_impulse = Vector2(180, 960)
+self_gravity_scale = 2.0
+hitbox_segments = Array[ExtResource("1_t6yy4")]([SubResource("Resource_mvl1o")])
+animation_name = &"Attack2"
+vfx_arc_tag = &"slam"

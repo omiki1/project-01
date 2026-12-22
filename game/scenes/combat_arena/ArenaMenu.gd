@@ -9,13 +9,14 @@ const IVORY := Color("fff1d1")
 const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
 const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭"]
-const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["招式卷轴", "scroll"], ["自创连段", "workshop"], ["退出游戏", "quit"]]
+const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["退出游戏", "quit"]]
 const HEAVY := {"name": "重斩三连", "kb": "K·K·K", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 var page := Page.TITLE
 var options: Array = []
 var selected := 0
 var moves_ref: Dictionary = {}
 var bgm_ref: BgmPlayer = null
+var ws_tab := 0
 var ws_row := 0
 var ws_col := 0
 var elapsed := 0.0
@@ -77,7 +78,7 @@ func open(next: Page, index: int, mode: int) -> void:
 				options.append([MODES[i], str(i)])
 			options.append(["返回", "back"])
 		Page.PAUSE:
-			options = [["继续战斗", "resume"], ["招式卷轴", "scroll"], ["自创连段", "workshop"], ["重新挑战", "retry"]]
+			options = [["继续战斗", "resume"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["重新挑战", "retry"]]
 			if mode == 9:
 				options[3][0] = retry_label
 			if mode == 1:
@@ -125,37 +126,62 @@ func hover(pos: Vector2) -> bool:
 
 
 func _hover_workshop(local: Vector2) -> bool:
-	if Rect2(1050, 115, 115, 52).has_point(local):
+	if Rect2(1044, 116, 116, 42).has_point(local):
 		ws_row = -1
 		return true
+	if Rect2(138, 122, 134, 32).has_point(local) or Rect2(280, 122, 134, 32).has_point(local) or Rect2(422, 122, 134, 32).has_point(local):
+		return true
+	if ws_tab == 0:
+		if Rect2(136, 198, 496, 54).has_point(local):
+			ws_row = 0
+			ws_col = 0
+			return true
+		if Rect2(648, 198, 496, 54).has_point(local):
+			ws_row = 0
+			ws_col = 1
+			return true
+		for bi in range(4):
+			var ry := 268.0 + float(bi) * 63.0
+			for ti in range(3):
+				var r := Rect2(292.0 + float(ti) * 288.0, ry, 252.0, 50.0)
+				if r.has_point(local):
+					ws_row = 1 + bi
+					ws_col = ti
+					return true
+		return false
+	if ws_tab == 1:
+		var lists := [ProgressionManager.CORE_ITEMS, ProgressionManager.DROP_ITEMS, ProgressionManager.BOSS_ITEMS]
+		for ri in range(3):
+			var ry := 204.0 + float(ri) * 108.0
+			var items_arr: Array = lists[ri]
+			var card_w := 238.0 if items_arr.size() == 4 else 318.0
+			for ci in range(items_arr.size()):
+				var r := Rect2(142.0 + float(ci) * (card_w + 16.0), ry, card_w, 68.0)
+				if r.has_point(local):
+					ws_row = ri
+					ws_col = ci
+					return true
+		return false
 	if Rect2(132, 166, 1016, 30).has_point(local):
 		ws_row = 0
 		return true
 	if Rect2(132, 200, 1016, 30).has_point(local):
 		ws_row = 1
 		return true
-	if Rect2(270, 240, 428, 52).has_point(local):
-		ws_row = 2
-		ws_col = 0
-		return true
-	if Rect2(714, 240, 428, 52).has_point(local):
-		ws_row = 2
-		ws_col = 1
-		return true
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 		var chain := CustomComboManager.get_editable_chain(cid)
-		var ry := 332.0 + float(ci) * 66.0
+		var ry := 256.0 + float(ci) * 80.0
 		for si in range(chain.size()):
-			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 48.0)
+			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
 			if r.has_point(local):
-				ws_row = 3 + ci
+				ws_row = 2 + ci
 				ws_col = si
 				return true
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
-			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 48.0)
+			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 52.0)
 			if add_r.has_point(local):
-				ws_row = 3 + ci
+				ws_row = 2 + ci
 				ws_col = chain.size()
 				return true
 	return false
@@ -163,8 +189,67 @@ func _hover_workshop(local: Vector2) -> bool:
 
 func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 	var local := pos - _origin()
-	if Rect2(1050, 115, 115, 52).has_point(local):
+	if Rect2(1044, 116, 116, 42).has_point(local):
 		return &"close"
+	if Rect2(138, 122, 134, 32).has_point(local):
+		ws_tab = 0
+		ws_row = 0
+		ws_col = 0
+		queue_redraw()
+		return &"tab"
+	if Rect2(280, 122, 134, 32).has_point(local):
+		ws_tab = 1
+		ws_row = 0
+		ws_col = 0
+		queue_redraw()
+		return &"tab"
+	if Rect2(422, 122, 134, 32).has_point(local):
+		ws_tab = 2
+		ws_row = 0
+		ws_col = 0
+		queue_redraw()
+		return &"tab"
+	if ws_tab == 0:
+		if Rect2(136, 198, 496, 54).has_point(local):
+			ws_row = 0
+			ws_col = 0
+			ProgressionManager.cycle_item(-1 if right_btn else 1)
+			queue_redraw()
+			return &"item"
+		if Rect2(648, 198, 496, 54).has_point(local):
+			ws_row = 0
+			ws_col = 1
+			ProgressionManager.cycle_ultimate(-1 if right_btn else 1)
+			queue_redraw()
+			return &"ultimate"
+		for bi in range(4):
+			var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
+			var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
+			var ry := 268.0 + float(bi) * 63.0
+			for ti in range(3):
+				var r := Rect2(292.0 + float(ti) * 288.0, ry, 252.0, 50.0)
+				if r.has_point(local):
+					ws_row = 1 + bi
+					ws_col = ti
+					ProgressionManager.unlock_node(nodes[ti])
+					queue_redraw()
+					return &"tree"
+		return &""
+	if ws_tab == 1:
+		var lists := [ProgressionManager.CORE_ITEMS, ProgressionManager.DROP_ITEMS, ProgressionManager.BOSS_ITEMS]
+		for ri in range(3):
+			var ry := 204.0 + float(ri) * 108.0
+			var items_arr: Array = lists[ri]
+			var card_w := 238.0 if items_arr.size() == 4 else 318.0
+			for ci in range(items_arr.size()):
+				var r := Rect2(142.0 + float(ci) * (card_w + 16.0), ry, card_w, 68.0)
+				if r.has_point(local):
+					ws_row = ri
+					ws_col = ci
+					ProgressionManager.set_equipped_item(items_arr[ci])
+					queue_redraw()
+					return &"item"
+		return &""
 	if Rect2(132, 166, 1016, 30).has_point(local):
 		ws_row = 0
 		CustomComboManager.cycle_preset(-1 if right_btn else 1)
@@ -175,26 +260,14 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 		CustomComboManager.cycle_hero_pack(-1 if right_btn else 1)
 		queue_redraw()
 		return &"hero_pack"
-	if Rect2(270, 240, 428, 52).has_point(local):
-		ws_row = 2
-		ws_col = 0
-		CustomComboManager.cycle_skill_slot(&"i", -1 if right_btn else 1)
-		queue_redraw()
-		return &"skill"
-	if Rect2(714, 240, 428, 52).has_point(local):
-		ws_row = 2
-		ws_col = 1
-		CustomComboManager.cycle_skill_slot(&"o", -1 if right_btn else 1)
-		queue_redraw()
-		return &"skill"
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 		var chain := CustomComboManager.get_editable_chain(cid)
-		var ry := 332.0 + float(ci) * 66.0
+		var ry := 256.0 + float(ci) * 80.0
 		for si in range(chain.size()):
-			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 48.0)
+			var r := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
 			if r.has_point(local):
-				ws_row = 3 + ci
+				ws_row = 2 + ci
 				ws_col = si
 				if right_btn:
 					CustomComboManager.toggle_slot_input(cid, si)
@@ -203,9 +276,9 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 				queue_redraw()
 				return &"edit"
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
-			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 48.0)
+			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 52.0)
 			if add_r.has_point(local):
-				ws_row = 3 + ci
+				ws_row = 2 + ci
 				CustomComboManager.add_slot(cid)
 				ws_col = CustomComboManager.get_editable_chain(cid).size() - 1
 				queue_redraw()
@@ -411,16 +484,202 @@ func _draw_scroll(pad: bool) -> void:
 
 func _draw_workshop(pad: bool) -> void:
 	CustomComboManager.ensure_loaded()
+	ProgressionManager.ensure_loaded()
 	draw_rect(Rect2(-_origin(), size), Color("07142766"))
 	draw_texture_rect(SCROLL_ART, Rect2(36, 12, 1208, 695), false)
 	var red := Color("912d20")
 	var ink := Color("232031")
 	var muted := Color("5b5046")
 	var cyan_ink := Color("125c73")
-	_text("自 创 连 段 · 技 能 工 坊", 640, 150, 34, ink, _title, true)
-	_text("返回开战  ×", 1054, 146, 17, red)
+	var jade_ink := Color("156b4d")
 
-	# Row 0: Preset selector
+	# 3 Header Tabs & Close button
+	var tabs := [["武学招式树", red], ["物品行囊", jade_ink], ["自创连段", cyan_ink]]
+	for ti in range(3):
+		var tr := Rect2(138.0 + float(ti) * 142.0, 122.0, 134.0, 32.0)
+		var tcol: Color = tabs[ti][1]
+		draw_rect(tr, tcol if ws_tab == ti else Color("e9ddc0cc"))
+		draw_rect(tr, tcol, false, 1.5)
+		_text(String(tabs[ti][0]), tr.get_center().x, 144, 15, IVORY if ws_tab == ti else ink, _title, true)
+
+	var titles := ["武 学 构 筑 树", "物 品 行 囊 · 藏 品", "自 创 连 段 工 坊"]
+	_text(titles[clampi(ws_tab, 0, 2)], 790, 148, 28, ink, _title, true)
+	_text("返回开战  ×", 1054, 145, 17, red)
+
+	if ws_tab == 0:
+		_draw_skill_tree_tab(pad, red, ink, muted, cyan_ink, jade_ink)
+	elif ws_tab == 1:
+		_draw_item_bag_tab(pad, red, ink, muted, cyan_ink, jade_ink)
+	else:
+		_draw_custom_combo_tab(pad, red, ink, muted, cyan_ink)
+
+
+func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color, jade_ink: Color) -> void:
+	var lv := ProgressionManager.level
+	var xp_cur := ProgressionManager.xp
+	var xp_req := ProgressionManager.xp_needed_for_next_level()
+	var pts := ProgressionManager.skill_points
+	draw_rect(Rect2(136, 162, 1008, 28), Color("e6d7b4cc"))
+	draw_rect(Rect2(136, 162, 1008, 28), Color("976f45aa"), false, 1.0)
+	_text("悟剑 Lv.%d  （零数值膨胀 · 升级仅获招式点）" % lv, 148, 181, 14, ink, _title)
+	var xp_bar := Rect2(500, 170, 190, 12)
+	draw_rect(xp_bar, Color("202230cc"))
+	var xp_ratio := 1.0 if xp_req <= 0 else clampf(float(xp_cur) / float(xp_req), 0.0, 1.0)
+	draw_rect(Rect2(xp_bar.position.x + 1, xp_bar.position.y + 1, (xp_bar.size.x - 2) * xp_ratio, xp_bar.size.y - 2), Color("d99a32"))
+	var xp_lbl := "已满级" if xp_req <= 0 else "%d / %d XP" % [xp_cur, xp_req]
+	_text(xp_lbl, 700, 181, 12, muted)
+	var pt_col := red if pts > 0 else muted
+	_text("可用招式点: %d    (已习得 %d/12)" % [pts, ProgressionManager.get_unlocked_node_count()], 820, 181, 14, pt_col, _title)
+
+	# Row 0: I (Quick Item) & O (Replaceable Boss Ultimate)
+	var r0_focus := ws_row == 0
+	var item_id := ProgressionManager.equipped_item_id
+	var item_meta := ProgressionManager.get_item_meta(item_id)
+	var item_col: Color = item_meta.get("color", Color("54f0a8"))
+	var i_card := Rect2(136, 198, 496, 54)
+	var i_sel := r0_focus and ws_col == 0
+	draw_rect(i_card, Color("a7252024") if i_sel else Color("f6ebd2e0"))
+	draw_rect(i_card, red if i_sel else jade_ink, false, 2.2 if i_sel else 1.2)
+	var i_cap := Rect2(144, 204, 48, 42)
+	draw_rect(i_cap, Color("141d31f0"))
+	draw_rect(i_cap, item_col, false, 1.4)
+	_text("LB" if pad else "I", i_cap.get_center().x, 231, 17, item_col, _title, true)
+	_text("道具 · %s  (×%d)" % [String(item_meta["name"]), ProgressionManager.get_item_charges(item_id)], 202, 220, 16, red if i_sel else ink, _title)
+	_text(String(item_meta["tag"]) + "   ◀ 按 I / 切行囊 ▶", 202, 241, 12, jade_ink)
+
+	var ult_id := ProgressionManager.equipped_ultimate_id
+	var ult_meta := ProgressionManager.get_ultimate_meta(ult_id)
+	var ult_col: Color = ult_meta.get("color", Color("ff4d6d"))
+	var unlocked_ults := ProgressionManager.get_unlocked_ultimates_list()
+	var o_card := Rect2(648, 198, 496, 54)
+	var o_sel := r0_focus and ws_col == 1
+	draw_rect(o_card, Color("a7252024") if o_sel else Color("f6ebd2e0"))
+	draw_rect(o_card, red if o_sel else Color("8a2436"), false, 2.2 if o_sel else 1.2)
+	var o_cap := Rect2(656, 204, 48, 42)
+	draw_rect(o_cap, Color("141d31f0"))
+	draw_rect(o_cap, ult_col, false, 1.4)
+	_text("RB" if pad else "O", o_cap.get_center().x, 231, 17, ult_col, _title, true)
+	_text("必杀 · %s" % String(ult_meta["name"]), 714, 220, 16, red if o_sel else ink, _title)
+	_text("已解锁 %d/4 首领必杀   ◀ 按 O / 点击替换 ▶" % unlocked_ults.size(), 714, 241, 12, red if unlocked_ults.size() > 1 else muted)
+
+	# Rows 1..4: 4 Branches x 3 Tiers Visual Skill Tree
+	var detail_title := ""
+	var detail_desc := ""
+	var detail_extra := ""
+	for bi in range(4):
+		var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
+		var b_meta: Dictionary = ProgressionManager.BRANCH_META[branch_id]
+		var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
+		var ry := 268.0 + float(bi) * 63.0
+		var row_focus := ws_row == 1 + bi
+		if row_focus:
+			draw_rect(Rect2(132, ry - 4.0, 1016, 58.0), Color("b88b4822"))
+		_text(String(b_meta["name"]), 142, ry + 22, 16, red if row_focus else ink, _title)
+		_text(String(b_meta["tag"]), 142, ry + 42, 12, muted)
+
+		for ti in range(3):
+			var nid: StringName = nodes[ti]
+			var cfg: Dictionary = ProgressionManager.TREE_NODES[nid]
+			var learned := ProgressionManager.is_node_unlocked(nid)
+			var can_learn := ProgressionManager.can_unlock_node(nid)
+			var card := Rect2(292.0 + float(ti) * 288.0, ry, 252.0, 50.0)
+			var is_sel := row_focus and ws_col == ti
+
+			if ti < 2:
+				var line_col := jade_ink if learned else Color("8a786088")
+				var ly := ry + 25.0
+				draw_line(Vector2(card.end.x, ly), Vector2(card.end.x + 36.0, ly), line_col, 2.5 if learned else 1.5)
+				_text("▶", card.end.x + 22.0, ly + 5.0, 12, line_col)
+
+			var fill_col := Color("d7edd8e8") if learned else (Color("d8f3f9e8") if can_learn else Color("ede2c8bb"))
+			if is_sel:
+				fill_col = Color("f9dcc8f0")
+			var border_col := red if is_sel else (jade_ink if learned else (cyan_ink if can_learn else Color("8c7d6b99")))
+			draw_rect(card, fill_col)
+			draw_rect(card, border_col, false, 2.4 if is_sel else (1.8 if (learned or can_learn) else 1.0))
+
+			var status_txt := "✓ 已习得" if learned else ("★ 可学 %d点" % int(cfg["cost"]) if can_learn else ("需前置 · %d点" % int(cfg["cost"]) if cfg["parent"] != &"" and not ProgressionManager.is_node_unlocked(cfg["parent"]) else "需 %d点" % int(cfg["cost"])))
+			var st_col := jade_ink if learned else (red if can_learn else muted)
+			_text(String(cfg["name"]), card.position.x + 10, card.position.y + 20, 15, ink if (learned or can_learn or is_sel) else muted, _title)
+			_text(String(cfg["input"]), card.position.x + 10, card.position.y + 40, 13, red if (learned or can_learn) else muted)
+			var sw := _body.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			_text(status_txt, card.end.x - sw - 8.0, card.position.y + 40, 12, st_col)
+
+			if is_sel:
+				detail_title = "%s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
+				detail_desc = String(cfg["desc"])
+				detail_extra = "已习得" if learned else ("按 Enter / 左键消耗 %d 点习得" % int(cfg["cost"]) if can_learn else "需先习得前置节点或升级获取招式点")
+
+	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
+	if r0_focus:
+		if ws_col == 0:
+			detail_title = "I 键道具 · %s" % String(item_meta["name"])
+			detail_desc = String(item_meta["desc"])
+			detail_extra = "%s · 剩余 %d 次（战斗中按 Q 快捷轮切已拥有道具）" % [String(item_meta.get("source", "")), ProgressionManager.get_item_charges(item_id)]
+		else:
+			detail_title = "O 键必杀 · %s" % String(ult_meta["name"])
+			detail_desc = String(ult_meta["desc"])
+			var next_locked := ""
+			for uid: StringName in ProgressionManager.ULTIMATE_ORDER:
+				if not ProgressionManager.is_ultimate_unlocked(uid):
+					next_locked = String(ProgressionManager.ULTIMATE_META[uid]["unlock_hint"])
+					break
+			detail_extra = "剑意满 100% 释放" + ("" if next_locked.is_empty() else " · 下一个解锁：" + next_locked)
+	if detail_title.is_empty():
+		detail_title = "基础招式天生自带：J·J·J / J·K 挑空 / K 重斩 / 空 J·J / 瞬步刺 / 极限一闪"
+		detail_desc = "选择树节点按 Enter 研习高段数招式 · 升级不膨胀数值"
+	_text("%s   |   %s" % [detail_title, detail_desc], 640, 550, 15, ink, _body, true)
+	if not detail_extra.is_empty():
+		_text(detail_extra, 640, 571, 13, red, _body, true)
+	var ws_hint := "↑↓←→ 选节点   A 研习/切换   Start/B 返回" if pad else "↑↓←→ 选节点   Enter/J 研习   I/O 快切   R 洗点   Tab 切行囊/连段   Esc/C 返回"
+	_text(ws_hint, 640, 593, 13, muted, _body, true)
+
+
+func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color, jade_ink: Color) -> void:
+	var sections := [
+		{"title": "常备战术道具（茶龛自动补满）", "items": ProgressionManager.CORE_ITEMS, "accent": jade_ink},
+		{"title": "场景掉落奇物（打碎灯笼柱 / 火油盆 / 障子门获得 · 一次性消耗）", "items": ProgressionManager.DROP_ITEMS, "accent": Color("b86416")},
+		{"title": "首领专属遗物（击败三场首领永久解锁 · 装配至 I 键）", "items": ProgressionManager.BOSS_ITEMS, "accent": red},
+	]
+	var sel_id: StringName = ProgressionManager.equipped_item_id
+	for ri in range(3):
+		var sec: Dictionary = sections[ri]
+		var sy := 178.0 + float(ri) * 108.0
+		_text(String(sec["title"]), 142, sy + 14, 15, sec["accent"], _title)
+		var items_arr: Array = sec["items"]
+		var card_w := 238.0 if items_arr.size() == 4 else 318.0
+		var ry := 204.0 + float(ri) * 108.0
+		for ci in range(items_arr.size()):
+			var iid: StringName = items_arr[ci]
+			var meta := ProgressionManager.get_item_meta(iid)
+			var unlocked := ProgressionManager.is_item_unlocked(iid)
+			var charges := ProgressionManager.get_item_charges(iid)
+			var equipped := ProgressionManager.equipped_item_id == iid
+			var is_sel := ws_row == ri and ws_col == ci
+			if is_sel:
+				sel_id = iid
+			var card := Rect2(142.0 + float(ci) * (card_w + 16.0), ry, card_w, 68.0)
+			var fill_col := Color("f8dcc8f0") if is_sel else (Color("d7edd8e4") if equipped else (Color("f6ebd2d8") if unlocked else Color("e6dec899")))
+			var border_col := red if is_sel else (jade_ink if equipped else (cyan_ink if unlocked else Color("8c7d6b88")))
+			draw_rect(card, fill_col)
+			draw_rect(card, border_col, false, 2.4 if (is_sel or equipped) else 1.1)
+			var dot_col: Color = meta.get("color", cyan_ink)
+			draw_rect(Rect2(card.position.x + 8, card.position.y + 10, 6, 48), dot_col if unlocked else Color("88827a88"))
+			_text(String(meta["name"]), card.position.x + 22, card.position.y + 26, 15, ink if unlocked else muted, _title)
+			_text(String(meta["tag"]), card.position.x + 22, card.position.y + 46, 12, cyan_ink if unlocked else muted)
+			var st_str := "★ 已装配 ×%d" % charges if equipped else ("库存 ×%d" % charges if unlocked else ("未拾取" if meta["category"] == &"drop" else "首领未破"))
+			var st_col := red if equipped else (jade_ink if unlocked else muted)
+			var sw := _body.get_string_size(st_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			_text(st_str, card.end.x - sw - 8.0, card.position.y + 62, 12, st_col)
+
+	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
+	var sm := ProgressionManager.get_item_meta(sel_id)
+	_text("%s   |   %s" % [String(sm["name"]), String(sm["desc"])], 640, 550, 15, ink, _body, true)
+	_text("来源：%s   ·   战斗中按 Q 可直接轮切所有有库存道具" % String(sm.get("source", "")), 640, 571, 13, red, _body, true)
+	_text("↑↓←→ 浏览行囊   Enter / 左键 装配至 I 键   Tab 切换武学树 / 自创连段   Esc / C 返回", 640, 593, 13, muted, _body, true)
+
+
+func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color) -> void:
 	var r0_focus := ws_row == 0
 	if r0_focus:
 		draw_rect(Rect2(132, 166, 1016, 30), Color("912d2022"))
@@ -429,7 +688,6 @@ func _draw_workshop(pad: bool) -> void:
 	var preset_label := String(CustomComboManager.PRESET_LABELS.get(CustomComboManager.preset_id, ""))
 	_text("◀   " + preset_label + "   ▶", 640, 187, 18, red if r0_focus else ink, _body, true)
 
-	# Row 1: Action Pack selector
 	var r1_focus := ws_row == 1
 	if r1_focus:
 		draw_rect(Rect2(132, 200, 1016, 30), Color("125c7324"))
@@ -438,69 +696,28 @@ func _draw_workshop(pad: bool) -> void:
 	var pack_label := String(CustomComboManager.HERO_PACK_LABELS.get(CustomComboManager.hero_pack_id, ""))
 	_text("◀   " + pack_label + "   ▶", 640, 221, 17, cyan_ink if r1_focus else ink, _body, true)
 
-	# Row 2: I / O Dual Active Skill Slots
-	var r2_focus := ws_row == 2
-	if r2_focus:
-		draw_rect(Rect2(132, 236, 1016, 80), Color("b88b4826"))
-		draw_rect(Rect2(132, 236, 1016, 80), Color("912d2088"), false, 1.2)
-	_text("I / O 技能", 144, 264, 17, red if r2_focus else ink, _title)
-	_text("LB / RB 释放" if pad else "按 I / O 释放", 144, 284, 12, muted)
+	draw_line(Vector2(138, 240), Vector2(1142, 240), Color("976f45"))
 
-	var slot_keys: Array[StringName] = [&"i", &"o"]
-	for sk_i in range(2):
-		var sk_slot: StringName = slot_keys[sk_i]
-		var sk_id: StringName = CustomComboManager.get_skill_for_slot(sk_slot)
-		var sk_meta: Dictionary = CustomComboManager.get_skill_meta(sk_id)
-		var sk_col: Color = sk_meta.get("color", Color("46e8ff"))
-		var card_x := 270.0 if sk_i == 0 else 714.0
-		var sk_card := Rect2(card_x, 240.0, 428.0, 52.0)
-		var sk_sel := r2_focus and ws_col == sk_i
-		draw_rect(sk_card, Color("a7252024") if sk_sel else Color("f6ebd2d8"))
-		draw_rect(sk_card, red if sk_sel else Color(sk_col.r * 0.65, sk_col.g * 0.65, sk_col.b * 0.65, 0.9), false, 2.2 if sk_sel else 1.2)
-		# Key cap badge
-		var cap_rect := Rect2(card_x + 6.0, 246.0, 46.0, 40.0)
-		draw_rect(cap_rect, Color("141d31f0"))
-		draw_rect(cap_rect, sk_col, false, 1.4)
-		var cap_txt := ("LB" if pad else "I") if sk_i == 0 else ("RB" if pad else "O")
-		_text(cap_txt, cap_rect.position.x + 23.0, cap_rect.position.y + 26.0, 17, sk_col, _title, true)
-		# Name, tag, CD, desc
-		var sk_name := String(sk_meta.get("name", String(sk_id)))
-		var sk_tag := String(sk_meta.get("tag", ""))
-		var sk_desc := String(sk_meta.get("desc", ""))
-		var sk_cd := float(sk_meta.get("cd", 4.0))
-		_text(sk_name, card_x + 60.0, 261.0, 16, red if sk_sel else ink, _title)
-		_text(sk_tag, card_x + 178.0, 260.0, 12, cyan_ink)
-		var cd_str := "CD %.1fs" % sk_cd
-		var cd_w := _body.get_string_size(cd_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		_text(cd_str, sk_card.end.x - cd_w - 10.0, 260.0, 12, muted)
-		_text(sk_desc, card_x + 60.0, 282.0, 12, muted)
-
-	var syn_label := CustomComboManager.get_skill_synergy_label()
-	_text(syn_label, 706, 310, 13, red if r2_focus else cyan_ink, _body, true)
-
-	draw_line(Vector2(138, 322), Vector2(1142, 322), Color("976f45"))
-
-	# Rows 3..5: 3 Editable Custom Chains (1..6 steps each!)
 	var active_stats_chain: Array = CustomComboManager.get_editable_chain(&"ground_light")
 	var active_chain_title := String(CustomComboManager.CHAIN_LABELS[&"ground_light"])
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 		var chain := CustomComboManager.get_editable_chain(cid)
-		var row_idx := 3 + ci
+		var row_idx := 2 + ci
 		var row_focus := ws_row == row_idx
-		var ry := 332.0 + float(ci) * 66.0
+		var ry := 256.0 + float(ci) * 80.0
 		if row_focus:
 			active_stats_chain = chain
 			active_chain_title = String(CustomComboManager.CHAIN_LABELS[cid])
-			draw_rect(Rect2(132, ry - 5.0, 1016, 58.0), Color("b88b4822"))
+			draw_rect(Rect2(132, ry - 6.0, 1016, 64.0), Color("b88b4822"))
 		var cname := String(CustomComboManager.CHAIN_LABELS[cid])
-		_text(cname, 144, ry + 20, 16, red if row_focus else ink, _title)
+		_text(cname, 144, ry + 22, 16, red if row_focus else ink, _title)
 		var opener_hint := "K/Y 起手" if cid == &"ground_heavy" else ("空 J/X 起手" if cid == &"air_light" else "J/X 起手")
-		_text(opener_hint, 144, ry + 40, 12, muted)
+		_text(opener_hint, 144, ry + 42, 12, muted)
 
 		for si in range(chain.size()):
 			var step: Dictionary = chain[si]
-			var card := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 48.0)
+			var card := Rect2(270.0 + float(si) * 140.0, ry, 128.0, 52.0)
 			var is_sel := row_focus and ws_col == si
 			var is_heavy: bool = (step["input"] == &"attack_heavy")
 			var fill_col := Color("a725202e") if is_sel else Color("f6ebd2cc")
@@ -508,61 +725,36 @@ func _draw_workshop(pad: bool) -> void:
 			draw_rect(card, fill_col)
 			draw_rect(card, border_col, false, 2.2 if is_sel else 1.1)
 			var key_txt := ("Y 重" if pad else "K 重") if is_heavy else ("X 轻" if pad else "J 轻")
-			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 16, 12, red if is_heavy else cyan_ink)
+			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 18, 12, red if is_heavy else cyan_ink)
 			var mv: MoveData = moves_ref.get(step["move_id"], null)
 			var mname := mv.display_name.split("·")[-1] if mv != null else String(step["move_id"])
-			_text(mname, card.position.x + 8, card.position.y + 37, 14, ink, _body)
+			_text(mname, card.position.x + 8, card.position.y + 40, 14, ink, _body)
 			if si < chain.size() - 1:
-				_text("→", card.end.x + 2, ry + 30, 14, muted)
+				_text("→", card.end.x + 2, ry + 32, 14, muted)
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
-			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 48.0)
+			var add_r := Rect2(270.0 + float(chain.size()) * 140.0, ry, 54.0, 52.0)
 			var add_sel := row_focus and ws_col >= chain.size()
 			draw_rect(add_r, Color("125c732e") if add_sel else Color("e9ddc0aa"))
 			draw_rect(add_r, cyan_ink if add_sel else Color("976f4588"), false, 1.5 if add_sel else 1.0)
-			_text("+增", add_r.position.x + 27, add_r.position.y + 30, 14, cyan_ink, _body, true)
+			_text("+增", add_r.position.x + 27, add_r.position.y + 32, 14, cyan_ink, _body, true)
 
-	# Live Telemetry Card (Dual Skill Pair when on Row 2, else Active Custom Chain)
 	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
-	if r2_focus:
-		var pair_steps: Array = [
-			{"move_id": CustomComboManager.skill_i_id, "input": &"skill_i"},
-			{"move_id": CustomComboManager.skill_o_id, "input": &"skill_o"},
-		]
-		var sk_stats := CustomComboManager.compute_chain_stats(pair_steps, moves_ref)
-		var sk_i_short := String(CustomComboManager.get_skill_meta(CustomComboManager.skill_i_id)["short"])
-		var sk_o_short := String(CustomComboManager.get_skill_meta(CustomComboManager.skill_o_id)["short"])
-		var sk_tags: Array[String] = []
-		if sk_stats["breaks_guard"]:
-			sk_tags.append("一轮破重甲80韧")
-		if sk_stats["launcher"]:
-			sk_tags.append("含挑空")
-		if sk_stats["wall_bounce"]:
-			sk_tags.append("含弹墙")
-		if sk_stats["slam"]:
-			sk_tags.append("含坠击")
-		var sk_tag_str := ("   [" + " · ".join(sk_tags) + "]") if not sk_tags.is_empty() else ""
-		var sk_line := "双技连携  %s + %s  |  打击 %d 段  ·  伤害 %d  ·  削韧 %d%s" % [
-			sk_i_short, sk_o_short, sk_stats["hits"], sk_stats["damage"], sk_stats["poise"], sk_tag_str
-		]
-		_text(sk_line, 640, 553, 17, red if sk_stats["breaks_guard"] else ink, _body, true)
-	else:
-		var stats := CustomComboManager.compute_chain_stats(active_stats_chain, moves_ref)
-		var tags: Array[String] = []
-		if stats["breaks_guard"]:
-			tags.append("一轮破重甲80韧")
-		if stats["launcher"]:
-			tags.append("含挑空")
-		if stats["wall_bounce"]:
-			tags.append("含弹墙")
-		if stats["slam"]:
-			tags.append("含坠击")
-		var tag_str := ("   [" + " · ".join(tags) + "]") if not tags.is_empty() else ""
-		var stat_line := "%s  |  %d 招  ·  总打击 %d 段  ·  总伤害 %d  ·  总削韧 %d%s" % [
-			active_chain_title, stats["steps"], stats["hits"], stats["damage"], stats["poise"], tag_str
-		]
-		_text(stat_line, 640, 553, 17, red if stats["breaks_guard"] else ink, _body, true)
-
-	var ws_hint := "↑↓ 选行   ←→ 选槽/切流派   A 换招/换技   X 切轻重   Start/B 返回" if pad else "↑↓ 选行   ←→ 选槽   J/Enter/左键 换招换技   K/右键 切轻重/反切   I/O 快切技能   +/- 增删   R 复位   Esc/C 返回"
+	var stats := CustomComboManager.compute_chain_stats(active_stats_chain, moves_ref)
+	var tags: Array[String] = []
+	if stats["breaks_guard"]:
+		tags.append("一轮破重甲80韧")
+	if stats["launcher"]:
+		tags.append("含挑空")
+	if stats["wall_bounce"]:
+		tags.append("含弹墙")
+	if stats["slam"]:
+		tags.append("含坠击")
+	var tag_str := ("   [" + " · ".join(tags) + "]") if not tags.is_empty() else ""
+	var stat_line := "%s  |  %d 招  ·  总打击 %d 段  ·  总伤害 %d  ·  总削韧 %d%s" % [
+		active_chain_title, stats["steps"], stats["hits"], stats["damage"], stats["poise"], tag_str
+	]
+	_text(stat_line, 640, 553, 17, red if stats["breaks_guard"] else ink, _body, true)
+	var ws_hint := "↑↓ 选行   ←→ 选槽   A 换招   X 切轻重   Start/B 返回" if pad else "↑↓ 选行   ←→ 选槽   J/Enter 换招   K 切轻重   +/- 增删   R 复位   Tab 切武学树/行囊   Esc/C 返回"
 	_text(ws_hint, 640, 583, 14, muted, _body, true)
 
 

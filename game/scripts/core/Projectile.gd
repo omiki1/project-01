@@ -17,6 +17,8 @@ var owner_enemy: Node = null
 var attack_instance_id: int = 0
 var dodged_by_player: bool = false
 var reflected_by_player: bool = false
+var custom_reflected_damage: int = 0
+var custom_reflected_poise: int = 0
 var max_lifetime_frames: int = 150
 var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
 
@@ -112,8 +114,8 @@ func _physics_process(delta: float) -> void:
 					continue
 				if my_rect.intersects(enemy.hurtbox.get_world_rect()):
 					var r_eff := HitEffectData.new()
-					r_eff.damage = 38
-					r_eff.poise_damage = 45
+					r_eff.damage = custom_reflected_damage if custom_reflected_damage > 0 else 38
+					r_eff.poise_damage = custom_reflected_poise if custom_reflected_poise > 0 else 45
 					r_eff.hitstun_frames = 24
 					r_eff.hitstop_frames = 6
 					r_eff.is_launcher = true

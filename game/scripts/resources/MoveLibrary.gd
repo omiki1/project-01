@@ -8,7 +8,7 @@ extends RefCounted
 
 const MOVES_DIR := "res://data/moves/"
 const COMBO_GRAPH_PATH := "res://data/combos/player_combo_graph.tres"
-const EXPECTED_MOVE_COUNT := 38
+const EXPECTED_MOVE_COUNT := 42
 
 
 static func load_or_build_moves() -> Dictionary:
@@ -1230,6 +1230,150 @@ static func build_default_moves() -> Dictionary:
 	}))]
 	moves[m.move_id] = m
 
+	# --- REPLACEABLE O-KEY ULTIMATES (39..42: 1 Starter + 3 Boss-Exclusive Drops!) ---
+
+	# 39. ult_ronin_flash: 浪人奥义·雷切空间断 (Starter Ultimate — 380px invincible lightning judgement cut!)
+	m = MoveData.new()
+	m.move_id = &"ult_ronin_flash"
+	m.display_name = "浪人奥义·雷切空间断"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.IAIDO_DASH
+	m.startup_frames = 4
+	m.active_frames = 10
+	m.recovery_frames = 12
+	m.cancel_window_start = 12
+	m.cancel_window_end = 22
+	m.dash_cancel_start = 11
+	m.invuln_during_active = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(580.0, 0.0)
+	m.self_gravity_scale = 0.08
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"iaido_beam"
+	m.hitbox_segments = [
+		_make_segment(0, 4, 7, Vector2(168.0, -56.0), Vector2(380.0, 96.0), _make_effect({
+			"damage": 30, "poise_damage": 42, "hitstun_frames": 28, "hitstop_frames": 4,
+			"ground_knockback": Vector2(110.0, -80.0), "air_knockback": Vector2(110.0, -220.0),
+			"camera_shake_trauma": 0.62, "camera_punch_px": 18.0, "hit_flash_frames": 2, "camera_zoom_punch": 0.06,
+		})),
+		_make_segment(1, 9, 13, Vector2(182.0, -58.0), Vector2(400.0, 108.0), _make_effect({
+			"damage": 36, "poise_damage": 40, "hitstun_frames": 30, "hitstop_frames": 9,
+			"ground_knockback": Vector2(440.0, -170.0), "air_knockback": Vector2(440.0, -230.0),
+			"causes_wall_bounce": true, "camera_shake_trauma": 0.88, "camera_punch_px": 24.0,
+			"hit_flash_frames": 3, "camera_zoom_punch": 0.09,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 40. ult_boss_warden: 铁岳专属·焚地碎岳斩 (Stage 5 Boss Reward — sweeping fire + 100-poise rock shatter!)
+	m = MoveData.new()
+	m.move_id = &"ult_boss_warden"
+	m.display_name = "铁岳专属·焚地碎岳斩"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.SLASH_FORWARD
+	m.startup_frames = 6
+	m.active_frames = 12
+	m.recovery_frames = 14
+	m.cancel_window_start = 15
+	m.cancel_window_end = 26
+	m.dash_cancel_start = 14
+	m.invuln_during_active = true
+	m.jump_cancel_on_hit = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(260.0, 0.0)
+	m.self_gravity_scale = 0.25
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"crimson_exec"
+	m.hitbox_segments = [
+		_make_segment(0, 6, 10, Vector2(140.0, -34.0), Vector2(360.0, 82.0), _make_effect({
+			"damage": 24, "poise_damage": 38, "hitstun_frames": 26, "hitstop_frames": 5,
+			"ground_knockback": Vector2(90.0, -120.0), "air_knockback": Vector2(90.0, -240.0),
+			"camera_shake_trauma": 0.64, "camera_punch_px": 18.0, "hit_flash_frames": 2, "camera_zoom_punch": 0.05,
+		})),
+		_make_segment(1, 12, 17, Vector2(118.0, -70.0), Vector2(280.0, 156.0), _make_effect({
+			"damage": 48, "poise_damage": 64, "hitstun_frames": 32, "hitstop_frames": 10,
+			"ground_knockback": Vector2(280.0, -180.0), "air_knockback": Vector2(280.0, -340.0),
+			"is_launcher": true, "launch_velocity": Vector2(130.0, -580.0), "juggle_cost": 1,
+			"causes_wall_bounce": true, "camera_shake_trauma": 0.92, "camera_punch_px": 26.0,
+			"hit_flash_frames": 3, "camera_zoom_punch": 0.10,
+		})),
+	]
+	moves[m.move_id] = m
+
+	# 41. ult_boss_kite: 归羽专属·苍穹羽岚阵 (Stage 10 Boss Reward — soaring 5-feather volley + meteor dive!)
+	m = MoveData.new()
+	m.move_id = &"ult_boss_kite"
+	m.display_name = "归羽专属·苍穹羽岚阵"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.CORKSCREW_PLUNGE
+	m.startup_frames = 7
+	m.active_frames = 16
+	m.recovery_frames = 12
+	m.cancel_window_start = 16
+	m.cancel_window_end = 28
+	m.dash_cancel_start = 13
+	m.invuln_during_active = true
+	m.sustain_until_land = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(180.0, 960.0)
+	m.self_gravity_scale = 2.0
+	m.animation_name = &"Attack2"
+	m.vfx_arc_tag = &"slam"
+	m.hitbox_segments = [_make_segment(0, 7, 26, Vector2(40.0, -38.0), Vector2(228.0, 136.0), _make_effect({
+		"damage": 46, "poise_damage": 70, "hitstun_frames": 28, "hitstop_frames": 9,
+		"ground_knockback": Vector2(190.0, 0.0), "air_knockback": Vector2(180.0, 880.0),
+		"is_ground_slam": true, "slam_velocity": Vector2(180.0, 880.0), "juggle_cost": 1,
+		"camera_shake_trauma": 0.86, "camera_punch_px": 22.0, "hit_flash_frames": 3, "camera_zoom_punch": 0.08,
+	}))]
+	moves[m.move_id] = m
+
+	# 42. ult_boss_swordmaster: 绯月专属·残亭断潮斩 (Stage 15 Boss Reward — 500px Blood Moon 4-hit phantom tide!)
+	m = MoveData.new()
+	m.move_id = &"ult_boss_swordmaster"
+	m.display_name = "绯月专属·残亭断潮斩"
+	m.category = MoveData.MoveCategory.ACTIVE_SKILL
+	m.required_air_state = MoveData.AirState.ANY
+	m.motion_style = MoveData.MotionStyle.IAIDO_DASH
+	m.startup_frames = 5
+	m.active_frames = 17
+	m.recovery_frames = 14
+	m.cancel_window_start = 19
+	m.cancel_window_end = 30
+	m.dash_cancel_start = 16
+	m.invuln_during_active = true
+	m.allow_whiff_chain = true
+	m.self_impulse = Vector2(460.0, 0.0)
+	m.self_gravity_scale = 0.10
+	m.animation_name = &"Attack3"
+	m.vfx_arc_tag = &"crimson_exec"
+	m.hitbox_segments = [
+		_make_segment(0, 5, 7, Vector2(150.0, -56.0), Vector2(360.0, 108.0), _make_effect({
+			"damage": 16, "poise_damage": 24, "hitstun_frames": 24, "hitstop_frames": 2,
+			"ground_knockback": Vector2(40.0, 0.0), "air_knockback": Vector2(40.0, -190.0),
+			"pull_inward": true, "camera_shake_trauma": 0.34, "camera_punch_px": 10.0, "hit_flash_frames": 2,
+		})),
+		_make_segment(1, 9, 11, Vector2(170.0, -58.0), Vector2(420.0, 114.0), _make_effect({
+			"damage": 18, "poise_damage": 24, "hitstun_frames": 24, "hitstop_frames": 2,
+			"ground_knockback": Vector2(40.0, 0.0), "air_knockback": Vector2(40.0, -200.0),
+			"pull_inward": true, "camera_shake_trauma": 0.42, "camera_punch_px": 12.0, "hit_flash_frames": 2,
+		})),
+		_make_segment(2, 13, 15, Vector2(190.0, -60.0), Vector2(460.0, 118.0), _make_effect({
+			"damage": 20, "poise_damage": 26, "hitstun_frames": 26, "hitstop_frames": 3,
+			"ground_knockback": Vector2(55.0, 0.0), "air_knockback": Vector2(50.0, -210.0),
+			"pull_inward": true, "camera_shake_trauma": 0.54, "camera_punch_px": 16.0, "hit_flash_frames": 2,
+		})),
+		_make_segment(3, 17, 21, Vector2(210.0, -62.0), Vector2(500.0, 128.0), _make_effect({
+			"damage": 42, "poise_damage": 40, "hitstun_frames": 34, "hitstop_frames": 10,
+			"ground_knockback": Vector2(520.0, -185.0), "air_knockback": Vector2(520.0, -230.0),
+			"causes_wall_bounce": true, "camera_shake_trauma": 0.96, "camera_punch_px": 28.0,
+			"hit_flash_frames": 3, "camera_zoom_punch": 0.11,
+		})),
+	]
+	moves[m.move_id] = m
+
 	return moves
 
 
@@ -1369,5 +1513,15 @@ static func build_default_combo_graph() -> ComboGraphData:
 		_edge(&"skill_blade_tempest", &"attack_light", &"air_x1", A, ANY, false, false, 10),
 		_edge(&"skill_blade_tempest", &"attack_heavy", &"air_slam_y", A, ANY, false, false, 10),
 		_edge(&"skill_blade_tempest", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+
+		# Seamless Ultimate -> normal combo follow-ups
+		_edge(&"ult_ronin_flash", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+		_edge(&"ult_ronin_flash", &"attack_heavy", &"ground_launcher_xy", G, ANY, false, false, 10),
+		_edge(&"ult_boss_warden", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+		_edge(&"ult_boss_warden", &"attack_light", &"air_x1", A, ANY, false, false, 10),
+		_edge(&"ult_boss_kite", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+		_edge(&"ult_boss_kite", &"attack_heavy", &"ground_low_sweep", G, ANY, false, false, 10),
+		_edge(&"ult_boss_swordmaster", &"attack_light", &"ground_x2", G, ANY, false, false, 0),
+		_edge(&"ult_boss_swordmaster", &"attack_heavy", &"ground_launcher_xy", G, ANY, false, false, 10),
 	]
 	return g

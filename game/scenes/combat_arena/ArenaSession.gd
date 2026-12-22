@@ -102,6 +102,8 @@ func _swap_scene() -> void:
 			menu.dodges = saved.dodges
 			menu.cleared = saved.cleared
 			menu.bosses = saved.bosses
+			if saved.has("progression"):
+				ProgressionManager.restore_from_checkpoint(saved["progression"])
 			arena.retry_chapter(saved.room, saved.boss_wave, saved.hp)
 			_checkpoint = saved
 		else:
@@ -173,6 +175,7 @@ func _save_checkpoint(boss_wave: int) -> void:
 		"room": arena.chapter_room_index, "boss_wave": boss_wave, "hp": arena.player.runtime.hp,
 		"elapsed": menu.elapsed, "kills": menu.kills, "best_combo": menu.best_combo,
 		"dodges": menu.dodges, "cleared": menu.cleared, "bosses": menu.bosses,
+		"progression": ProgressionManager.snapshot_for_checkpoint(),
 	}
 
 
@@ -244,6 +247,7 @@ func _workshop() -> void:
 		return
 	_scroll_origin = menu.page
 	_scroll_index = menu.selected
+	menu.ws_tab = 0
 	menu.ws_row = 0
 	menu.ws_col = 0
 	_open(Page.WORKSHOP)
@@ -360,8 +364,17 @@ func _input(event: InputEvent) -> void:
 		_handle_workshop_key(key)
 		get_viewport().set_input_as_handled()
 		return
-	if key == KEY_C and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+	if key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
 		_workshop()
+	elif key == KEY_Q and is_fighting():
+		var next_item := ProgressionManager.cycle_item(1, true)
+		var imeta := ProgressionManager.get_item_meta(next_item)
+		var cat_lbl := "一次性场景奇物" if imeta.get("category", &"core") == &"drop" else ("首领专属道具" if imeta.get("category", &"core") == &"boss" else "常备道具")
+		CombatDirector.wave_status_changed.emit(
+			"切换道具 · %s (×%d)" % [String(imeta.get("name", "")), ProgressionManager.get_item_charges(next_item)],
+			"%s · %s" % [cat_lbl, String(imeta.get("tag", ""))],
+			imeta.get("color", Color("54f0a8"))
+		)
 	elif key == KEY_V and is_fighting():
 		var next_pack := CustomComboManager.cycle_hero_pack(1)
 		arena.player.apply_hero_pack(next_pack, true)
@@ -411,29 +424,108 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_workshop_key(key: Key) -> void:
-	if key in [KEY_ESCAPE, KEY_C]:
+	if key in [KEY_ESCAPE, KEY_C, KEY_T]:
 		_back()
 		return
-	# Quick-cycle I / O skill slots directly from anywhere in the Workshop!
-	if key == KEY_I:
-		menu.ws_row = 2
+	if key == KEY_TAB:
+		menu.ws_tab = posmod(menu.ws_tab + 1, 3)
+		menu.ws_row = 0
 		menu.ws_col = 0
-		CustomComboManager.cycle_skill_slot(&"i", 1)
+		menu.queue_redraw()
+		return
+	# Quick-cycle I (Tactical Item) / O (Unlocked Boss Ultimate) from anywhere in Workshop!
+	if key == KEY_I:
+		menu.ws_tab = 0
+		menu.ws_row = 0
+		menu.ws_col = 0
+		ProgressionManager.cycle_item(1)
 		menu.queue_redraw()
 		return
 	if key == KEY_O:
-		menu.ws_row = 2
+		menu.ws_tab = 0
+		menu.ws_row = 0
 		menu.ws_col = 1
-		CustomComboManager.cycle_skill_slot(&"o", 1)
+		ProgressionManager.cycle_ultimate(1)
 		menu.queue_redraw()
 		return
+
+	if menu.ws_tab == 1:
+		# Tab 1: 3-Row Item Bag & Boss Relics (Row 0: 4 Core, Row 1: 3 Scene Drops, Row 2: 3 Boss Relics)
+		var row_sizes := [ProgressionManager.CORE_ITEMS.size(), ProgressionManager.DROP_ITEMS.size(), ProgressionManager.BOSS_ITEMS.size()]
+		if key in [KEY_UP, KEY_W]:
+			menu.ws_row = posmod(menu.ws_row - 1, 3)
+			menu.ws_col = clampi(menu.ws_col, 0, row_sizes[menu.ws_row] - 1)
+			menu.queue_redraw()
+			return
+		if key in [KEY_DOWN, KEY_S]:
+			menu.ws_row = posmod(menu.ws_row + 1, 3)
+			menu.ws_col = clampi(menu.ws_col, 0, row_sizes[menu.ws_row] - 1)
+			menu.queue_redraw()
+			return
+		var row_list: Array[StringName] = ProgressionManager.CORE_ITEMS if menu.ws_row == 0 else (ProgressionManager.DROP_ITEMS if menu.ws_row == 1 else ProgressionManager.BOSS_ITEMS)
+		match key:
+			KEY_LEFT, KEY_A:
+				menu.ws_col = posmod(menu.ws_col - 1, row_list.size())
+			KEY_RIGHT, KEY_D:
+				menu.ws_col = posmod(menu.ws_col + 1, row_list.size())
+			KEY_ENTER, KEY_KP_ENTER, KEY_J, KEY_SPACE:
+				ProgressionManager.set_equipped_item(row_list[clampi(menu.ws_col, 0, row_list.size() - 1)])
+		menu.queue_redraw()
+		return
+
+	if menu.ws_tab == 0:
+		if key in [KEY_UP, KEY_W]:
+			menu.ws_row = posmod(menu.ws_row - 1, 5)
+			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 2)
+			menu.queue_redraw()
+			return
+		if key in [KEY_DOWN, KEY_S]:
+			menu.ws_row = posmod(menu.ws_row + 1, 5)
+			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 2)
+			menu.queue_redraw()
+			return
+		if key == KEY_R:
+			ProgressionManager.respec_tree()
+			menu.queue_redraw()
+			return
+		if menu.ws_row == 0:
+			match key:
+				KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
+					menu.ws_col = 1 - clampi(menu.ws_col, 0, 1)
+				KEY_ENTER, KEY_KP_ENTER, KEY_J, KEY_SPACE:
+					if menu.ws_col == 0:
+						ProgressionManager.cycle_item(1)
+					else:
+						ProgressionManager.cycle_ultimate(1)
+				KEY_K, KEY_BACKSPACE:
+					if menu.ws_col == 0:
+						ProgressionManager.cycle_item(-1)
+					else:
+						ProgressionManager.cycle_ultimate(-1)
+			menu.queue_redraw()
+			return
+		# Rows 1..4: 4 branches x 3 tiers Martial Skill Tree
+		var bi := clampi(menu.ws_row - 1, 0, 3)
+		var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
+		var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
+		match key:
+			KEY_LEFT, KEY_A:
+				menu.ws_col = posmod(menu.ws_col - 1, 3)
+			KEY_RIGHT, KEY_D:
+				menu.ws_col = posmod(menu.ws_col + 1, 3)
+			KEY_ENTER, KEY_KP_ENTER, KEY_J, KEY_SPACE:
+				ProgressionManager.unlock_node(nodes[clampi(menu.ws_col, 0, 2)])
+		menu.queue_redraw()
+		return
+
+	# Tab 1: Custom Combo Builder & Hero Action Pack
 	if key in [KEY_UP, KEY_W]:
-		menu.ws_row = posmod(menu.ws_row - 1, 6)
+		menu.ws_row = posmod(menu.ws_row - 1, 5)
 		menu.ws_col = 0
 		menu.queue_redraw()
 		return
 	if key in [KEY_DOWN, KEY_S]:
-		menu.ws_row = posmod(menu.ws_row + 1, 6)
+		menu.ws_row = posmod(menu.ws_row + 1, 5)
 		menu.ws_col = 0
 		menu.queue_redraw()
 		return
@@ -448,22 +540,8 @@ func _handle_workshop_key(key: Key) -> void:
 			arena.player.apply_hero_pack(CustomComboManager.hero_pack_id, false)
 			menu.queue_redraw()
 		return
-	if menu.ws_row == 2:
-		var slot_key: StringName = &"i" if menu.ws_col == 0 else &"o"
-		match key:
-			KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
-				menu.ws_col = 1 - clampi(menu.ws_col, 0, 1)
-			KEY_ENTER, KEY_KP_ENTER, KEY_J, KEY_SPACE:
-				CustomComboManager.cycle_skill_slot(slot_key, 1)
-			KEY_K, KEY_BACKSPACE:
-				CustomComboManager.cycle_skill_slot(slot_key, -1)
-			KEY_R:
-				CustomComboManager.set_skill_slot(&"i", &"skill_thunder_flash")
-				CustomComboManager.set_skill_slot(&"o", &"skill_crimson_cleave")
-		menu.queue_redraw()
-		return
 
-	var ci := clampi(menu.ws_row - 3, 0, 2)
+	var ci := clampi(menu.ws_row - 2, 0, 2)
 	var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
 	var chain := CustomComboManager.get_editable_chain(cid)
 	var max_col := mini(chain.size(), CustomComboManager.MAX_CHAIN_STEPS - 1)

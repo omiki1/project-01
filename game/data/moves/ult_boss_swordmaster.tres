@@ -1,0 +1,108 @@
+[gd_resource type="Resource" script_class="MoveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/HitboxSegmentData.gd" id="1_ro5st"]
+[ext_resource type="Script" path="res://scripts/resources/HitEffectData.gd" id="2_wi7yq"]
+[ext_resource type="Script" path="res://scripts/resources/MoveData.gd" id="3_2srsm"]
+
+[sub_resource type="Resource" id="Resource_3m47w"]
+script = ExtResource("2_wi7yq")
+damage = 16
+poise_damage = 24
+hitstun_frames = 24
+ground_knockback = Vector2(40, 0)
+air_knockback = Vector2(40, -190)
+pull_inward = true
+camera_shake_trauma = 0.34
+camera_punch_px = 10.0
+
+[sub_resource type="Resource" id="Resource_ch87b"]
+script = ExtResource("1_ro5st")
+start_frame = 5
+end_frame = 7
+box_offset = Vector2(150, -56)
+box_size = Vector2(360, 108)
+effect = SubResource("Resource_3m47w")
+
+[sub_resource type="Resource" id="Resource_4edmk"]
+script = ExtResource("2_wi7yq")
+damage = 18
+poise_damage = 24
+hitstun_frames = 24
+ground_knockback = Vector2(40, 0)
+air_knockback = Vector2(40, -200)
+pull_inward = true
+camera_shake_trauma = 0.42
+camera_punch_px = 12.0
+
+[sub_resource type="Resource" id="Resource_l5j0n"]
+script = ExtResource("1_ro5st")
+segment_index = 1
+start_frame = 9
+end_frame = 11
+box_offset = Vector2(170, -58)
+box_size = Vector2(420, 114)
+effect = SubResource("Resource_4edmk")
+
+[sub_resource type="Resource" id="Resource_6hddu"]
+script = ExtResource("2_wi7yq")
+damage = 20
+poise_damage = 26
+hitstun_frames = 26
+hitstop_frames = 3
+ground_knockback = Vector2(55, 0)
+air_knockback = Vector2(50, -210)
+pull_inward = true
+camera_shake_trauma = 0.54
+camera_punch_px = 16.0
+
+[sub_resource type="Resource" id="Resource_iarwt"]
+script = ExtResource("1_ro5st")
+segment_index = 2
+start_frame = 13
+end_frame = 15
+box_offset = Vector2(190, -60)
+box_size = Vector2(460, 118)
+effect = SubResource("Resource_6hddu")
+
+[sub_resource type="Resource" id="Resource_d1sv6"]
+script = ExtResource("2_wi7yq")
+damage = 42
+poise_damage = 40
+hitstun_frames = 34
+hitstop_frames = 10
+ground_knockback = Vector2(520, -185)
+air_knockback = Vector2(520, -230)
+causes_wall_bounce = true
+camera_shake_trauma = 0.96
+camera_punch_px = 28.0
+hit_flash_frames = 3
+camera_zoom_punch = 0.11
+
+[sub_resource type="Resource" id="Resource_rp5s6"]
+script = ExtResource("1_ro5st")
+segment_index = 3
+start_frame = 17
+end_frame = 21
+box_offset = Vector2(210, -62)
+box_size = Vector2(500, 128)
+effect = SubResource("Resource_d1sv6")
+
+[resource]
+script = ExtResource("3_2srsm")
+move_id = &"ult_boss_swordmaster"
+display_name = "绯月专属·残亭断潮斩"
+category = 10
+required_air_state = 2
+motion_style = 5
+startup_frames = 5
+active_frames = 17
+recovery_frames = 14
+cancel_window_start = 19
+cancel_window_end = 30
+dash_cancel_start = 16
+invuln_during_active = true
+self_impulse = Vector2(460, 0)
+self_gravity_scale = 0.1
+hitbox_segments = Array[ExtResource("1_ro5st")]([SubResource("Resource_ch87b"), SubResource("Resource_l5j0n"), SubResource("Resource_iarwt"), SubResource("Resource_rp5s6")])
+animation_name = &"Attack3"
+vfx_arc_tag = &"crimson_exec"

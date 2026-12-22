@@ -36,8 +36,9 @@ func _run_all() -> void:
 	_player = _arena.player
 	_player.test_mode = true
 
-	# T1: All 30 .tres moves & expanded combo graph routes load from disk
+	# T1: All 42 .tres moves & expanded combo graph routes load from disk
 	CustomComboManager.reset_for_tests()
+	ProgressionManager.reset_for_tests()
 	var loaded_moves := MoveLibrary.load_or_build_moves()
 	_assert(loaded_moves.size() == MoveLibrary.EXPECTED_MOVE_COUNT, "MoveLibrary loads all %d canonical moves from .tres (got %d)" % [MoveLibrary.EXPECTED_MOVE_COUNT, loaded_moves.size()])
 	var graph := MoveLibrary.load_or_build_combo_graph()
@@ -554,39 +555,55 @@ func _run_all() -> void:
 		spring_peak_y = minf(spring_peak_y, _player.global_position.y)
 	_assert(spring_peak_y <= 310.0, "M3 Bamboo Spring launches player cleanly up to L2 height (peak_y=%.1f)" % spring_peak_y)
 
-	_arena.start_chapter_campaign(3) # C1 Broken Bridge with Tea Shrine
+	_arena.start_chapter_campaign(5) # Stage 6 Rest Bridge with Tea Shrine
 	await _step_frames(2)
 	var shrine := _arena.prop_container.get_child(0) as BreakableProp
 	_player.runtime.hp = 60
+	ProgressionManager.consume_item_charge(&"item_tea_elixir")
+	var tea_before_shrine := ProgressionManager.get_item_charges(&"item_tea_elixir")
 	shrine.take_hit(1, 1)
-	_assert(shrine.broken and _player.runtime.hp == 90, "M3 Tea Shrine heals player +30 HP on break (60 -> %d)" % _player.runtime.hp)
+	_assert(
+		shrine.broken and _player.runtime.hp == 90
+		and ProgressionManager.get_item_charges(&"item_tea_elixir") == 3 and tea_before_shrine == 2,
+		"M3 Tea Shrine heals player +30 HP (60 -> %d) and refills core items (2 -> %d)" % [_player.runtime.hp, ProgressionManager.get_item_charges(&"item_tea_elixir")]
+	)
 
-	# T33 (M5): Chapter 1 《月湖残亭》 6-room campaign lock-in, waves, gate unlock, and HP carryover!
+	# T33 (M5): Chapter 1 《月湖残亭》 15-stage campaign lock-in, waves, zero-stat XP level-up, gate unlock, and HP carryover!
+	ProgressionManager.reset_for_tests()
 	_arena.start_chapter_campaign(0)
 	await _step_frames(2)
-	_assert(_arena.chapter_active and _arena.chapter_room_index == 0 and _arena.room_cleared, "M5 Chapter 1 R0 starts unlocked as Opening Vista corridor")
+	_assert(
+		_arena.chapter_active and _arena.chapter_rooms.size() == 15 and _arena.chapter_room_index == 0 and _arena.room_cleared,
+		"M5 Chapter 1 builds 15 stages and Stage 1 starts unlocked as Opening Vista corridor (stages=%d)" % _arena.chapter_rooms.size()
+	)
 	_player.global_position = Vector2(_arena.current_room.exit_x + 12.0, CombatArena.FLOOR_Y)
 	await _step_frames(2)
-	_assert(_arena.chapter_room_index == 1 and not _arena.room_locked, "M5 Passing R0 exit loads R1 临湖演武庭")
+	_assert(_arena.chapter_room_index == 1 and not _arena.room_locked, "M5 Passing Stage 1 exit loads Stage 2 临湖演武庭")
 	_player.global_position = Vector2(_arena.current_room.lock_trigger_x + 24.0, CombatArena.FLOOR_Y)
 	await _step_frames(2)
-	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 2, "M5 Crossing R1 threshold locks RoomGates and spawns Wave 1")
+	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 2, "M5 Crossing Stage 2 threshold locks RoomGates and spawns Wave 1")
 	var ch1_lethal := HitEffectData.new()
 	ch1_lethal.damage = 9999
 	ch1_lethal.poise_damage = 500
+	var hp_cap_lv1 := _player.runtime.max_hp
 	for _w in range(2):
 		for e_node in _arena.enemy_container.get_children():
 			if e_node is EnemyController:
 				(e_node as EnemyController).receive_hit(ch1_lethal, 1, &"flash_counter")
 		await _step_frames(50)
-	_assert(_arena.room_cleared and not _arena.right_gate.locked, "M5 Clearing all R1 waves unlocks RoomGates")
+	_assert(
+		_arena.room_cleared and not _arena.right_gate.locked and ProgressionManager.level >= 2
+		and ProgressionManager.skill_points >= 1 and _player.runtime.max_hp == hp_cap_lv1,
+		"M5 Clearing Stage 2 unlocks gates & grants zero-stat level-up (Lv.%d, pts=%d, max_hp=%d)" % [ProgressionManager.level, ProgressionManager.skill_points, _player.runtime.max_hp]
+	)
 	_player.runtime.hp = 72
 	_player.global_position = Vector2(_arena.current_room.exit_x + 14.0, CombatArena.FLOOR_Y)
 	await _step_frames(2)
-	_assert(_arena.chapter_room_index == 2 and _player.runtime.hp == 72 and _arena.current_room.has_bamboo_mid, "M5 Entering R2 竹影回廊院 carries over HP (72) and activates bamboo midground")
-	_arena.load_chapter_room(4, true) # R3 垂檐登塔亭
+	_assert(_arena.chapter_room_index == 2 and _player.runtime.hp == 72 and _arena.current_room.has_bamboo_mid, "M5 Entering Stage 3 雾岸石阶 carries over HP (72) and activates bamboo midground")
+	_arena.load_chapter_room(8, true) # Stage 9 垂檐飞阁 (3-tier vertical tower)
 	await _step_frames(2)
-	_assert(_arena.current_room.platforms.size() == 3 and _arena.current_room.ceiling_y <= -500.0, "M5 R3 垂檐登塔亭 configures 3-tier L0/L1/L2 vertical tower layout")
+	_assert(_arena.current_room.platforms.size() == 3 and _arena.current_room.ceiling_y <= -500.0, "M5 Stage 9 垂檐飞阁 configures 3-tier L0/L1/L2 vertical tower layout")
+	ProgressionManager.enforce_skill_tree = false
 
 	# T34-T36 (M4): Procedural PersonaBots automated combat balance proof (LightSpam / AirJuggle / Counter)!
 	# 1. LightSpamBot vs ShadowRonin: proves mindless mashing triggers ShadowRonin backstep counter!
@@ -747,54 +764,52 @@ func _run_all() -> void:
 		"Custom Combo Builder executes 4-step custom sequence with repeated move cleanly (%s, poise=%d)" % [str(observed_custom), c_stats["poise"]]
 	)
 
-	# T42 (I / O Active Skills): Equip Moon Vortex (I) + Crimson Cleave (O), test vacuum pull, I->O synergy -0.6s CD refund, 85-poise shatter, and Tempest +15 HP heal!
+	# T42 (I Tactical Items & O Replaceable Boss Ultimates):
+	# Test I (Tea Elixir heal + Thunder Talisman AoE 55 poise + fire zone) & O (Warden Boss Ultimate 100 poise + twin fires)!
 	CustomComboManager.reset_for_tests()
-	CustomComboManager.set_skill_slot(&"i", &"skill_moon_vortex", false)
-	CustomComboManager.set_skill_slot(&"o", &"skill_crimson_cleave", false)
+	ProgressionManager.reset_for_tests()
 	_arena.reset_arena(3)
 	await _step_frames(2)
 	var g_sk := _arena.enemy_container.get_child(0) as EnemyController
 	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
-	g_sk.global_position = Vector2(185.0, CombatArena.FLOOR_Y)
+	g_sk.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
 	_player.reset_physics_interpolation()
 	g_sk.reset_physics_interpolation()
-	var sk_synergy_seen: Array[bool] = [false]
-	var sk_poise_broken: Array[bool] = [false]
-	var sk_syn_cb := func(_a: Node, _sl: StringName, _sid: StringName, is_syn: bool) -> void:
-		if is_syn:
-			sk_synergy_seen[0] = true
-	var sk_pb_cb := func(_t: Node, _p: Vector2) -> void:
-		sk_poise_broken[0] = true
-	CombatDirector.skill_casted.connect(sk_syn_cb)
-	CombatDirector.poise_broken.connect(sk_pb_cb)
+	_player.runtime.hp = 52
+	ProgressionManager.set_equipped_item(&"item_tea_elixir")
 	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
-	await _step_frames(7)
-	var pulled_in := g_sk.global_position.x < 165.0
-	var cast_i_ok := _player.current_move != null and _player.current_move.move_id == &"skill_moon_vortex" and _player.skill_i_cd > 3.8
-	var cd_before_syn := _player.skill_i_cd
+	await _step_frames(3)
+	var tea_healed := _player.runtime.hp == 90 and ProgressionManager.get_item_charges(&"item_tea_elixir") == 2
+	_player.skill_i_cd = 0.0
+	ProgressionManager.set_equipped_item(&"item_thunder_talisman")
+	var guard_poise_pre := g_sk.runtime.poise
+	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
+	await _step_frames(3)
+	var tal_ok := g_sk.runtime.poise <= guard_poise_pre - 55 and _arena.hazard_container.get_child_count() >= 1
+	# Unlock Warden Boss Ultimate & equip on O; verify twin fire zones & 80-poise ArmoredGuard break!
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.WARDEN)
+	var equipped_warden := ProgressionManager.set_equipped_ultimate(&"ult_boss_warden")
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_ult := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	g_ult.global_position = Vector2(120.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	g_ult.reset_physics_interpolation()
+	_player.ultimate_gauge = 100.0
 	_player.inject_test_input(&"skill_o", Vector2i(1, 0))
 	await _step_frames(20)
-	var cd_refunded := _player.skill_i_cd <= cd_before_syn - 0.55
-	CombatDirector.skill_casted.disconnect(sk_syn_cb)
-	CombatDirector.poise_broken.disconnect(sk_pb_cb)
 	_assert(
-		pulled_in and cast_i_ok and sk_synergy_seen[0] and cd_refunded and sk_poise_broken[0],
-		"I/O Skills: Moon Vortex pulls (%.1f), I->O Synergy refunds -0.6s CD (syn=%s, refund=%s), Crimson Cleave shatters 80-poise ArmoredGuard (broken=%s)" % [
-			g_sk.global_position.x, sk_synergy_seen[0], cd_refunded, sk_poise_broken[0]
+		tea_healed and tal_ok and equipped_warden and _player.ultimate_gauge < 50.0
+		and g_ult.runtime.poise == 0 and _arena.hazard_container.get_child_count() >= 2,
+		"I/O Build: Tea heals +38 (%s), Talisman breaks poise+fire (%s), Warden Boss Ult shatters 80 poise + twin fires (hazards=%d)" % [
+			tea_healed, tal_ok, _arena.hazard_container.get_child_count()
 		]
 	)
 
-	# Blade Tempest heal +15 HP check
-	CustomComboManager.set_skill_slot(&"i", &"skill_blade_tempest", false)
-	_player.skill_i_cd = 0.0
-	_player.runtime.hp = 60
-	await _step_frames(25)
-	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
-	await _step_frames(5)
-	_assert(_player.runtime.hp == 75, "I/O Skill Blade Tempest heals +15 HP on cast (hp=%d)" % _player.runtime.hp)
-
-	# T43 (Meteor Drop & Cooldown Non-Blocking): Ground-hop -> Slam shockwave damages enemy + on-CD skill never blocks normal attack!
-	CustomComboManager.set_skill_slot(&"o", &"skill_meteor_drop", false)
+	# T43 (Kite Boss Ultimate 5-Feather Volley + Meteor Slam & Empty-Gauge Non-Blocking O):
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.KITE)
+	ProgressionManager.set_equipped_ultimate(&"ult_boss_kite")
 	_arena.reset_arena(1)
 	await _step_frames(2)
 	var d_met := _arena.enemy_container.get_child(0) as EnemyController
@@ -806,22 +821,24 @@ func _run_all() -> void:
 	var met_slam_seen: Array[bool] = [false]
 	var met_cb := func(_t: Node, _p: Vector2) -> void: met_slam_seen[0] = true
 	CombatDirector.slam_impacted.connect(met_cb)
+	_player.ultimate_gauge = 100.0
 	_player.inject_test_input(&"skill_o", Vector2i(1, 0))
 	await _step_frames(3)
-	var leaped_air := not _player.runtime.is_grounded
+	var leaped_air := not _player.runtime.is_grounded and _arena.projectile_container.get_child_count() >= 3
 	await _step_frames(46)
 	CombatDirector.slam_impacted.disconnect(met_cb)
 	var met_dmg := met_hp0 - d_met.runtime.hp
-	# Now skill_o is on cooldown: pressing skill_o + attack_light must still fire ground_x1!
+	# Now O gauge is empty: pressing O + J must never block normal light attack!
+	_player.ultimate_gauge = 0.0
 	await _step_frames(20)
 	_player.inject_test_input(&"skill_o", Vector2i(1, 0))
 	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
 	await _step_frames(2)
 	var non_blocking_ok := _player.current_move != null and _player.current_move.move_id == &"ground_x1"
-	CustomComboManager.reset_for_tests()
+	ProgressionManager.reset_for_tests()
 	_assert(
 		leaped_air and met_slam_seen[0] and met_dmg > 0 and non_blocking_ok,
-		"I/O Skill Meteor Drop leaps & triggers AoE slam shockwave (air=%s, slam=%s, dmg=%d) and on-CD skill never blocks light attack (%s)" % [
+		"Boss Kite Ult launches 5-feather volley & meteor slam (air=%s, slam=%s, dmg=%d) and empty-gauge O never blocks light attack (%s)" % [
 			leaped_air, met_slam_seen[0], met_dmg, non_blocking_ok
 		]
 	)
@@ -1082,7 +1099,7 @@ func _run_all() -> void:
 	var bgm_r0 := bgm.current_track_id
 	bgm.play_for_chapter_room(2)
 	var bgm_r2 := bgm.current_track_id
-	bgm.play_for_chapter_room(5)
+	bgm.play_for_chapter_room(14)
 	var bgm_r5 := bgm.current_track_id
 	var cycled_id := bgm.cycle_track(1)
 	var locked_by_manual := bgm.manual_override and cycled_id != bgm_r5
@@ -1137,6 +1154,58 @@ func _run_all() -> void:
 		pd_entered and pd_counter_snapped and feint_dashed,
 		"Perfect Dodge triggers 0.56s bullet-time with zero text banner, counter snaps time back, and early startup feint-dash works (pd=%s, snap=%s, feint=%s)" % [
 			pd_entered, pd_counter_snapped, feint_dashed
+		]
+	)
+
+	# T54 (Zero-Stat Skill Tree Gating, Prop One-Time Consumable Drops & Boss Relic Item):
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.enforce_skill_tree = true
+	var jjjk_locked_lv1 := graph.find_next_move(&"ground_x3", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &""
+	var base_jk_open := graph.find_next_move(&"ground_x1", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_launcher_xy"
+	var cant_skip_tier := not ProgressionManager.unlock_node(&"node_flurry_2")
+	var xp_res := ProgressionManager.grant_xp(200) # 80 + 100 => Lv.3, 2 Move Points!
+	var learned_t1 := ProgressionManager.unlock_node(&"node_flurry_1")
+	var learned_t2 := ProgressionManager.unlock_node(&"node_flurry_2")
+	var jjjk_unlocked := graph.find_next_move(&"ground_x3", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &"ground_flurry_xxxy"
+	var respec_pts := ProgressionManager.respec_tree()
+	var jjjk_relocked := graph.find_next_move(&"ground_x3", &"attack_heavy", true, Vector2i.ZERO, 1, true, false) == &""
+	ProgressionManager.enforce_skill_tree = false
+	_assert(
+		jjjk_locked_lv1 and base_jk_open and cant_skip_tier and bool(xp_res["leveled_up"])
+		and learned_t1 and learned_t2 and jjjk_unlocked and respec_pts == 2 and jjjk_relocked,
+		"Zero-stat Skill Tree gates J·J·J·K until Tier1->Tier2 learned and supports free respec (pts=%d)" % respec_pts
+	)
+
+	# T55 (Scene Prop One-Time Drops + Auto-Fallback + Boss Relic Warden Bell Super-Armor):
+	ProgressionManager.reset_for_tests()
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var lp_prop := _arena.prop_container.get_child(0) as BreakableProp
+	lp_prop.take_hit(2, 1)
+	var dropped_bomb := ProgressionManager.get_item_charges(&"item_lantern_bomb") == 1
+	ProgressionManager.set_equipped_item(&"item_lantern_bomb")
+	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
+	await _step_frames(3)
+	var consumed_and_fallback := ProgressionManager.get_item_charges(&"item_lantern_bomb") == 0 and ProgressionManager.equipped_item_id == &"item_tea_elixir"
+	# Boss Relic: Warden Bell grants 6s Super-Armor + 50% DR!
+	var boss_drop := ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.WARDEN)
+	var has_bell := StringName(boss_drop.get("boss_item_id", &"")) == &"item_boss_warden_bell" and ProgressionManager.is_item_unlocked(&"item_boss_warden_bell")
+	ProgressionManager.set_equipped_item(&"item_boss_warden_bell")
+	_player.skill_i_cd = 0.0
+	_player.runtime.hp = 100
+	_player.inject_test_input(&"skill_i", Vector2i(1, 0))
+	await _step_frames(3)
+	var bell_hit := HitEffectData.new()
+	bell_hit.damage = 20
+	bell_hit.hitstun_frames = 14
+	_player.runtime.invuln_frames = 0
+	_player.receive_hit(bell_hit, -1)
+	var super_armor_ok := _player.runtime.hp == 90 and _player.state != PlayerController.State.HURT
+	ProgressionManager.reset_for_tests()
+	_assert(
+		dropped_bomb and consumed_and_fallback and has_bell and super_armor_ok,
+		"Prop shatters drop one-time Ember Bomb with auto-fallback (%s/%s) & Boss Warden drops Iron Bell granting 50%% DR Super-Armor (%s/%s)" % [
+			dropped_bomb, consumed_and_fallback, has_bell, super_armor_ok
 		]
 	)
 

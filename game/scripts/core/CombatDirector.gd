@@ -32,6 +32,11 @@ signal bamboo_sprung(actor: Node, world_pos: Vector2)
 signal room_gate_changed(locked: bool)
 signal player_damaged(player: Node, damage: int)
 signal skill_casted(actor: Node, slot: StringName, skill_id: StringName, is_chain_synergy: bool)
+signal item_used(actor: Node, item_id: StringName, remaining_charges: int)
+signal ultimate_casted(actor: Node, ult_id: StringName)
+signal boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: StringName)
+signal level_up_achieved(new_level: int, skill_points: int)
+signal boss_ultimate_unlocked(ult_id: StringName, boss_name: String)
 signal blade_clashed(player: Node, enemy: Node, world_pos: Vector2)
 signal projectile_deflected(player: Node, projectile: Node, world_pos: Vector2)
 signal elite_executed(enemy: Node, world_pos: Vector2, facing: int, is_elite: bool)
@@ -234,7 +239,7 @@ func record_player_hit(
 		impact_flash_requested.emit(0.54, Color(1.0, 0.84, 0.28), true)
 
 	var kind: StringName = &"light"
-	if move_id in [&"ground_iaido_hold_y", &"iaido_aftershock", &"skill_iaido_judgement"]:
+	if move_id in [&"ground_iaido_hold_y", &"iaido_aftershock", &"skill_iaido_judgement", &"ult_ronin_flash"]:
 		kind = &"iaido_beam"
 		impact_flash_requested.emit(0.62, Color(1.0, 0.86, 0.36), true)
 	elif move_id in [&"flash_counter", &"skill_thunder_flash"]:
@@ -243,7 +248,7 @@ func record_player_hit(
 	elif move_id in [&"ground_x5", &"air_x4", &"skill_phantom_barrage"]:
 		kind = &"phantom"
 		impact_flash_requested.emit(0.48, Color(0.78, 0.42, 1.0), true)
-	elif move_id in [&"ground_flurry_y2", &"ground_heavy_y3", &"ground_x4_y", &"skill_crimson_cleave"]:
+	elif move_id in [&"ground_flurry_y2", &"ground_heavy_y3", &"ground_x4_y", &"skill_crimson_cleave", &"ult_boss_warden", &"ult_boss_swordmaster"]:
 		kind = &"crimson_exec"
 		impact_flash_requested.emit(0.56 if effect.hitstop_frames >= 6 else 0.28, Color(1.0, 0.30, 0.28), effect.hitstop_frames >= 6)
 	elif move_id == &"ground_flurry_xxxy":
@@ -252,7 +257,7 @@ func record_player_hit(
 	elif move_id in [&"ground_x4", &"dash_cyclone_y", &"air_whirlwind_xy", &"air_x3", &"skill_moon_vortex", &"skill_blade_tempest"]:
 		kind = &"whirlwind"
 		impact_flash_requested.emit(0.28, Color(0.45, 0.94, 1.0), effect.hitstop_frames >= 4)
-	elif effect.is_ground_slam or move_id == &"skill_meteor_drop":
+	elif effect.is_ground_slam or move_id in [&"skill_meteor_drop", &"ult_boss_kite"]:
 		kind = &"slam"
 		impact_flash_requested.emit(0.48, Color(1.0, 0.65, 0.28), true)
 	elif launched or effect.is_launcher or move_id in [&"ground_breaker_y2", &"air_cyclone_lift", &"skill_dragon_ascend"]:

@@ -1,0 +1,735 @@
+class_name ProgressionManager
+extends RefCounted
+
+## Zero-Stat-Inflation Build & Progression Engine (零数值膨胀构筑系统).
+## - Leveling NEVER increases max HP, base damage, or base poise damage; it ONLY grants Move Points.
+## - Base moves are available from Lv.1; high-hit/high-impact techniques (e.g. J·J·J·K, Hold-K, Air Slam)
+##   are learned through a 4-branch x 3-tier Martial Skill Tree (12 nodes, 16 points total).
+## - I slot = Tactical Quick Item (4 switchable items, limited charges refilled at rest shrines/bosses).
+## - O slot = Replaceable Ultimate (1 starter + 3 Boss-Exclusive Ultimates unlocked by defeating Chapter Bosses).
+
+const SAVE_PATH := "user://build_progression.json"
+const MAX_LEVEL := 15
+const XP_THRESHOLDS: Array[int] = [0, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360]
+
+## Starter toolkit available from Lv.1 (satisfying core ACT loop before spending any points)
+const BASE_MOVES: Dictionary = {
+	&"ground_x1": true,
+	&"ground_x2": true,
+	&"ground_x3": true,
+	&"ground_heavy_y": true,
+	&"ground_launcher_xy": true,
+	&"air_x1": true,
+	&"air_x2": true,
+	&"air_helm_y": true,
+	&"dash_pierce_x": true,
+	&"flash_counter": true,
+	&"ult_ronin_flash": true,
+	&"ult_boss_warden": true,
+	&"ult_boss_kite": true,
+	&"ult_boss_swordmaster": true,
+}
+
+const BRANCH_ORDER: Array[StringName] = [&"flurry", &"breaker", &"aerial", &"shadow"]
+const BRANCH_META: Dictionary = {
+	&"flurry": {"name": "壹 · 疾风连斩", "color": Color("ff5c57"), "tag": "多段乱舞"},
+	&"breaker": {"name": "贰 · 崩山破韧", "color": Color("ffaa3b"), "tag": "重刃蓄力"},
+	&"aerial": {"name": "叁 · 凌空御风", "color": Color("46e8ff"), "tag": "滞空坠斩"},
+	&"shadow": {"name": "肆 · 影步奇袭", "color": Color("c774ff"), "tag": "扫地瞬步"},
+}
+
+## 4 branches x 3 tiers = 12 Skill Tree nodes (1pt -> 1pt -> 2pt = 4pt/branch, 16pt full mastery)
+const BRANCH_NODES: Dictionary = {
+	&"flurry": [&"node_flurry_1", &"node_flurry_2", &"node_flurry_3"],
+	&"breaker": [&"node_breaker_1", &"node_breaker_2", &"node_breaker_3"],
+	&"aerial": [&"node_aerial_1", &"node_aerial_2", &"node_aerial_3"],
+	&"shadow": [&"node_shadow_1", &"node_shadow_2", &"node_shadow_3"],
+}
+
+const TREE_NODES: Dictionary = {
+	# Branch 0: Flurry / Multi-Hit Speed
+	&"node_flurry_1": {
+		"branch": &"flurry", "tier": 1, "cost": 1, "parent": &"",
+		"name": "轻四·旋影收刀", "input": "J·J·J·J",
+		"moves": [&"ground_x4"],
+		"desc": "解锁地面第 4 段旋斩，命中可击飞弹墙起手",
+	},
+	&"node_flurry_2": {
+		"branch": &"flurry", "tier": 2, "cost": 1, "parent": &"node_flurry_1",
+		"name": "乱舞·疾风三连", "input": "J·J·J·K",
+		"moves": [&"ground_flurry_xxxy"],
+		"desc": "解锁高段数爆发派生 J·J·J·K，三段高速狂斩",
+	},
+	&"node_flurry_3": {
+		"branch": &"flurry", "tier": 3, "cost": 2, "parent": &"node_flurry_2",
+		"name": "血月终结·五连绝闪", "input": "JJJK·K / J×5",
+		"moves": [&"ground_flurry_y2", &"ground_x5", &"ground_x4_y"],
+		"desc": "解锁轻五绝影、断月四连绝闪与狂岚血月无敌处决",
+	},
+
+	# Branch 1: Armor Breaker & Heavy Charge
+	&"node_breaker_1": {
+		"branch": &"breaker", "tier": 1, "cost": 1, "parent": &"",
+		"name": "破韧·裂地重劈", "input": "J·J·K",
+		"moves": [&"ground_breaker_xxy"],
+		"desc": "解锁 48 高削韧重劈并带弹墙效果，破重甲核心",
+	},
+	&"node_breaker_2": {
+		"branch": &"breaker", "tier": 2, "cost": 1, "parent": &"node_breaker_1",
+		"name": "崩岳·升龙追斩", "input": "K·K / JJKK",
+		"moves": [&"ground_heavy_y2", &"ground_breaker_y2"],
+		"desc": "解锁重斩二段与破甲升龙两段追斩，直切空战",
+	},
+	&"node_breaker_3": {
+		"branch": &"breaker", "tier": 3, "cost": 2, "parent": &"node_breaker_2",
+		"name": "碎岳·蓄力居合", "input": "K·K·K / 长按K",
+		"moves": [&"ground_heavy_y3", &"ground_iaido_hold_y", &"iaido_aftershock"],
+		"desc": "解锁碎岳三连重斩与连段蓄力居合拔刀→残月追闪",
+	},
+
+	# Branch 2: Aerial Mastery
+	&"node_aerial_1": {
+		"branch": &"aerial", "tier": 1, "cost": 1, "parent": &"",
+		"name": "直挑·瞬影升龙", "input": "W + K",
+		"moves": [&"ground_upper_up_y"],
+		"desc": "解锁上方向直挑升龙，自带同步腾空无缝空连",
+	},
+	&"node_aerial_2": {
+		"branch": &"aerial", "tier": 2, "cost": 1, "parent": &"node_aerial_1",
+		"name": "空旋风车·回风", "input": "空 J·K·J",
+		"moves": [&"air_whirlwind_xy", &"air_cyclone_lift"],
+		"desc": "解锁磁吸双连风车斩与回风再挑，大幅延长滞空",
+	},
+	&"node_aerial_3": {
+		"branch": &"aerial", "tier": 3, "cost": 2, "parent": &"node_aerial_2",
+		"name": "螺旋坠地·空四十字", "input": "空连→K / 空J×4",
+		"moves": [&"air_slam_y", &"air_x3", &"air_x4"],
+		"desc": "解锁空三旋踢、空四绝影十字斩与烈焰螺旋坠地",
+	},
+
+	# Branch 3: Shadow Dash & OTG
+	&"node_shadow_1": {
+		"branch": &"shadow", "tier": 1, "cost": 1, "parent": &"",
+		"name": "扫地·逆浪追击", "input": "S + K",
+		"moves": [&"ground_low_sweep"],
+		"desc": "解锁倒地追击扫堂剑，把倒地敌人再度挑起续连",
+	},
+	&"node_shadow_2": {
+		"branch": &"shadow", "tier": 2, "cost": 1, "parent": &"node_shadow_1",
+		"name": "瞬步·双连穿影", "input": "L → J·J",
+		"moves": [&"dash_pierce_x2"],
+		"desc": "解锁瞬步突刺后的二段磁吸穿影刺，极速拉近贴身",
+	},
+	&"node_shadow_3": {
+		"branch": &"shadow", "tier": 3, "cost": 2, "parent": &"node_shadow_2",
+		"name": "瞬步·旋风大斩", "input": "L → K",
+		"moves": [&"dash_cyclone_y"],
+		"desc": "解锁瞬步重击双段旋风弹墙大斩，穿背压制神器",
+	},
+}
+
+## I Key: 10 Tactical Items across 3 categories:
+## - "core" (4): Refillable at Tea Shrines / Boss victories
+## - "drop" (3): One-time scene consumables looted by shattering arena props (no shrine auto-refill)
+## - "boss" (3): Exclusive Boss Relics permanently unlocked by defeating Chapter Bosses (refill at shrines)
+const CORE_ITEMS: Array[StringName] = [
+	&"item_tea_elixir",
+	&"item_thunder_talisman",
+	&"item_wind_incense",
+	&"item_whetstone_oil",
+]
+
+const DROP_ITEMS: Array[StringName] = [
+	&"item_lantern_bomb",
+	&"item_oil_gourd",
+	&"item_paper_decoy",
+]
+
+const BOSS_ITEMS: Array[StringName] = [
+	&"item_boss_warden_bell",
+	&"item_boss_kite_plume",
+	&"item_boss_crimson_seal",
+]
+
+const ITEM_ORDER: Array[StringName] = [
+	&"item_tea_elixir",
+	&"item_thunder_talisman",
+	&"item_wind_incense",
+	&"item_whetstone_oil",
+	&"item_lantern_bomb",
+	&"item_oil_gourd",
+	&"item_paper_decoy",
+	&"item_boss_warden_bell",
+	&"item_boss_kite_plume",
+	&"item_boss_crimson_seal",
+]
+
+const ITEM_META: Dictionary = {
+	&"item_tea_elixir": {
+		"name": "青玉茶露", "short": "青玉茶露", "category": &"core", "max_charges": 3, "cd": 1.2,
+		"boss_kind": -1, "source": "常备 · 茶龛补满",
+		"color": Color("54f0a8"), "tag": "瞬回+38血·短无敌",
+		"desc": "饮下残亭灵茶，立即回复 38 生命并获得 12 帧无敌",
+	},
+	&"item_thunder_talisman": {
+		"name": "破甲雷火符", "short": "雷火破甲符", "category": &"core", "max_charges": 3, "cd": 1.4,
+		"boss_kind": -1, "source": "常备 · 茶龛补满",
+		"color": Color("ff9e3d"), "tag": "260px震爆·55破韧",
+		"desc": "抛出雷火符箓造成范围 55 破韧并点燃 3.5s 火油灼烧带",
+	},
+	&"item_wind_incense": {
+		"name": "疾风瞬影香", "short": "疾风瞬影香", "category": &"core", "max_charges": 3, "cd": 1.4,
+		"boss_kind": -1, "source": "常备 · 茶龛补满",
+		"color": Color("5ceeff"), "tag": "+35剑意·8秒聚意",
+		"desc": "刷新二段跳与空冲，直灌 35 剑意并 8 秒内剑意获取 ×1.65",
+	},
+	&"item_whetstone_oil": {
+		"name": "炽焰砥刀油", "short": "炽焰砥刀油", "category": &"core", "max_charges": 2, "cd": 1.5,
+		"boss_kind": -1, "source": "常备 · 茶龛补满",
+		"color": Color("ff6542"), "tag": "10秒全斩击×1.5破韧",
+		"desc": "以炽焰火油淬刃，10 秒内所有招式削韧效率提升 50%",
+	},
+	# One-time Scene Drop Consumables (from shattering Lantern Pillars, Oil Braziers, Shoji Screens!)
+	&"item_lantern_bomb": {
+		"name": "灯火爆炎珠", "short": "爆炎珠", "category": &"drop", "max_charges": 9, "cd": 1.0,
+		"boss_kind": -1, "source": "打碎【灯笼柱】掉落 · 一次性",
+		"color": Color("ffbe42"), "tag": "一次性·300px70破韧挑空",
+		"desc": "一次性场景奇物：投出炎珠爆裂 300px 造成 36 伤与 70 破韧并挑空敌群",
+	},
+	&"item_oil_gourd": {
+		"name": "烈油焚天葫芦", "short": "烈油葫芦", "category": &"drop", "max_charges": 9, "cd": 1.0,
+		"boss_kind": -1, "source": "打碎【火油铜盆】掉落 · 一次性",
+		"color": Color("ff7828"), "tag": "一次性·双火带+8秒炎刃",
+		"desc": "一次性场景奇物：泼洒双侧 3.5s 灼烧带并赋予 8 秒炽焰破韧附魔",
+	},
+	&"item_paper_decoy": {
+		"name": "替身纸符", "short": "替身纸符", "category": &"drop", "max_charges": 9, "cd": 1.0,
+		"boss_kind": -1, "source": "打碎【障子门】掉落 · 一次性",
+		"color": Color("8ef4ff"), "tag": "一次性·主动子弹时间+25剑意",
+		"desc": "一次性场景奇物：瞬发 0.56s 子弹时间、24 帧无敌并直充 25 剑意",
+	},
+	# Boss-Exclusive Relic Items (permanently unlocked by defeating Chapter Bosses!)
+	&"item_boss_warden_bell": {
+		"name": "铁岳·镇狱焚灯铃", "short": "镇狱焚灯铃", "category": &"boss", "max_charges": 2, "cd": 2.0,
+		"boss_kind": 0, "source": "击败第 5 关「焚灯守·铁岳」解锁",
+		"color": Color("ffa65c"), "tag": "首领道具·6秒霸体减伤+65破韧",
+		"desc": "铁岳遗物：摇铃震出 280px 烈焰环（65 破韧）并获 6 秒霸体与 50% 减伤",
+	},
+	&"item_boss_kite_plume": {
+		"name": "归羽·青羽风灵", "short": "青羽风灵", "category": &"boss", "max_charges": 2, "cd": 1.6,
+		"boss_kind": 1, "source": "击败第 10 关「巡天鸦·归羽」解锁",
+		"color": Color("7ce7ff"), "tag": "首领道具·三羽穿刺+腾空+30剑意",
+		"desc": "归羽遗物：唤出三枚追踪青羽破敌、自动升空刷新空冲并充能 30 剑意",
+	},
+	&"item_boss_crimson_seal": {
+		"name": "绯月·血月斩魂印", "short": "血月斩魂印", "category": &"boss", "max_charges": 2, "cd": 2.0,
+		"boss_kind": 2, "source": "击败第 15 关「浪人剑圣·绯月」解锁",
+		"color": Color("ff4d6d"), "tag": "首领道具·+65剑意·子弹时间·炎刃",
+		"desc": "绯月遗物：引动残亭血月，瞬充 65 剑意、触发 0.48s 子弹时间并获 12 秒炎刃",
+	},
+}
+
+## O Key: 1 Starter + 3 Boss-Exclusive Replaceable Ultimates
+const ULTIMATE_ORDER: Array[StringName] = [
+	&"ult_ronin_flash",
+	&"ult_boss_warden",
+	&"ult_boss_kite",
+	&"ult_boss_swordmaster",
+]
+
+const ULTIMATE_META: Dictionary = {
+	&"ult_ronin_flash": {
+		"name": "浪人奥义·雷切空间断", "short": "雷切空间断",
+		"boss_kind": -1, "unlock_hint": "初始自带",
+		"color": Color("46e8ff"), "tag": "380px雷闪·双段延迟斩",
+		"desc": "无敌高速贯穿 380px 并爆发双段空间居合与交叉延迟斩",
+	},
+	&"ult_boss_warden": {
+		"name": "铁岳专属·焚地碎岳斩", "short": "焚地碎岳斩",
+		"boss_kind": 0, "unlock_hint": "击败第 5 关「焚灯守·铁岳」解锁",
+		"color": Color("ffa65c"), "tag": "100破韧·双侧烈焰带",
+		"desc": "承自焚灯守铁岳：横扫烈焰接重锤碎地一击破甲并燃起双火带",
+	},
+	&"ult_boss_kite": {
+		"name": "归羽专属·苍穹羽岚阵", "short": "苍穹羽岚阵",
+		"boss_kind": 1, "unlock_hint": "击败第 10 关「巡天鸦·归羽」解锁",
+		"color": Color("7ce7ff"), "tag": "五羽齐射·坠空裂地",
+		"desc": "承自巡天鸦归羽：腾空散射五枚穿刺青羽并螺旋坠地大范围弹地",
+	},
+	&"ult_boss_swordmaster": {
+		"name": "绯月专属·残亭断潮斩", "short": "残亭断潮斩",
+		"boss_kind": 2, "unlock_hint": "击败第 15 关「浪人剑圣·绯月」解锁",
+		"color": Color("ff4d6d"), "tag": "500px血月五连·子弹时间",
+		"desc": "承自浪人剑圣绯月：展开绯月血潮五段幻影绝闪与三道延迟红月斩",
+	},
+}
+
+static var _loaded: bool = false
+static var _test_mode: bool = false
+static var enforce_skill_tree: bool = false
+
+static var level: int = 1
+static var xp: int = 0
+static var skill_points: int = 0
+static var total_points_earned: int = 0
+static var unlocked_nodes: Dictionary = {}
+
+static var equipped_item_id: StringName = &"item_tea_elixir"
+static var item_charges: Dictionary = {}
+static var unlocked_boss_items: Dictionary = {}
+
+static var equipped_ultimate_id: StringName = &"ult_ronin_flash"
+static var unlocked_ultimates: Dictionary = {&"ult_ronin_flash": true}
+static var defeated_bosses: Dictionary = {}
+
+static var _move_to_node_cache: Dictionary = {}
+
+
+static func ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_rebuild_move_cache()
+	_init_default_state()
+	if DisplayServer.get_name() == "headless":
+		return
+	load_from_disk()
+
+
+static func _rebuild_move_cache() -> void:
+	_move_to_node_cache.clear()
+	for nid: StringName in TREE_NODES.keys():
+		var moves_arr: Array = TREE_NODES[nid].get("moves", [])
+		for mid: StringName in moves_arr:
+			_move_to_node_cache[mid] = nid
+
+
+static func _init_default_state() -> void:
+	level = 1
+	xp = 0
+	skill_points = 0
+	total_points_earned = 0
+	unlocked_nodes = {}
+	equipped_item_id = &"item_tea_elixir"
+	unlocked_boss_items = {}
+	item_charges = {}
+	refill_items(99)
+	for did: StringName in DROP_ITEMS:
+		item_charges[did] = 0
+	equipped_ultimate_id = &"ult_ronin_flash"
+	unlocked_ultimates = {&"ult_ronin_flash": true}
+	defeated_bosses = {}
+
+
+static func reset_for_tests() -> void:
+	_test_mode = true
+	_loaded = true
+	enforce_skill_tree = false
+	_rebuild_move_cache()
+	_init_default_state()
+
+
+## Starts a fresh Chapter 1 run: resets Lv.1 / XP / skill tree points for the 15-stage build arc,
+## refills Quick Items, and PRESERVES permanently earned Boss Ultimates so players can swap O freely!
+static func start_new_chapter_run() -> void:
+	ensure_loaded()
+	level = 1
+	xp = 0
+	skill_points = 0
+	total_points_earned = 0
+	unlocked_nodes.clear()
+	for did: StringName in DROP_ITEMS:
+		item_charges[did] = 0
+	refill_items(99)
+	if not is_item_usable(equipped_item_id):
+		equipped_item_id = &"item_tea_elixir"
+	if not is_ultimate_unlocked(equipped_ultimate_id):
+		equipped_ultimate_id = &"ult_ronin_flash"
+	save_to_disk()
+
+
+static func xp_needed_for_next_level() -> int:
+	if level >= MAX_LEVEL:
+		return 0
+	return XP_THRESHOLDS[clampi(level, 1, XP_THRESHOLDS.size() - 1)]
+
+
+static func grant_xp(amount: int) -> Dictionary:
+	ensure_loaded()
+	if amount <= 0 or level >= MAX_LEVEL:
+		return {"leveled_up": false, "levels_gained": 0, "new_level": level, "skill_points": skill_points}
+	xp += amount
+	var gained := 0
+	while level < MAX_LEVEL:
+		var req := xp_needed_for_next_level()
+		if xp < req:
+			break
+		xp -= req
+		level += 1
+		skill_points += 1
+		total_points_earned += 1
+		gained += 1
+	if level >= MAX_LEVEL:
+		xp = 0
+	if gained > 0:
+		save_to_disk()
+	return {
+		"leveled_up": gained > 0,
+		"levels_gained": gained,
+		"new_level": level,
+		"skill_points": skill_points,
+	}
+
+
+static func is_node_unlocked(node_id: StringName) -> bool:
+	ensure_loaded()
+	return unlocked_nodes.has(node_id)
+
+
+static func is_move_unlocked(move_id: StringName) -> bool:
+	ensure_loaded()
+	if not enforce_skill_tree:
+		return true
+	if BASE_MOVES.has(move_id) or String(move_id).begins_with("skill_") or String(move_id).begins_with("ult_"):
+		return true
+	var req_node: StringName = _move_to_node_cache.get(move_id, &"")
+	if req_node == &"":
+		return true
+	return unlocked_nodes.has(req_node)
+
+
+static func can_unlock_node(node_id: StringName) -> bool:
+	ensure_loaded()
+	if not TREE_NODES.has(node_id) or unlocked_nodes.has(node_id):
+		return false
+	var cfg: Dictionary = TREE_NODES[node_id]
+	var parent_id: StringName = cfg.get("parent", &"")
+	if parent_id != &"" and not unlocked_nodes.has(parent_id):
+		return false
+	return skill_points >= int(cfg.get("cost", 1))
+
+
+static func unlock_node(node_id: StringName) -> bool:
+	if not can_unlock_node(node_id):
+		return false
+	var cost := int(TREE_NODES[node_id].get("cost", 1))
+	skill_points -= cost
+	unlocked_nodes[node_id] = true
+	save_to_disk()
+	return true
+
+
+static func respec_tree() -> int:
+	ensure_loaded()
+	var refunded := 0
+	for nid: StringName in unlocked_nodes.keys():
+		if TREE_NODES.has(nid):
+			refunded += int(TREE_NODES[nid].get("cost", 1))
+	unlocked_nodes.clear()
+	skill_points += refunded
+	if refunded > 0:
+		save_to_disk()
+	return refunded
+
+
+static func get_unlocked_node_count() -> int:
+	ensure_loaded()
+	return unlocked_nodes.size()
+
+
+## Quick Item (I slot) API
+static func get_item_meta(item_id: StringName = &"") -> Dictionary:
+	ensure_loaded()
+	var iid := item_id if item_id != &"" else equipped_item_id
+	return ITEM_META.get(iid, ITEM_META[&"item_tea_elixir"])
+
+
+static func is_item_unlocked(item_id: StringName) -> bool:
+	ensure_loaded()
+	if not ITEM_META.has(item_id):
+		return false
+	var cat: StringName = ITEM_META[item_id].get("category", &"core")
+	if cat == &"core":
+		return true
+	if cat == &"boss":
+		return unlocked_boss_items.has(item_id)
+	return get_item_charges(item_id) > 0
+
+
+static func is_item_usable(item_id: StringName) -> bool:
+	return is_item_unlocked(item_id) and get_item_charges(item_id) > 0
+
+
+static func get_item_charges(item_id: StringName = &"") -> int:
+	ensure_loaded()
+	var iid := item_id if item_id != &"" else equipped_item_id
+	var meta := get_item_meta(iid)
+	var cat: StringName = meta.get("category", &"core")
+	var max_c := int(meta.get("max_charges", 3))
+	if cat == &"drop":
+		return clampi(int(item_charges.get(iid, 0)), 0, max_c)
+	if cat == &"boss" and not unlocked_boss_items.has(iid):
+		return 0
+	return clampi(int(item_charges.get(iid, max_c)), 0, max_c)
+
+
+static func grant_drop_item(item_id: StringName, count: int = 1) -> Dictionary:
+	ensure_loaded()
+	if not ITEM_META.has(item_id) or count <= 0:
+		return {"granted": false, "charges": 0}
+	var max_c := int(ITEM_META[item_id].get("max_charges", 9))
+	var cur := get_item_charges(item_id)
+	var next_c := mini(max_c, cur + count)
+	item_charges[item_id] = next_c
+	# Auto-slot freshly looted one-time item if current equipped slot is depleted!
+	if get_item_charges(equipped_item_id) <= 0:
+		equipped_item_id = item_id
+	return {"granted": next_c > cur, "charges": next_c, "item_id": item_id}
+
+
+static func get_belt_items() -> Array[StringName]:
+	ensure_loaded()
+	var belt: Array[StringName] = []
+	for iid: StringName in ITEM_ORDER:
+		if is_item_unlocked(iid):
+			if ITEM_META[iid]["category"] != &"drop" or get_item_charges(iid) > 0:
+				belt.append(iid)
+	return belt
+
+
+static func consume_item_charge(item_id: StringName = &"") -> bool:
+	ensure_loaded()
+	var iid := item_id if item_id != &"" else equipped_item_id
+	var cur := get_item_charges(iid)
+	if cur <= 0:
+		return false
+	item_charges[iid] = cur - 1
+	# If a one-time scene consumable just ran out, auto-fallback to next stocked belt item!
+	if item_charges[iid] == 0 and ITEM_META[iid]["category"] == &"drop" and equipped_item_id == iid:
+		for fallback_id: StringName in get_belt_items():
+			if fallback_id != iid and get_item_charges(fallback_id) > 0:
+				equipped_item_id = fallback_id
+				break
+	return true
+
+
+static func refill_items(amount: int = 99) -> void:
+	for iid: StringName in ITEM_ORDER:
+		var cat: StringName = ITEM_META[iid].get("category", &"core")
+		if cat == &"drop":
+			continue # One-time scene consumables never auto-refill at shrines!
+		if cat == &"boss" and not unlocked_boss_items.has(iid):
+			item_charges[iid] = 0
+			continue
+		var max_c := int(ITEM_META[iid]["max_charges"])
+		var cur := int(item_charges.get(iid, 0))
+		item_charges[iid] = mini(max_c, cur + amount)
+
+
+static func set_equipped_item(item_id: StringName) -> bool:
+	ensure_loaded()
+	if not (item_id in ITEM_ORDER) or not is_item_unlocked(item_id):
+		return false
+	equipped_item_id = item_id
+	save_to_disk()
+	return true
+
+
+static func cycle_item(delta: int = 1, only_stocked: bool = false) -> StringName:
+	ensure_loaded()
+	var pool: Array[StringName] = []
+	for iid: StringName in get_belt_items():
+		if not only_stocked or get_item_charges(iid) > 0:
+			pool.append(iid)
+	if pool.is_empty():
+		return equipped_item_id
+	var idx := pool.find(equipped_item_id)
+	if idx < 0:
+		idx = 0
+	equipped_item_id = pool[posmod(idx + delta, pool.size())]
+	save_to_disk()
+	return equipped_item_id
+
+
+static func get_boss_item_for_boss(boss_kind: int) -> StringName:
+	for iid: StringName in BOSS_ITEMS:
+		if int(ITEM_META[iid].get("boss_kind", -1)) == boss_kind:
+			return iid
+	return &""
+
+
+## Boss Exclusive Ultimate (O slot) API
+static func get_ultimate_meta(ult_id: StringName = &"") -> Dictionary:
+	ensure_loaded()
+	var uid := ult_id if ult_id != &"" else equipped_ultimate_id
+	return ULTIMATE_META.get(uid, ULTIMATE_META[&"ult_ronin_flash"])
+
+
+static func is_ultimate_unlocked(ult_id: StringName) -> bool:
+	ensure_loaded()
+	return unlocked_ultimates.has(ult_id)
+
+
+static func get_unlocked_ultimates_list() -> Array[StringName]:
+	ensure_loaded()
+	var out: Array[StringName] = []
+	for uid: StringName in ULTIMATE_ORDER:
+		if unlocked_ultimates.has(uid):
+			out.append(uid)
+	return out
+
+
+static func set_equipped_ultimate(ult_id: StringName) -> bool:
+	ensure_loaded()
+	if not (ult_id in ULTIMATE_ORDER) or not is_ultimate_unlocked(ult_id):
+		return false
+	equipped_ultimate_id = ult_id
+	save_to_disk()
+	return true
+
+
+static func cycle_ultimate(delta: int = 1) -> StringName:
+	ensure_loaded()
+	var avail := get_unlocked_ultimates_list()
+	if avail.is_empty():
+		return equipped_ultimate_id
+	var idx := avail.find(equipped_ultimate_id)
+	if idx < 0:
+		idx = 0
+	equipped_ultimate_id = avail[posmod(idx + delta, avail.size())]
+	save_to_disk()
+	return equipped_ultimate_id
+
+
+static func get_ultimate_for_boss(boss_kind: int) -> StringName:
+	for uid: StringName in ULTIMATE_ORDER:
+		if int(ULTIMATE_META[uid].get("boss_kind", -1)) == boss_kind:
+			return uid
+	return &""
+
+
+static func unlock_boss_ultimate(boss_kind: int) -> Dictionary:
+	ensure_loaded()
+	var uid := get_ultimate_for_boss(boss_kind)
+	var newly := false
+	if uid != &"" and not unlocked_ultimates.has(uid):
+		unlocked_ultimates[uid] = true
+		newly = true
+	var boss_item_id := get_boss_item_for_boss(boss_kind)
+	var item_newly := false
+	if boss_item_id != &"":
+		if not unlocked_boss_items.has(boss_item_id):
+			unlocked_boss_items[boss_item_id] = true
+			item_newly = true
+		item_charges[boss_item_id] = int(ITEM_META[boss_item_id]["max_charges"])
+	var bonus_pt := false
+	if not defeated_bosses.has(boss_kind):
+		defeated_bosses[boss_kind] = true
+		skill_points += 1
+		total_points_earned += 1
+		bonus_pt = true
+	refill_items(1)
+	save_to_disk()
+	return {
+		"ult_id": uid,
+		"newly_unlocked": newly,
+		"boss_item_id": boss_item_id,
+		"boss_item_newly": item_newly,
+		"bonus_point": bonus_pt,
+		"skill_points": skill_points,
+	}
+
+
+static func snapshot_for_checkpoint() -> Dictionary:
+	ensure_loaded()
+	return {
+		"level": level,
+		"xp": xp,
+		"skill_points": skill_points,
+		"total_points_earned": total_points_earned,
+		"unlocked_nodes": unlocked_nodes.duplicate(true),
+		"item_charges": item_charges.duplicate(true),
+		"defeated_bosses": defeated_bosses.duplicate(true),
+	}
+
+
+static func restore_from_checkpoint(snap: Dictionary) -> void:
+	ensure_loaded()
+	if snap.is_empty():
+		return
+	level = int(snap.get("level", level))
+	xp = int(snap.get("xp", xp))
+	skill_points = int(snap.get("skill_points", skill_points))
+	total_points_earned = int(snap.get("total_points_earned", total_points_earned))
+	unlocked_nodes = (snap.get("unlocked_nodes", {}) as Dictionary).duplicate(true)
+	item_charges = (snap.get("item_charges", {}) as Dictionary).duplicate(true)
+	defeated_bosses = (snap.get("defeated_bosses", {}) as Dictionary).duplicate(true)
+
+
+static func save_to_disk() -> void:
+	if _test_mode or DisplayServer.get_name() == "headless":
+		return
+	var nodes_list: Array[String] = []
+	for k: StringName in unlocked_nodes.keys():
+		nodes_list.append(String(k))
+	var ults_list: Array[String] = []
+	for k: StringName in unlocked_ultimates.keys():
+		ults_list.append(String(k))
+	var bitems_list: Array[String] = []
+	for k: StringName in unlocked_boss_items.keys():
+		bitems_list.append(String(k))
+	var payload := {
+		"version": 2,
+		"level": level,
+		"xp": xp,
+		"skill_points": skill_points,
+		"total_points_earned": total_points_earned,
+		"unlocked_nodes": nodes_list,
+		"equipped_item_id": String(equipped_item_id),
+		"unlocked_boss_items": bitems_list,
+		"equipped_ultimate_id": String(equipped_ultimate_id),
+		"unlocked_ultimates": ults_list,
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(payload, "  "))
+		f.close()
+
+
+static func load_from_disk() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	var d: Dictionary = parsed
+	level = clampi(int(d.get("level", 1)), 1, MAX_LEVEL)
+	xp = maxi(0, int(d.get("xp", 0)))
+	skill_points = maxi(0, int(d.get("skill_points", 0)))
+	total_points_earned = maxi(0, int(d.get("total_points_earned", 0)))
+	unlocked_nodes.clear()
+	for raw_n in d.get("unlocked_nodes", []):
+		var nid := StringName(String(raw_n))
+		if TREE_NODES.has(nid):
+			unlocked_nodes[nid] = true
+	unlocked_boss_items.clear()
+	for raw_bi in d.get("unlocked_boss_items", []):
+		var bid := StringName(String(raw_bi))
+		if bid in BOSS_ITEMS:
+			unlocked_boss_items[bid] = true
+			item_charges[bid] = int(ITEM_META[bid]["max_charges"])
+	var ei := StringName(String(d.get("equipped_item_id", "item_tea_elixir")))
+	if ei in ITEM_ORDER and is_item_unlocked(ei):
+		equipped_item_id = ei
+	unlocked_ultimates = {&"ult_ronin_flash": true}
+	for raw_u in d.get("unlocked_ultimates", []):
+		var uid := StringName(String(raw_u))
+		if uid in ULTIMATE_ORDER:
+			unlocked_ultimates[uid] = true
+	var eu := StringName(String(d.get("equipped_ultimate_id", "ult_ronin_flash")))
+	if eu in ULTIMATE_ORDER and unlocked_ultimates.has(eu):
+		equipped_ultimate_id = eu
