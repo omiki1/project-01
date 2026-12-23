@@ -48,6 +48,7 @@ func _run() -> void:
 	var tree := get_tree()
 	reparent(tree.root)
 	# Windowed runs must also start with a clean loadout and leave user:// untouched.
+	SettingsManager.reset_for_tests()
 	CustomComboManager.reset_for_tests()
 	InkGallery.reset_for_tests()
 	tree.change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
@@ -202,6 +203,7 @@ func _run() -> void:
 	await _test_chapter_duels(arena)
 	await _test_boss_rush(arena)
 	await _test_ink_scroll(arena)
+	await _test_settings_system(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
 
@@ -499,3 +501,231 @@ func _test_ink_scroll(arena: CombatArena) -> void:
 	)
 	_check(InkGallery.entries("boss_0").size() == 1 and String(InkGallery.entries("boss_0")[0].get("doc_id", "")) == victory_doc.doc_id, "Winning boss scroll is archived in the boss_0 bucket")
 	InkGallery.reset_for_tests()
+
+
+func _click_pos(pos: Vector2) -> void:
+	var click := InputEventMouseButton.new()
+	click.position = pos
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	get_tree().root.push_input(click, true)
+	click.pressed = false
+	get_tree().root.push_input(click, true)
+
+
+func _action_has_key(action: StringName, code: Key) -> bool:
+	if not InputMap.has_action(action):
+		return false
+	for ev: InputEvent in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			var kev := ev as InputEventKey
+			if kev.keycode == code or kev.physical_keycode == code:
+				return true
+	return false
+
+
+func _test_settings_system(arena: CombatArena) -> void:
+	var tree := get_tree()
+	var menu := arena.session.menu
+	SettingsManager.reset_for_tests()
+	SettingsManager.apply_all(arena)
+
+	# 1. Dedicated Master / BGM / SFX buses + live volume dB & mute sync
+	var master_idx := AudioServer.get_bus_index("Master")
+	var bgm_idx := AudioServer.get_bus_index("BGM")
+	var sfx_idx := AudioServer.get_bus_index("SFX")
+	_check(master_idx >= 0 and bgm_idx >= 0 and sfx_idx >= 0, "AudioServer registers Master, BGM, and SFX buses in headless and runtime")
+	SettingsManager.set_master_volume(0.5, arena.bgm_player)
+	SettingsManager.set_bgm_volume(0.4, arena.bgm_player)
+	SettingsManager.set_sfx_volume(0.3, arena.bgm_player)
+	_check(
+		absf(AudioServer.get_bus_volume_db(master_idx) - linear_to_db(0.5)) < 0.15
+		and absf(AudioServer.get_bus_volume_db(bgm_idx) - linear_to_db(0.4)) < 0.15
+		and absf(AudioServer.get_bus_volume_db(sfx_idx) - linear_to_db(0.3)) < 0.15,
+		"Master, BGM, and SFX volume changes update AudioServer bus dB accurately"
+	)
+	SettingsManager.set_bgm_muted(true, arena.bgm_player)
+	_check(AudioServer.is_bus_mute(bgm_idx) and arena.bgm_player.is_muted, "BGM mute updates BGM bus mute flag and syncs BgmPlayer")
+	SettingsManager.set_sfx_volume(0.0, arena.bgm_player)
+	_check(AudioServer.is_bus_mute(sfx_idx), "Setting SFX volume to 0 mutes the SFX bus")
+	SettingsManager.set_bgm_muted(false, arena.bgm_player)
+	_check(not AudioServer.is_bus_mute(bgm_idx) and not arena.bgm_player.is_muted, "Unmuting BGM restores BGM bus and BgmPlayer")
+	SettingsManager.reset_defaults(arena)
+
+	# 2. Title (index 6) and Pause (index 4) entry, 3 tabs, keyboard & mouse controls, clean return
+	arena.session._change(Page.TITLE)
+	await _frames(35)
+	_check(menu.page == Page.TITLE and menu.options.size() == 8 and menu.options[6][1] == "settings" and menu.options[7][1] == "quit", "Title places Settings at index 6 and shifts Quit to index 7")
+	for _i in range(6):
+		_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(menu.page == Page.SETTINGS and menu.settings_tab == 0, "Title index 6 opens Page.SETTINGS on Audio tab")
+	_key(KEY_LEFT)
+	_check(is_equal_approx(SettingsManager.master_volume, 0.9) and absf(AudioServer.get_bus_volume_db(master_idx) - linear_to_db(0.9)) < 0.15, "Keyboard Left adjusts Master volume and AudioServer bus live")
+	var sfx_minus: Rect2 = menu._settings_slider_rects(2)["minus"]
+	_click_pos(menu._origin() + sfx_minus.get_center())
+	await _frames(1)
+	_check(is_equal_approx(SettingsManager.sfx_volume, 0.8), "Mouse click on SFX slider minus adjusts SFX volume")
+	_key(KEY_TAB)
+	_check(menu.settings_tab == 1, "Tab switches Settings to Display & Feedback tab")
+	for _i in range(4):
+		_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_check(SettingsManager.show_fps, "Display tab toggles FPS indicator")
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_check(SettingsManager.show_combo_guide_default, "Display tab toggles default combo guide flag")
+	_click_pos(menu._origin() + menu._settings_tab_rect(2).get_center())
+	await _frames(1)
+	_check(menu.settings_tab == 2, "Mouse click switches Settings to Combat Feel & Keybinds tab")
+	_key(KEY_RIGHT)
+	_check(SettingsManager.input_buffer_frames == 14 and arena.player.input_buffer.default_ttl_frames == 14, "Input buffer row updates player.input_buffer.default_ttl_frames live")
+	_key(KEY_ESCAPE)
+	_check(menu.page == Page.TITLE and menu.selected == 6, "Esc returns from Settings to Title at index 6")
+
+	# Start practice to verify default battle flags and Pause (index 4) entry
+	arena.session._change(Page.BATTLE, 1)
+	await _frames(35)
+	_check(arena.session.is_fighting() and CombatDirector.show_combo_guide and arena.player.input_buffer.default_ttl_frames == 14, "Entering battle applies default combo guide and configured input buffer")
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_check(
+		menu.page == Page.PAUSE and menu.options[3][1] == "retry"
+		and menu.options[4][1] == "settings" and menu.options[5][1] == "record" and menu.options[6][1] == "title",
+		"Pause places Settings at index 4 without disturbing retry, record, or title navigation"
+	)
+	for _i in range(4):
+		_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(menu.page == Page.SETTINGS and tree.paused, "Pause index 4 opens Settings while keeping simulation paused")
+
+	# 3. Live key rebinding, forbidden key rejection, conflict-swap, live cycle_item key, and R reset
+	_key(KEY_TAB)
+	_key(KEY_TAB)
+	_check(menu.settings_tab == 2, "Tab cycles to Combat Feel & Keybinds from Pause Settings")
+	for _i in range(6):
+		_key(KEY_DOWN) # Row 6 = attack_light (3 feel rows + index 3)
+	_key(KEY_ENTER)
+	_check(menu.settings_capturing_action == &"attack_light", "Enter on keybind row enters live key capture mode")
+	_key(KEY_U)
+	var light_events := InputMap.action_get_events(&"attack_light")
+	var kept_mouse := light_events.any(func(ev: InputEvent) -> bool: return ev is InputEventMouseButton)
+	var kept_joy := light_events.any(func(ev: InputEvent) -> bool: return ev is InputEventJoypadButton)
+	_check(
+		menu.settings_capturing_action == &""
+		and SettingsManager.get_bound_key(&"attack_light") == KEY_U
+		and SettingsManager.get_action_key_label(&"attack_light") == "U"
+		and _action_has_key(&"attack_light", KEY_U) and not _action_has_key(&"attack_light", KEY_J)
+		and kept_mouse and kept_joy and _action_has_key(&"dash", KEY_SHIFT),
+		"Rebinding attack_light to KEY_U updates SettingsManager, keycap label, and InputMap while preserving mouse/joypad and dash Shift"
+	)
+	_key(KEY_DOWN) # Row 7 = attack_heavy
+	_key(KEY_ENTER)
+	_key(KEY_F1) # Forbidden system key must be rejected
+	_check(menu.settings_capturing_action == &"attack_heavy" and SettingsManager.get_bound_key(&"attack_heavy") == KEY_K, "Forbidden key F1 is rejected during keybind capture")
+	_key(KEY_U) # Conflict-swap with attack_light!
+	_check(
+		menu.settings_capturing_action == &""
+		and SettingsManager.get_bound_key(&"attack_heavy") == KEY_U
+		and SettingsManager.get_bound_key(&"attack_light") == KEY_K
+		and SettingsManager.get_action_key_label(&"attack_heavy") == "U"
+		and SettingsManager.get_action_key_label(&"attack_light") == "K"
+		and _action_has_key(&"attack_heavy", KEY_U) and _action_has_key(&"attack_light", KEY_K),
+		"Conflict-swap rebinding attack_heavy to KEY_U swaps attack_light back to KEY_K in SettingsManager and InputMap"
+	)
+	for _i in range(4):
+		_key(KEY_DOWN) # Row 11 = cycle_item
+	_key(KEY_ENTER)
+	_key(KEY_E)
+	_check(SettingsManager.get_bound_key(&"cycle_item") == KEY_E and SettingsManager.get_action_key_label(&"cycle_item") == "E", "Rebinding cycle_item to KEY_E updates keycap and binding")
+	_key(KEY_ESCAPE)
+	_check(menu.page == Page.PAUSE and menu.selected == 4, "Esc returns from Settings to Pause at index 4")
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	var before_cycle := ProgressionManager.equipped_item_id
+	_key(KEY_E)
+	_check(arena.session.is_fighting() and ProgressionManager.equipped_item_id != before_cycle, "Rebound cycle_item key (E) cycles stocked items in live combat")
+	_key(KEY_ESCAPE)
+	for _i in range(4):
+		_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_key(KEY_R)
+	_check(
+		is_equal_approx(SettingsManager.master_volume, 1.0)
+		and not SettingsManager.show_fps and not SettingsManager.show_combo_guide_default
+		and SettingsManager.input_buffer_frames == 10 and is_equal_approx(SettingsManager.hitstop_scale, 1.0)
+		and SettingsManager.get_action_key_label(&"attack_light") == "J"
+		and SettingsManager.get_action_key_label(&"attack_heavy") == "K"
+		and SettingsManager.get_action_key_label(&"dash") == "L"
+		and SettingsManager.get_action_key_label(&"cycle_item") == "Q"
+		and SettingsManager.get_action_key_label(&"skill_i") == "I"
+		and SettingsManager.get_action_key_label(&"skill_o") == "O"
+		and _action_has_key(&"attack_light", KEY_J) and _action_has_key(&"attack_heavy", KEY_K),
+		"R reset in Settings restores all default audio, display, combat feel, and keybind settings"
+	)
+
+	# 4. JSON serialize_to_dict / deserialize_from_dict round-trip fidelity
+	SettingsManager.set_master_volume(0.7, arena.bgm_player)
+	SettingsManager.set_bgm_volume(0.5, arena.bgm_player)
+	SettingsManager.set_sfx_volume(0.6, arena.bgm_player)
+	SettingsManager.set_bgm_muted(true, arena.bgm_player)
+	SettingsManager.set_display_mode(2)
+	SettingsManager.set_vsync_enabled(false)
+	SettingsManager.set_shake_scale(0.5)
+	SettingsManager.set_flash_scale(0.35)
+	SettingsManager.set_show_fps(true)
+	SettingsManager.set_show_combo_guide_default(true)
+	SettingsManager.set_show_hitboxes_default(true)
+	SettingsManager.set_input_buffer_frames(6, arena)
+	SettingsManager.set_hitstop_scale(0.6)
+	SettingsManager.set_rumble_enabled(false)
+	SettingsManager.rebind_action(&"attack_light", KEY_U)
+	SettingsManager.rebind_action(&"attack_heavy", KEY_Y)
+	SettingsManager.rebind_action(&"cycle_item", KEY_E)
+	var json_str := JSON.stringify(SettingsManager.serialize_to_dict())
+	SettingsManager.reset_for_tests()
+	var parsed_var: Variant = JSON.parse_string(json_str)
+	_check(parsed_var is Dictionary, "Settings JSON stringifies and parses back into a Dictionary")
+	if parsed_var is Dictionary:
+		SettingsManager.deserialize_from_dict(parsed_var as Dictionary)
+	_check(
+		is_equal_approx(SettingsManager.master_volume, 0.7)
+		and is_equal_approx(SettingsManager.bgm_volume, 0.5)
+		and is_equal_approx(SettingsManager.sfx_volume, 0.6)
+		and SettingsManager.bgm_muted
+		and SettingsManager.display_mode == 2
+		and not SettingsManager.vsync_enabled
+		and is_equal_approx(SettingsManager.shake_scale, 0.5)
+		and is_equal_approx(SettingsManager.flash_scale, 0.35)
+		and SettingsManager.show_fps
+		and SettingsManager.show_combo_guide_default
+		and SettingsManager.show_hitboxes_default
+		and SettingsManager.input_buffer_frames == 6
+		and is_equal_approx(SettingsManager.hitstop_scale, 0.6)
+		and not SettingsManager.rumble_enabled
+		and SettingsManager.get_bound_key(&"attack_light") == KEY_U
+		and SettingsManager.get_bound_key(&"attack_heavy") == KEY_Y
+		and SettingsManager.get_bound_key(&"cycle_item") == KEY_E,
+		"JSON serialize/deserialize round-trip preserves all settings and custom keybinds accurately"
+	)
+
+	# 5. Hitstop scaling and live input_buffer.default_ttl_frames transitions (6 / 10 / 14)
+	SettingsManager.set_hitstop_scale(0.0)
+	var hs_0 := SettingsManager.scale_hitstop(6)
+	SettingsManager.set_hitstop_scale(0.6)
+	var hs_60 := SettingsManager.scale_hitstop(6)
+	SettingsManager.set_hitstop_scale(1.0)
+	var hs_100 := SettingsManager.scale_hitstop(6)
+	_check(hs_0 == 0 and hs_60 == 4 and hs_100 == 6, "SettingsManager.scale_hitstop scales 6f to 0 (0%), 4 (60%), and 6 (100%)")
+	SettingsManager.set_input_buffer_frames(6, arena)
+	var ttl_6 := arena.player.input_buffer.default_ttl_frames
+	SettingsManager.set_input_buffer_frames(10, arena)
+	var ttl_10 := arena.player.input_buffer.default_ttl_frames
+	SettingsManager.set_input_buffer_frames(14, arena)
+	var ttl_14 := arena.player.input_buffer.default_ttl_frames
+	_check(ttl_6 == 6 and ttl_10 == 10 and ttl_14 == 14, "Input buffer presets update player.input_buffer.default_ttl_frames live across 6, 10, and 14")
+
+	SettingsManager.reset_for_tests()
+	SettingsManager.apply_all(arena)

@@ -32,6 +32,8 @@ func _ready() -> void:
 	add_child(menu)
 	menu.moves_ref = arena.player.moves
 	menu.bgm_ref = arena.bgm_player
+	SettingsManager.ensure_loaded()
+	SettingsManager.apply_all(arena)
 	arena.player.add_child(_sword)
 	arena.encounter_won.connect(_on_victory)
 	arena.wave_cleared.connect(_on_wave_cleared)
@@ -66,7 +68,7 @@ func _open(page: int, index := 0) -> void:
 	arena.get_node("HUDLayer").visible = page == Page.BATTLE
 	menu.open(page, index, wave)
 	if arena.bgm_player != null:
-		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP])
+		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP, Page.SETTINGS])
 		# Only route Title BGM when returning to Main Menu (and never hijack a manually selected track,
 		# and never cut/restart BGM on Result/Retry!).
 		if page == Page.TITLE and not arena.bgm_player.manual_override:
@@ -101,9 +103,9 @@ func _swap_scene() -> void:
 		_sword.hide()
 		_victory_pending = false
 		menu.reset_record()
-		CombatDirector.show_combo_guide = false
+		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default if _destination == Page.BATTLE else false
 		CombatDirector.show_debug_hud = false
-		CombatDirector.show_hitboxes = false
+		CombatDirector.show_hitboxes = SettingsManager.show_hitboxes_default if _destination == Page.BATTLE else false
 		if _retry_boss_rush:
 			var saved_rush := _boss_rush_checkpoint
 			menu.elapsed = float(saved_rush["elapsed"])
@@ -138,6 +140,8 @@ func _swap_scene() -> void:
 				_ink.clear()
 			arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
 		# The world stays paused until the wipe clears, including the lake's parallax.
+		if arena.player != null and arena.player.input_buffer != null:
+			arena.player.input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
 		arena.camera_rig.force_update_scroll()
 		arena.arena_grid.sync_camera()
 	_open(_destination)
@@ -364,9 +368,22 @@ func _workshop() -> void:
 	_open(Page.WORKSHOP)
 
 
+func _settings() -> void:
+	if menu.page == Page.SETTINGS:
+		_back()
+		return
+	_scroll_origin = menu.page
+	_scroll_index = menu.selected
+	menu.settings_tab = 0
+	menu.settings_row = 0
+	menu.settings_capturing_action = &""
+	menu.settings_notice = ""
+	_open(Page.SETTINGS)
+
+
 func _back() -> void:
 	match menu.page:
-		Page.SCROLL, Page.WORKSHOP:
+		Page.SCROLL, Page.WORKSHOP, Page.SETTINGS:
 			_open(_scroll_origin, _scroll_index)
 		Page.PAUSE:
 			_open(Page.BATTLE)
@@ -377,7 +394,7 @@ func _back() -> void:
 		Page.RESULT:
 			_change(Page.TITLE)
 		Page.QUIT:
-			_open(Page.TITLE, 6)
+			_open(Page.TITLE, 7)
 
 
 func _accept() -> void:
@@ -410,6 +427,8 @@ func _accept() -> void:
 			_scroll()
 		"workshop":
 			_workshop()
+		"settings":
+			_settings()
 		"retry":
 			_change(Page.BATTLE)
 		"record":
@@ -435,6 +454,44 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	if _transition > 0 or _victory_pending:
 		return
+	if menu.page == Page.SETTINGS and menu.settings_capturing_action != &"":
+		if event is InputEventKey and event.pressed and not event.echo:
+			var raw_key: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+			var target_action: StringName = menu.settings_capturing_action
+			if raw_key == KEY_ESCAPE:
+				menu.settings_capturing_action = &""
+				menu.settings_notice = "已取消改键"
+			else:
+				var old_label := SettingsManager.get_action_key_label(target_action)
+				var conflict_action := SettingsManager.find_action_for_key(raw_key, target_action)
+				if SettingsManager.rebind_action(target_action, raw_key):
+					menu.settings_capturing_action = &""
+					var new_label := SettingsManager.get_action_key_label(target_action)
+					if conflict_action != &"":
+						menu.settings_notice = "已绑定为 %s（与【%s】互换为 %s）" % [new_label, SettingsManager.get_action_label(conflict_action), old_label]
+					else:
+						menu.settings_notice = "已将【%s】绑定为 %s" % [SettingsManager.get_action_label(target_action), new_label]
+					if arena.combat_hud != null:
+						arena.combat_hud.queue_redraw()
+				else:
+					menu.settings_notice = "系统保留键不可绑定，请按其他按键或 Esc 取消"
+			menu.queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		elif event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_B, JOY_BUTTON_START]:
+			menu.settings_capturing_action = &""
+			menu.settings_notice = "已取消改键"
+			menu.queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			menu.settings_capturing_action = &""
+			menu.settings_notice = "已取消改键"
+			menu.queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		get_viewport().set_input_as_handled()
+		return
 	var key := KEY_NONE
 	if event is InputEventKey and event.pressed and not event.echo:
 		key = event.keycode
@@ -448,6 +505,8 @@ func _input(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_DOWN: key = KEY_DOWN
 			JOY_BUTTON_DPAD_LEFT: key = KEY_LEFT
 			JOY_BUTTON_DPAD_RIGHT: key = KEY_RIGHT
+			JOY_BUTTON_LEFT_SHOULDER: key = KEY_PAGEUP
+			JOY_BUTTON_RIGHT_SHOULDER: key = KEY_PAGEDOWN
 	elif event is InputEventJoypadMotion and event.axis == (JOY_AXIS_LEFT_X if menu.page == Page.RESULT else JOY_AXIS_LEFT_Y):
 		if absf(event.axis_value) < 0.35:
 			_stick_held = false
@@ -465,6 +524,17 @@ func _input(event: InputEvent) -> void:
 					_back()
 				elif res == &"hero_pack":
 					arena.player.apply_hero_pack(CustomComboManager.hero_pack_id, false)
+			get_viewport().set_input_as_handled()
+			return
+		if menu.page == Page.SETTINGS:
+			if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				var sres := menu.settings_click(event.position, arena)
+				if sres == &"close":
+					_back()
+				elif sres != &"" and arena.combat_hud != null:
+					arena.combat_hud.queue_redraw()
+			elif event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+				_back()
 			get_viewport().set_input_as_handled()
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT:
@@ -487,13 +557,17 @@ func _input(event: InputEvent) -> void:
 		_handle_workshop_key(key)
 		get_viewport().set_input_as_handled()
 		return
+	if menu.page == Page.SETTINGS:
+		_handle_settings_key(key)
+		get_viewport().set_input_as_handled()
+		return
 	if key == KEY_P and menu.page == Page.RESULT:
 		_export_ink_scroll()
 		get_viewport().set_input_as_handled()
 		return
 	if key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
 		_workshop()
-	elif key == KEY_Q and is_fighting():
+	elif key == SettingsManager.get_bound_key(&"cycle_item") and is_fighting():
 		var next_item := ProgressionManager.cycle_item(1, true)
 		var imeta := ProgressionManager.get_item_meta(next_item)
 		var cat_lbl := "一次性场景奇物" if imeta.get("category", &"core") == &"drop" else ("首领专属道具" if imeta.get("category", &"core") == &"boss" else "常备道具")
@@ -521,7 +595,8 @@ func _input(event: InputEvent) -> void:
 				Color(0.95, 0.84, 0.50)
 			)
 	elif key == KEY_F7 and menu.page in [Page.TITLE, Page.MODES, Page.PAUSE, Page.BATTLE, Page.RESULT] and arena.bgm_player != null:
-		var muted := arena.bgm_player.toggle_mute()
+		var muted := not arena.bgm_player.is_muted
+		SettingsManager.set_bgm_muted(muted, arena.bgm_player)
 		menu.queue_redraw()
 		if is_fighting():
 			CombatDirector.wave_status_changed.emit(
@@ -698,4 +773,113 @@ func _handle_workshop_key(key: Key) -> void:
 		KEY_R:
 			CustomComboManager.reset_chain(cid)
 			menu.ws_col = 0
+	menu.queue_redraw()
+
+
+func _handle_settings_key(key: Key) -> void:
+	if key in [KEY_ESCAPE, KEY_BACKSPACE]:
+		_back()
+		return
+	if key in [KEY_TAB, KEY_PAGEDOWN]:
+		menu.settings_tab = posmod(menu.settings_tab + 1, 3)
+		menu.settings_row = 0
+		menu.settings_notice = ""
+		menu.queue_redraw()
+		return
+	if key == KEY_PAGEUP:
+		menu.settings_tab = posmod(menu.settings_tab - 1, 3)
+		menu.settings_row = 0
+		menu.settings_notice = ""
+		menu.queue_redraw()
+		return
+	if key == KEY_R:
+		SettingsManager.reset_defaults(arena)
+		menu.settings_notice = "已恢复全部默认设置"
+		if arena.combat_hud != null:
+			arena.combat_hud.queue_redraw()
+		menu.queue_redraw()
+		return
+	if key in [KEY_F6, KEY_BRACKETLEFT, KEY_BRACKETRIGHT] and arena.bgm_player != null:
+		arena.bgm_player.cycle_track(-1 if key == KEY_BRACKETLEFT else 1)
+		menu.queue_redraw()
+		return
+	if key == KEY_F7 and arena.bgm_player != null:
+		SettingsManager.set_bgm_muted(not SettingsManager.bgm_muted, arena.bgm_player)
+		menu.queue_redraw()
+		return
+
+	var row_count := menu.settings_row_count()
+	if key in [KEY_UP, KEY_W]:
+		menu.settings_row = posmod(menu.settings_row - 1, row_count)
+		menu.queue_redraw()
+		return
+	if key in [KEY_DOWN, KEY_S]:
+		menu.settings_row = posmod(menu.settings_row + 1, row_count)
+		menu.queue_redraw()
+		return
+
+	var step := 0
+	var activate := false
+	if key in [KEY_LEFT, KEY_A]:
+		step = -1
+	elif key in [KEY_RIGHT, KEY_D]:
+		step = 1
+	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		activate = true
+	else:
+		return
+
+	menu.settings_notice = ""
+	if menu.settings_tab == 0:
+		match menu.settings_row:
+			0:
+				if step != 0:
+					SettingsManager.set_master_volume(SettingsManager.master_volume + float(step) * 0.1, arena.bgm_player)
+			1:
+				if step != 0:
+					SettingsManager.set_bgm_volume(SettingsManager.bgm_volume + float(step) * 0.1, arena.bgm_player)
+			2:
+				if step != 0:
+					SettingsManager.set_sfx_volume(SettingsManager.sfx_volume + float(step) * 0.1, arena.bgm_player)
+			3:
+				if step != 0 or activate:
+					SettingsManager.set_bgm_muted(not SettingsManager.bgm_muted, arena.bgm_player)
+	elif menu.settings_tab == 1:
+		var dir := step if step != 0 else 1
+		match menu.settings_row:
+			0:
+				SettingsManager.step_display_mode(dir)
+			1:
+				SettingsManager.set_vsync_enabled(not SettingsManager.vsync_enabled)
+			2:
+				SettingsManager.step_shake_scale(dir)
+			3:
+				SettingsManager.step_flash_scale(dir)
+			4:
+				SettingsManager.set_show_fps(not SettingsManager.show_fps)
+			5:
+				SettingsManager.set_show_combo_guide_default(not SettingsManager.show_combo_guide_default)
+			6:
+				SettingsManager.set_show_hitboxes_default(not SettingsManager.show_hitboxes_default)
+	else:
+		if menu.settings_row < 3:
+			var dir := step if step != 0 else 1
+			match menu.settings_row:
+				0:
+					SettingsManager.step_input_buffer_frames(dir, arena)
+				1:
+					SettingsManager.step_hitstop_scale(dir)
+				2:
+					SettingsManager.set_rumble_enabled(not SettingsManager.rumble_enabled)
+		else:
+			var idx := menu.settings_row - 3
+			if step != 0:
+				var sibling := idx ^ 1
+				if sibling >= 0 and sibling < SettingsManager.KEYBIND_ORDER.size():
+					menu.settings_row = 3 + sibling
+			elif activate and idx >= 0 and idx < SettingsManager.KEYBIND_ORDER.size():
+				menu.settings_capturing_action = SettingsManager.KEYBIND_ORDER[idx]
+
+	if arena.combat_hud != null:
+		arena.combat_hud.queue_redraw()
 	menu.queue_redraw()

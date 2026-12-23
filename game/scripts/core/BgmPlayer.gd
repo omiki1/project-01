@@ -59,10 +59,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_headless = DisplayServer.get_name() == "headless"
 	_load_all_tracks()
+	_ensure_bgm_bus()
 	if _headless:
 		return
 
-	_ensure_bgm_bus()
 	_deck_a = AudioStreamPlayer.new()
 	_deck_a.bus = BGM_BUS_NAME
 	_deck_a.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -187,7 +187,9 @@ func cycle_track(delta: int = 1) -> StringName:
 
 func toggle_mute() -> bool:
 	is_muted = not is_muted
-	if not _headless and _bgm_bus_idx >= 0:
+	if _bgm_bus_idx < 0:
+		_bgm_bus_idx = AudioServer.get_bus_index(BGM_BUS_NAME)
+	if _bgm_bus_idx >= 0:
 		AudioServer.set_bus_mute(_bgm_bus_idx, is_muted)
 	return is_muted
 

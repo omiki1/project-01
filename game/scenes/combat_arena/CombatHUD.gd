@@ -11,10 +11,6 @@ const JADE := Color("54f0a8")
 const CRIMSON := Color("ff5666")
 const AMBER := Color("ffbd4a")
 
-const KEYBOARD_ICONS := [
-	["AD", &"move"], ["Spc", &"jump"], ["J", &"light"], ["K", &"heavy"],
-	["L", &"dash"], ["I", &"item"], ["Q", &"cycle"], ["O", &"ult"],
-]
 const GAMEPAD_ICONS := [
 	["LS", &"move"], ["A", &"jump"], ["X", &"light"], ["Y", &"heavy"],
 	["B", &"dash"], ["LB", &"item"], ["LT", &"cycle"], ["RB", &"ult"],
@@ -116,6 +112,8 @@ func _draw() -> void:
 			_draw_duel()
 		else:
 			_draw_wave()
+	if SettingsManager.show_fps:
+		_draw_fps_pill()
 	if CombatDirector.combo_count > 0:
 		_draw_combo()
 	_draw_controls(pad)
@@ -269,9 +267,11 @@ func _draw_skill_slots(pad: bool) -> void:
 		UiAssets.draw_icon(self, &"star", Vector2(i_card.end.x - 9.0, i_card.position.y + 9.0), 12.0, AMBER)
 
 	# Pixel Keycap Badge (I / LB)
-	var i_cap := Rect2(i_card.position.x - 5.0, i_card.position.y - 5.0, 22.0, 18.0)
+	var i_key_lbl := "LB" if pad else SettingsManager.get_action_key_label(&"skill_i")
+	var i_cap_w := maxf(22.0, _title.get_string_size(i_key_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0)
+	var i_cap := Rect2(i_card.position.x - 5.0, i_card.position.y - 5.0, i_cap_w, 18.0)
 	UiAssets.draw_nine_slice(self, &"button_key", i_cap, 4.0, Color(0.28, 0.34, 0.48, 0.98))
-	_glyph(Vector2(i_cap.get_center().x, i_cap.position.y + 13.0), "LB" if pad else "I", 11, item_col if item_ready else MUTED, HORIZONTAL_ALIGNMENT_CENTER, _title)
+	_glyph(Vector2(i_cap.get_center().x, i_cap.position.y + 13.0), i_key_lbl, 11, item_col if item_ready else MUTED, HORIZONTAL_ALIGNMENT_CENTER, _title)
 
 	# Charge pips along bottom of I card (pixel squares)
 	var pip_count := maxi(charges, mini(max_charges, 4))
@@ -310,9 +310,11 @@ func _draw_skill_slots(pad: bool) -> void:
 	else:
 		UiAssets.draw_frame_tex(self, &"select_bracket", o_card.grow(1.0), Color(ult_col.r, ult_col.g, ult_col.b, 0.38))
 
-	var o_cap := Rect2(o_card.position.x - 5.0, o_card.position.y - 5.0, 22.0, 18.0)
+	var o_key_lbl := "RB" if pad else SettingsManager.get_action_key_label(&"skill_o")
+	var o_cap_w := maxf(22.0, _title.get_string_size(o_key_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0)
+	var o_cap := Rect2(o_card.position.x - 5.0, o_card.position.y - 5.0, o_cap_w, 18.0)
 	UiAssets.draw_nine_slice(self, &"button_key", o_cap, 4.0, Color(0.28, 0.34, 0.48, 0.98))
-	_glyph(Vector2(o_cap.get_center().x, o_cap.position.y + 13.0), "RB" if pad else "O", 11, AMBER if ult_flash > 0.2 else (ult_col if ult_ready else MUTED), HORIZONTAL_ALIGNMENT_CENTER, _title)
+	_glyph(Vector2(o_cap.get_center().x, o_cap.position.y + 13.0), o_key_lbl, 11, AMBER if ult_flash > 0.2 else (ult_col if ult_ready else MUTED), HORIZONTAL_ALIGNMENT_CENTER, _title)
 
 	# Mini Stocked Item Belt beside O card + [Q] Cycle Pixel Button
 	var belt := ProgressionManager.get_belt_items()
@@ -513,11 +515,34 @@ func _rank_color(rank: String) -> Color:
 			return Color(0.84, 0.88, 0.94)
 
 
+func _draw_fps_pill() -> void:
+	var fps := int(round(Engine.get_frames_per_second()))
+	var label := "%d FPS" % fps
+	var w := maxf(76.0, _title.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
+	var pill := Rect2(size.x - 36.0 - w, 108.0, w, 24.0)
+	UiAssets.draw_nine_slice(self, &"slot_dark", pill, 5.0, Color(0.84, 0.90, 0.98, 0.92))
+	var col := JADE if fps >= 55 else (GOLD if fps >= 30 else CRIMSON)
+	_glyph(Vector2(pill.get_center().x, pill.position.y + 16.5), label, 12, col, HORIZONTAL_ALIGNMENT_CENTER, _title)
+
+
 func _draw_controls(pad: bool) -> void:
 	_fade(size.y - 84.0, 84.0, Color("060c1b00"), Color("060c1bf0"))
 	var y := size.y - 30.0
 	var x := 28.0
-	for item in (GAMEPAD_ICONS if pad else KEYBOARD_ICONS):
+	var controls: Array = GAMEPAD_ICONS
+	if not pad:
+		var move_cap := SettingsManager.get_action_key_label(&"move_left") + SettingsManager.get_action_key_label(&"move_right")
+		controls = [
+			[move_cap, &"move"],
+			[SettingsManager.get_action_key_label(&"jump"), &"jump"],
+			[SettingsManager.get_action_key_label(&"attack_light"), &"light"],
+			[SettingsManager.get_action_key_label(&"attack_heavy"), &"heavy"],
+			[SettingsManager.get_action_key_label(&"dash"), &"dash"],
+			[SettingsManager.get_action_key_label(&"skill_i"), &"item"],
+			[SettingsManager.get_action_key_label(&"cycle_item"), &"cycle"],
+			[SettingsManager.get_action_key_label(&"skill_o"), &"ult"],
+		]
+	for item: Array in controls:
 		x += _icon_key_hint(x, y, item, false)
 	x = size.x - 28.0
 	var shortcuts := PAD_SHORTCUT_ICONS if pad else SHORTCUT_ICONS

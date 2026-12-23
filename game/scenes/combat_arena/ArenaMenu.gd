@@ -1,7 +1,7 @@
 class_name ArenaMenu
 extends Control
 
-enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT }
+enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS }
 const TITLE_ART := preload("res://assets/arena/title.png")
 const SCROLL_ART := preload("res://assets/arena/scroll.png")
 const INK := Color("080e1c")
@@ -9,7 +9,7 @@ const IVORY := Color("fff1d1")
 const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
 const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭", "三圣连战", "焚灯守·铁岳", "巡天鸦·归羽", "浪人剑圣·绯月"]
-const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["退出游戏", "quit"]]
+const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["退出游戏", "quit"]]
 const HEAVY := {"name": "重斩三连", "kb": "K·K·K", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 const BOSS_RUSH_INFO := [
 	{
@@ -45,6 +45,10 @@ var bgm_ref: BgmPlayer = null
 var ws_tab := 0
 var ws_row := 0
 var ws_col := 0
+var settings_tab: int = 0
+var settings_row: int = 0
+var settings_capturing_action: StringName = &""
+var settings_notice: String = ""
 var elapsed := 0.0
 var kills := 0
 var dodges := 0
@@ -134,9 +138,12 @@ func open(next: Page, index: int, mode: int) -> void:
 				options[3][0] = retry_label
 			elif mode >= 10 and mode <= 13:
 				options[3][0] = "重试当前首领"
+			options.append(["系统设置", "settings"])
 			if mode == 1:
 				options.append(["结束练习", "record"])
 			options.append(["返回主菜单", "title"])
+		Page.SETTINGS:
+			settings_capturing_action = &""
 		Page.QUIT:
 			options = [["留在演武场", "back"], ["确认退出", "exit"]]
 		Page.RESULT:
@@ -149,6 +156,8 @@ func open(next: Page, index: int, mode: int) -> void:
 				options[0][0] = ("重开三圣" if outcome == "胜利" else "重试当前首领") if mode == 10 else "再战此圣"
 				options[1] = ["选择首领", "boss_select"]
 	selected = clampi(index, 0, maxi(0, options.size() - 1))
+	if page != Page.SETTINGS:
+		settings_capturing_action = &""
 	_sync_scroll_preview()
 	queue_redraw()
 
@@ -174,12 +183,12 @@ func _origin() -> Vector2:
 
 func _option_rect(i: int) -> Rect2:
 	match page:
-		Page.TITLE: return Rect2(94, 280 + i * 48, 360, 44)
+		Page.TITLE: return Rect2(94, 266 + i * 44, 360, 40)
 		Page.MODES: return Rect2(94, 206 + i * 54, 320, 46)
 		Page.BOSS_RUSH: return Rect2(94, 244 + i * 57, 430, 50)
 		Page.RESULT: return Rect2(72 + i * 177, 494, 164, 50)
 		Page.QUIT: return Rect2(480, 325 + i * 70, 320, 56)
-		_: return Rect2(480, 238 + i * 54, 320, 48)
+		_: return Rect2(480, 212 + i * 50, 320, 44)
 
 
 func hover(pos: Vector2) -> bool:
@@ -188,6 +197,8 @@ func hover(pos: Vector2) -> bool:
 		return Rect2(1050, 115, 105, 52).has_point(local)
 	if page == Page.WORKSHOP:
 		return _hover_workshop(local)
+	if page == Page.SETTINGS:
+		return _hover_settings(local)
 	for i in range(options.size()):
 		if _option_rect(i).has_point(local):
 			selected = i
@@ -393,7 +404,7 @@ func _draw() -> void:
 	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT]:
 		_draw_title_art()
 	elif page not in [Page.BATTLE, Page.FINISH]:
-		if page in [Page.SCROLL, Page.WORKSHOP]:
+		if page in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
 			_draw_title_art()
 		draw_rect(screen, Color("040917bb"))
 	if page == Page.BOSS_RUSH:
@@ -406,7 +417,7 @@ func _draw() -> void:
 			_text("P R O J E C T     0 1", 111, 119, 16, GOLD, _numbers)
 			_text("月夜演武", 89, 228, 98, IVORY, _title)
 			_stamp(Vector2(492, 159))
-			_rule(Vector2(308, 266), 397)
+			_rule(Vector2(308, 250), 397)
 		Page.MODES:
 			_text("自由演武", 99, 153, 62, IVORY, _title)
 			_rule(Vector2(254, 185), 300)
@@ -416,9 +427,9 @@ func _draw() -> void:
 			_rule(Vector2(300, 215), 394)
 			_draw_boss_rush_panel()
 		Page.PAUSE:
-			_text("暂 停", 640, 172, 64, IVORY, _title, true)
-			_text(MODES[_mode] + "    ·    " + _duration(), 640, 206, 18, GOLD, _body, true)
-			_rule(Vector2(640, 230), 356)
+			_text("暂 停", 640, 146, 58, IVORY, _title, true)
+			_text(MODES[_mode] + "    ·    " + _duration(), 640, 178, 18, GOLD, _body, true)
+			_rule(Vector2(640, 198), 356)
 		Page.QUIT:
 			_text("退出游戏？", 640, 251, 45, IVORY, _title, true)
 			_rule(Vector2(640, 284), 340)
@@ -428,6 +439,8 @@ func _draw() -> void:
 			_draw_scroll(pad)
 		Page.WORKSHOP:
 			_draw_workshop(pad)
+		Page.SETTINGS:
+			_draw_settings(pad)
 		Page.BATTLE:
 			if room_banner_time > 0.0 and not room_banner_title.is_empty():
 				var ba := minf(1.0, minf(room_banner_time * 2.2, (2.4 - room_banner_time) * 4.5))
@@ -574,9 +587,9 @@ func _draw_option(i: int) -> void:
 	else:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.75, 0.78, 0.88, 0.62))
 	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
-	var font_size := 20 if page == Page.RESULT else (28 if page == Page.BOSS_RUSH else (31 if title_option else 26))
+	var font_size := 20 if page == Page.RESULT else (26 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if title_option else 24)))
 	var x := left + 54 if title_option else center.x
-	_text(options[i][0], x, y + 10, font_size, IVORY if focus else Color("d8dde4"), _title, not title_option)
+	_text(options[i][0], x, y + 9, font_size, IVORY if focus else Color("d8dde4"), _title, not title_option)
 
 
 func _duration() -> String:
@@ -985,6 +998,492 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 	_text(stat_line, 640, 553, 17, red if stats["breaks_guard"] else ink, _body, true)
 	var ws_hint := "↑↓ 选行   ←→ 选槽   A 换招   X 切轻重   Start/B 返回" if pad else "↑↓ 选行   ←→ 选槽   J/Enter 换招   K 切轻重   +/- 增删   R 复位   Tab 切武学树/行囊   Esc/C 返回"
 	_text(ws_hint, 640, 583, 14, muted, _body, true)
+
+
+func settings_row_count(tab: int = -1) -> int:
+	var t := settings_tab if tab < 0 else tab
+	match t:
+		0:
+			return 4
+		1:
+			return 7
+		_:
+			return 3 + SettingsManager.KEYBIND_ORDER.size()
+
+
+func _settings_tab_rect(ti: int) -> Rect2:
+	return Rect2(124.0 + float(ti) * 196.0, 92.0, 184.0, 38.0)
+
+
+func _settings_reset_rect() -> Rect2:
+	return Rect2(894.0, 92.0, 138.0, 38.0)
+
+
+func _settings_back_rect() -> Rect2:
+	return Rect2(1042.0, 92.0, 114.0, 38.0)
+
+
+func _settings_audio_row_rect(row: int) -> Rect2:
+	return Rect2(132.0, 168.0 + float(row) * 76.0, 1016.0, 62.0)
+
+
+func _settings_slider_rects(row: int) -> Dictionary:
+	var rr := _settings_audio_row_rect(row)
+	var ry := rr.position.y
+	return {
+		"minus": Rect2(604.0, ry + 15.0, 34.0, 32.0),
+		"bar": Rect2(648.0, ry + 19.0, 336.0, 24.0),
+		"plus": Rect2(994.0, ry + 15.0, 34.0, 32.0),
+	}
+
+
+func _settings_display_row_rect(row: int) -> Rect2:
+	return Rect2(132.0, 160.0 + float(row) * 58.0, 1016.0, 48.0)
+
+
+func _settings_feel_row_rect(row: int) -> Rect2:
+	return Rect2(132.0, 158.0 + float(row) * 48.0, 1016.0, 42.0)
+
+
+func _settings_keybind_rect(idx: int) -> Rect2:
+	var col := idx % 2
+	var gr := idx / 2
+	return Rect2(132.0 + float(col) * 516.0, 336.0 + float(gr) * 49.0, 500.0, 43.0)
+
+
+func _settings_segment_rect(base_x: float, y: float, total_w: float, h: float, index: int, count: int) -> Rect2:
+	var gap := 8.0
+	var seg_w := (total_w - float(count - 1) * gap) / float(maxi(1, count))
+	return Rect2(base_x + float(index) * (seg_w + gap), y, seg_w, h)
+
+
+func _hover_settings(local: Vector2) -> bool:
+	if settings_capturing_action != &"":
+		return false
+	if _settings_back_rect().has_point(local) or _settings_reset_rect().has_point(local):
+		return true
+	for ti in range(3):
+		if _settings_tab_rect(ti).has_point(local):
+			return true
+	if settings_tab == 0:
+		for r in range(4):
+			if _settings_audio_row_rect(r).has_point(local):
+				settings_row = r
+				return true
+		if Rect2(928.0, 508.0, 96.0, 36.0).has_point(local) or Rect2(1034.0, 508.0, 96.0, 36.0).has_point(local):
+			return true
+		return false
+	if settings_tab == 1:
+		for r in range(7):
+			if _settings_display_row_rect(r).has_point(local):
+				settings_row = r
+				return true
+		return false
+	for r in range(3):
+		if _settings_feel_row_rect(r).has_point(local):
+			settings_row = r
+			return true
+	for idx in range(SettingsManager.KEYBIND_ORDER.size()):
+		if _settings_keybind_rect(idx).has_point(local):
+			settings_row = 3 + idx
+			return true
+	return false
+
+
+func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
+	SettingsManager.ensure_loaded()
+	var local := pos - _origin()
+	if _settings_back_rect().has_point(local):
+		settings_capturing_action = &""
+		settings_notice = ""
+		queue_redraw()
+		return &"close"
+	if _settings_reset_rect().has_point(local):
+		settings_capturing_action = &""
+		SettingsManager.reset_defaults(arena)
+		settings_notice = "已恢复全部默认设置"
+		queue_redraw()
+		return &"reset"
+	for ti in range(3):
+		if _settings_tab_rect(ti).has_point(local):
+			settings_tab = ti
+			settings_row = 0
+			settings_capturing_action = &""
+			settings_notice = ""
+			queue_redraw()
+			return &"tab"
+	settings_capturing_action = &""
+	settings_notice = ""
+
+	if settings_tab == 0:
+		for r in range(3):
+			var rr := _settings_audio_row_rect(r)
+			if not rr.has_point(local):
+				continue
+			settings_row = r
+			var sr := _settings_slider_rects(r)
+			var cur_val := SettingsManager.master_volume if r == 0 else (SettingsManager.bgm_volume if r == 1 else SettingsManager.sfx_volume)
+			var next_val := cur_val
+			var minus_r: Rect2 = sr["minus"]
+			var bar_r: Rect2 = sr["bar"]
+			var plus_r: Rect2 = sr["plus"]
+			if minus_r.has_point(local):
+				next_val = cur_val - 0.1
+			elif plus_r.has_point(local):
+				next_val = cur_val + 0.1
+			elif bar_r.grow(4.0).has_point(local):
+				next_val = snappedf(clampf((local.x - bar_r.position.x) / bar_r.size.x, 0.0, 1.0), 0.1)
+			else:
+				return &"focus"
+			if r == 0:
+				SettingsManager.set_master_volume(next_val, bgm_ref)
+			elif r == 1:
+				SettingsManager.set_bgm_volume(next_val, bgm_ref)
+			else:
+				SettingsManager.set_sfx_volume(next_val, bgm_ref)
+			queue_redraw()
+			return &"audio"
+		if _settings_audio_row_rect(3).has_point(local):
+			settings_row = 3
+			SettingsManager.set_bgm_muted(not SettingsManager.bgm_muted, bgm_ref)
+			queue_redraw()
+			return &"audio"
+		if bgm_ref != null:
+			if Rect2(928.0, 508.0, 96.0, 36.0).has_point(local):
+				bgm_ref.cycle_track(-1)
+				queue_redraw()
+				return &"bgm_track"
+			if Rect2(1034.0, 508.0, 96.0, 36.0).has_point(local):
+				bgm_ref.cycle_track(1)
+				queue_redraw()
+				return &"bgm_track"
+		return &""
+
+	if settings_tab == 1:
+		for r in range(7):
+			var rr := _settings_display_row_rect(r)
+			if not rr.has_point(local):
+				continue
+			settings_row = r
+			var cy := rr.position.y + 7.0
+			match r:
+				0:
+					var picked := -1
+					for oi in range(SettingsManager.DISPLAY_MODE_LABELS.size()):
+						if _settings_segment_rect(692.0, cy, 440.0, 34.0, oi, 3).has_point(local):
+							picked = oi
+							break
+					if picked >= 0:
+						SettingsManager.set_display_mode(picked)
+					else:
+						SettingsManager.step_display_mode(1)
+				1:
+					SettingsManager.set_vsync_enabled(not SettingsManager.vsync_enabled)
+				2:
+					var picked := -1
+					for oi in range(SettingsManager.SHAKE_PRESETS.size()):
+						if _settings_segment_rect(692.0, cy, 440.0, 34.0, oi, 4).has_point(local):
+							picked = oi
+							break
+					if picked >= 0:
+						SettingsManager.set_shake_scale(SettingsManager.SHAKE_PRESETS[picked])
+					else:
+						SettingsManager.step_shake_scale(1)
+				3:
+					var picked := -1
+					for oi in range(SettingsManager.FLASH_PRESETS.size()):
+						if _settings_segment_rect(692.0, cy, 440.0, 34.0, oi, 3).has_point(local):
+							picked = oi
+							break
+					if picked >= 0:
+						SettingsManager.set_flash_scale(SettingsManager.FLASH_PRESETS[picked])
+					else:
+						SettingsManager.step_flash_scale(1)
+				4:
+					SettingsManager.set_show_fps(not SettingsManager.show_fps)
+				5:
+					SettingsManager.set_show_combo_guide_default(not SettingsManager.show_combo_guide_default)
+				6:
+					SettingsManager.set_show_hitboxes_default(not SettingsManager.show_hitboxes_default)
+			queue_redraw()
+			return &"display"
+		return &""
+
+	for r in range(3):
+		var rr := _settings_feel_row_rect(r)
+		if not rr.has_point(local):
+			continue
+		settings_row = r
+		var cy := rr.position.y + 5.0
+		match r:
+			0:
+				var picked := -1
+				for oi in range(SettingsManager.INPUT_BUFFER_PRESETS.size()):
+					if _settings_segment_rect(692.0, cy, 440.0, 32.0, oi, 3).has_point(local):
+						picked = oi
+						break
+				if picked >= 0:
+					SettingsManager.set_input_buffer_frames(SettingsManager.INPUT_BUFFER_PRESETS[picked], arena)
+				else:
+					SettingsManager.step_input_buffer_frames(1, arena)
+			1:
+				var picked := -1
+				for oi in range(SettingsManager.HITSTOP_PRESETS.size()):
+					if _settings_segment_rect(692.0, cy, 440.0, 32.0, oi, 3).has_point(local):
+						picked = oi
+						break
+				if picked >= 0:
+					SettingsManager.set_hitstop_scale(SettingsManager.HITSTOP_PRESETS[picked])
+				else:
+					SettingsManager.step_hitstop_scale(1)
+			2:
+				SettingsManager.set_rumble_enabled(not SettingsManager.rumble_enabled)
+		queue_redraw()
+		return &"feel"
+
+	for idx in range(SettingsManager.KEYBIND_ORDER.size()):
+		if _settings_keybind_rect(idx).has_point(local):
+			settings_row = 3 + idx
+			settings_capturing_action = SettingsManager.KEYBIND_ORDER[idx]
+			queue_redraw()
+			return &"capture"
+	return &""
+
+
+func _draw_settings(pad: bool) -> void:
+	SettingsManager.ensure_loaded()
+	var panel := Rect2(96.0, 68.0, 1088.0, 594.0)
+	UiAssets.draw_nine_slice(self, &"panel_dark", panel, 8.0, Color(0.95, 0.94, 1.0, 0.97))
+	UiAssets.draw_frame_tex(self, &"select_bracket", panel.grow(2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.78))
+
+	var cyan := Color("88eefb")
+	var jade := Color("54f0a8")
+	var coral := Color("ff8d77")
+	var muted := Color("9bb0c8")
+
+	# Top Pixel Tabs
+	var tab_defs := [
+		["音频与声道", &"music", GOLD],
+		["画面与反馈", &"star", cyan],
+		["手感与键位", &"light", coral],
+	]
+	for ti in range(3):
+		var tr := _settings_tab_rect(ti)
+		var active := settings_tab == ti
+		var tcol: Color = tab_defs[ti][2]
+		UiAssets.draw_nine_slice(self, &"slot_dark", tr, 5.0, tcol.lerp(Color(0.24, 0.28, 0.42, 0.98), 0.55) if active else Color(0.76, 0.80, 0.90, 0.78))
+		if active:
+			UiAssets.draw_frame_tex(self, &"select_bracket", tr.grow(1.5), tcol)
+		UiAssets.draw_icon(self, tab_defs[ti][1], Vector2(tr.position.x + 24.0, tr.get_center().y), 20.0, tcol if active else muted)
+		_text(String(tab_defs[ti][0]), tr.get_center().x + 12.0, tr.position.y + 25.0, 16, IVORY if active else muted, _title, true)
+
+	# Top-right Pixel Action Buttons: [恢复默认 R] and [返回 Esc]
+	var reset_r := _settings_reset_rect()
+	UiAssets.draw_nine_slice(self, &"button_key", reset_r, 5.0, Color(0.36, 0.30, 0.28, 0.96))
+	UiAssets.draw_icon(self, &"reset", Vector2(reset_r.position.x + 20.0, reset_r.get_center().y), 18.0, GOLD)
+	_text("恢复默认 R", reset_r.position.x + 36.0, reset_r.position.y + 25.0, 14, GOLD, _title)
+
+	var back_r := _settings_back_rect()
+	UiAssets.draw_nine_slice(self, &"button_key", back_r, 5.0, Color(0.42, 0.22, 0.24, 0.96))
+	UiAssets.draw_frame_tex(self, &"ui_cross", Rect2(back_r.position.x + 12.0, back_r.position.y + 12.0, 14.0, 14.0), coral)
+	_text("返回 Esc", back_r.position.x + 34.0, back_r.position.y + 25.0, 14, IVORY, _title)
+
+	draw_line(Vector2(124.0, 144.0), Vector2(1156.0, 144.0), Color("e6ba7766"))
+
+	if settings_tab == 0:
+		_draw_settings_audio_tab(cyan, jade, coral, muted)
+	elif settings_tab == 1:
+		_draw_settings_display_tab(cyan, jade, coral, muted)
+	else:
+		_draw_settings_feel_keybind_tab(cyan, jade, coral, muted)
+
+	# Footer bar
+	draw_line(Vector2(124.0, 592.0), Vector2(1156.0, 592.0), Color("e6ba7755"))
+	if settings_capturing_action != &"":
+		var pulse := 0.72 + 0.28 * sin(_clock * 9.0)
+		var prompt := "正在绑定【%s】 — 请按下新按键 (Esc 取消)" % SettingsManager.get_action_label(settings_capturing_action)
+		_text(prompt, 640.0, 620.0, 17, Color(cyan.r, cyan.g, cyan.b, pulse), _title, true)
+		_text("不可绑定 Esc / Tab / Enter / F1–F12 · 若与其他动作冲突将自动互换键位", 640.0, 644.0, 13, GOLD, _body, true)
+	else:
+		if not settings_notice.is_empty():
+			_text(settings_notice, 640.0, 616.0, 15, jade, _title, true)
+		var hint := "LB/RB 切页   方向键 选择/调节   A 确认/改键   B 返回" if pad else "Tab 切页   ↑↓ 选行   ←→ 调节   Enter 确认/改键   R 恢复默认   Esc 返回"
+		_text(hint, 640.0, 644.0 if not settings_notice.is_empty() else 630.0, 14, Color("c3cfe2"), _body, true)
+
+
+func _draw_settings_row_frame(rr: Rect2, focused: bool, accent: Color) -> void:
+	UiAssets.draw_nine_slice(self, &"slot_dark", rr, 5.0, Color(0.95, 0.92, 1.0, 0.96) if focused else Color(0.76, 0.80, 0.90, 0.74))
+	if focused:
+		UiAssets.draw_frame_tex(self, &"select_bracket", rr.grow(1.5), accent)
+		UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(rr.position.x + 10.0, rr.get_center().y - 7.0, 14.0, 14.0), accent)
+
+
+func _draw_settings_toggle_pill(rect: Rect2, enabled: bool, on_txt: String, off_txt: String, on_col: Color, off_col: Color) -> void:
+	var tint := on_col.lerp(Color(0.18, 0.24, 0.34, 0.98), 0.62) if enabled else off_col.lerp(Color(0.20, 0.22, 0.30, 0.96), 0.68)
+	UiAssets.draw_nine_slice(self, &"button_key", rect, 5.0, tint)
+	UiAssets.draw_frame_tex(self, &"select_round", rect, on_col if enabled else off_col)
+	var icon_id: StringName = &"ui_check" if enabled else &"ui_cross"
+	UiAssets.draw_frame_tex(self, icon_id, Rect2(rect.position.x + 16.0, rect.get_center().y - 7.0, 14.0, 14.0), on_col if enabled else off_col)
+	_text(on_txt if enabled else off_txt, rect.get_center().x + 8.0, rect.get_center().y + 6.0, 14, IVORY if enabled else Color("c8d4e4"), _title, true)
+
+
+func _draw_settings_segments(base_x: float, y: float, total_w: float, h: float, labels: Array[String], active_idx: int, accent: Color) -> void:
+	var n := labels.size()
+	for oi in range(n):
+		var sr := _settings_segment_rect(base_x, y, total_w, h, oi, n)
+		var is_cur := oi == active_idx
+		UiAssets.draw_nine_slice(self, &"button_key", sr, 4.0, accent.lerp(Color(0.20, 0.24, 0.36, 0.98), 0.52) if is_cur else Color(0.26, 0.30, 0.42, 0.86))
+		if is_cur:
+			UiAssets.draw_frame_tex(self, &"select_round", sr, accent)
+		_text(labels[oi], sr.get_center().x, sr.get_center().y + 5.5, 13, IVORY if is_cur else Color("9bb0c8"), _title if is_cur else _body, true)
+
+
+func _draw_settings_audio_tab(cyan: Color, jade: Color, coral: Color, muted: Color) -> void:
+	var slider_defs := [
+		["主音量 · Master", "全局总输出音量（含限幅保护）", SettingsManager.master_volume, &"music", &"hp_bar_fill_gold", GOLD],
+		["背景配乐 · BGM", "独立 BGM 声道（暂停自动柔化滤波）", SettingsManager.bgm_volume, &"music", &"hp_bar_fill_cyan", cyan],
+		["战斗音效 · SFX", "刀剑斩击、破韧、格挡与环境拟音", SettingsManager.sfx_volume, &"light", &"hp_bar_fill_red", coral],
+	]
+	for r in range(3):
+		var rr := _settings_audio_row_rect(r)
+		var focused := settings_row == r
+		var col: Color = slider_defs[r][5]
+		var val: float = float(slider_defs[r][2])
+		_draw_settings_row_frame(rr, focused, col)
+		UiAssets.draw_icon(self, slider_defs[r][3], Vector2(rr.position.x + 44.0, rr.get_center().y), 24.0, col if focused else IVORY)
+		_text(String(slider_defs[r][0]), rr.position.x + 70.0, rr.position.y + 27.0, 17, IVORY if focused else Color("dce4f0"), _title)
+		_text(String(slider_defs[r][1]), rr.position.x + 70.0, rr.position.y + 49.0, 12, muted)
+
+		var sr := _settings_slider_rects(r)
+		var minus_r: Rect2 = sr["minus"]
+		var bar_r: Rect2 = sr["bar"]
+		var plus_r: Rect2 = sr["plus"]
+		UiAssets.draw_nine_slice(self, &"button_key", minus_r, 4.0, Color(0.30, 0.34, 0.46, 0.96))
+		_text("-", minus_r.get_center().x, minus_r.get_center().y + 6.0, 18, IVORY, _title, true)
+		UiAssets.draw_pixel_bar(self, &"hp_bar_frame", slider_defs[r][4], bar_r, val, col.lightened(0.15), Color.WHITE)
+		UiAssets.draw_nine_slice(self, &"button_key", plus_r, 4.0, Color(0.30, 0.34, 0.46, 0.96))
+		_text("+", plus_r.get_center().x, plus_r.get_center().y + 6.0, 18, IVORY, _title, true)
+		var pct := "静音" if val <= 0.001 else ("%d%%" % int(round(val * 100.0)))
+		_text(pct, rr.end.x - 44.0, rr.get_center().y + 7.0, 16, col if focused else IVORY, _numbers, true)
+
+	# Row 3: BGM Mute toggle
+	var r3 := _settings_audio_row_rect(3)
+	var f3 := settings_row == 3
+	_draw_settings_row_frame(r3, f3, GOLD)
+	UiAssets.draw_icon(self, &"music", Vector2(r3.position.x + 44.0, r3.get_center().y), 24.0, coral if SettingsManager.bgm_muted else jade)
+	_text("背景配乐静音 · F7", r3.position.x + 70.0, r3.position.y + 27.0, 17, IVORY if f3 else Color("dce4f0"), _title)
+	_text("与战斗中 F7 快捷键实时同步，静音时仍保留战斗拟音", r3.position.x + 70.0, r3.position.y + 49.0, 12, muted)
+	_draw_settings_toggle_pill(Rect2(648.0, r3.position.y + 13.0, 200.0, 36.0), not SettingsManager.bgm_muted, "配乐开启", "配乐已静音", jade, coral)
+
+	# Live Current Track Indicator Card
+	var track_card := Rect2(132.0, 488.0, 1016.0, 76.0)
+	UiAssets.draw_nine_slice(self, &"panel_dark", track_card, 6.0, Color(0.88, 0.90, 0.98, 0.92))
+	UiAssets.draw_frame_tex(self, &"select_round", track_card, Color(GOLD.r, GOLD.g, GOLD.b, 0.55))
+	var icon_box := Rect2(150.0, 504.0, 44.0, 44.0)
+	UiAssets.draw_frame_tex(self, &"slot_dark", icon_box, Color.WHITE)
+	UiAssets.draw_icon(self, &"music", icon_box.get_center(), 26.0, muted if SettingsManager.bgm_muted else GOLD)
+	var track_title := bgm_ref.get_track_label() if bgm_ref != null else ""
+	if track_title.is_empty():
+		track_title = "月下竹影 · Moonlit Bamboo Echo"
+	var status_tag := " [已静音]" if SettingsManager.bgm_muted else " [播放中]"
+	_text("当前配乐  ·  " + track_title + status_tag, 210.0, 522.0, 16, muted if SettingsManager.bgm_muted else GOLD, _title)
+	_text("按 F6 / [ ] 随时切换 7 首精选古风战曲  ·  或点击右侧按钮试听", 210.0, 548.0, 13, muted)
+	var prev_btn := Rect2(928.0, 508.0, 96.0, 36.0)
+	var next_btn := Rect2(1034.0, 508.0, 96.0, 36.0)
+	UiAssets.draw_nine_slice(self, &"button_key", prev_btn, 4.0, Color(0.28, 0.34, 0.48, 0.95))
+	_text("◀ 上一首", prev_btn.get_center().x, prev_btn.get_center().y + 5.5, 13, IVORY, _title, true)
+	UiAssets.draw_nine_slice(self, &"button_key", next_btn, 4.0, Color(0.28, 0.34, 0.48, 0.95))
+	_text("下一首 ▶", next_btn.get_center().x, next_btn.get_center().y + 5.5, 13, IVORY, _title, true)
+
+
+func _draw_settings_display_tab(cyan: Color, jade: Color, coral: Color, muted: Color) -> void:
+	var shake_labels: Array[String] = ["0%", "50%", "100%", "130%"]
+	var flash_labels: Array[String] = ["35%", "70%", "100%"]
+	var row_meta := [
+		["显示模式", "切换窗口化、无边框全屏或独占全屏", &"star"],
+		["垂直同步 (VSync)", "开启以消除画面撕裂，关闭以降低极限延迟", &"advance"],
+		["镜头震动强度", "控制斩击、破韧与首领重锤的镜头震动幅度", &"flame"],
+		["受击闪屏强度", "调整极限一闪、拼刀与必杀释放时的屏幕闪烁", &"bolt"],
+		["显示实时帧率 (FPS)", "在战斗右上角显示紧凑的像素 FPS 指示牌", &"hourglass"],
+		["开战默认显示连段提示", "进入战斗时默认展开左侧招式连段表 (H 键可随时开关)", &"scroll"],
+		["开战默认显示判定框", "进入战斗时默认开启攻防判定框调试视图", &"shield"],
+	]
+	for r in range(7):
+		var rr := _settings_display_row_rect(r)
+		var focused := settings_row == r
+		_draw_settings_row_frame(rr, focused, cyan)
+		UiAssets.draw_icon(self, row_meta[r][2], Vector2(rr.position.x + 42.0, rr.get_center().y), 20.0, cyan if focused else GOLD)
+		_text(String(row_meta[r][0]), rr.position.x + 66.0, rr.position.y + 22.0, 15, IVORY if focused else Color("dce4f0"), _title)
+		_text(String(row_meta[r][1]), rr.position.x + 66.0, rr.position.y + 40.0, 11, muted)
+		var cy := rr.position.y + 7.0
+		match r:
+			0:
+				_draw_settings_segments(692.0, cy, 440.0, 34.0, SettingsManager.DISPLAY_MODE_LABELS, SettingsManager.display_mode, cyan)
+			1:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.vsync_enabled, "已开启", "已关闭", jade, coral)
+			2:
+				var si := SettingsManager._preset_index_float(SettingsManager.shake_scale, SettingsManager.SHAKE_PRESETS)
+				_draw_settings_segments(692.0, cy, 440.0, 34.0, shake_labels, si, GOLD)
+			3:
+				var fi := SettingsManager._preset_index_float(SettingsManager.flash_scale, SettingsManager.FLASH_PRESETS)
+				_draw_settings_segments(692.0, cy, 440.0, 34.0, flash_labels, fi, GOLD)
+			4:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_fps, "显示中", "隐藏", jade, muted)
+			5:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_combo_guide_default, "默认展开", "默认收起", jade, muted)
+			6:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_hitboxes_default, "默认开启", "默认关闭", coral, muted)
+
+
+func _draw_settings_feel_keybind_tab(cyan: Color, jade: Color, coral: Color, muted: Color) -> void:
+	var buffer_labels: Array[String] = ["紧凑 6f", "标准 10f", "宽松 14f"]
+	var hitstop_labels: Array[String] = ["关闭 0%", "轻快 60%", "标准 100%"]
+	var feel_meta := [
+		["输入缓冲窗口", "预输入有效帧数，立即同步至角色指令缓冲", &"advance"],
+		["命中顿帧强度", "调节斩击与重击命中时的卡肉顿帧时长", &"clash"],
+		["手柄震动反馈", "斩击、受击与破韧时的手柄马达震动开关", &"poise_break"],
+	]
+	for r in range(3):
+		var rr := _settings_feel_row_rect(r)
+		var focused := settings_row == r
+		_draw_settings_row_frame(rr, focused, coral)
+		UiAssets.draw_icon(self, feel_meta[r][2], Vector2(rr.position.x + 42.0, rr.get_center().y), 19.0, coral if focused else GOLD)
+		_text(String(feel_meta[r][0]), rr.position.x + 66.0, rr.position.y + 19.0, 15, IVORY if focused else Color("dce4f0"), _title)
+		_text(String(feel_meta[r][1]), rr.position.x + 66.0, rr.position.y + 35.0, 11, muted)
+		var cy := rr.position.y + 5.0
+		match r:
+			0:
+				var bi := SettingsManager._preset_index_int(SettingsManager.input_buffer_frames, SettingsManager.INPUT_BUFFER_PRESETS)
+				_draw_settings_segments(692.0, cy, 440.0, 32.0, buffer_labels, bi, cyan)
+			1:
+				var hi := SettingsManager._preset_index_float(SettingsManager.hitstop_scale, SettingsManager.HITSTOP_PRESETS)
+				_draw_settings_segments(692.0, cy, 440.0, 32.0, hitstop_labels, hi, GOLD)
+			2:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 32.0), SettingsManager.rumble_enabled, "已开启", "已关闭", jade, coral)
+
+	draw_line(Vector2(132.0, 308.0), Vector2(1148.0, 308.0), Color("e6ba7755"))
+	_text("键盘键位自定义  ·  点击或按 Enter 后输入新按键（冲突自动互换，HUD 键帽实时更新）", 136.0, 327.0, 13, GOLD, _title)
+
+	for idx in range(SettingsManager.KEYBIND_ORDER.size()):
+		var action: StringName = SettingsManager.KEYBIND_ORDER[idx]
+		var card := _settings_keybind_rect(idx)
+		var focused := settings_row == 3 + idx
+		var capturing := settings_capturing_action == action
+		var border_col := cyan if capturing else (GOLD if focused else Color(0.55, 0.62, 0.78, 0.45))
+		UiAssets.draw_nine_slice(self, &"slot_dark", card, 5.0, Color(0.24, 0.42, 0.56, 0.98) if capturing else (Color(0.95, 0.92, 1.0, 0.96) if focused else Color(0.76, 0.80, 0.90, 0.78)))
+		if capturing or focused:
+			var pulse := 0.75 + 0.25 * sin(_clock * 9.0) if capturing else 1.0
+			UiAssets.draw_frame_tex(self, &"select_bracket", card.grow(1.5), Color(border_col.r, border_col.g, border_col.b, pulse))
+		var icon_slot := Rect2(card.position.x + 10.0, card.position.y + 6.0, 31.0, 31.0)
+		UiAssets.draw_frame_tex(self, &"slot_dark", icon_slot, Color.WHITE)
+		UiAssets.draw_icon(self, SettingsManager.get_action_icon(action), icon_slot.get_center(), 20.0, cyan if capturing else Color.WHITE)
+		_text(SettingsManager.get_action_label(action), card.position.x + 50.0, card.get_center().y + 6.0, 15, IVORY if (focused or capturing) else Color("dce4f0"), _title)
+
+		var cap_w := 178.0 if capturing else 88.0
+		var cap_r := Rect2(card.end.x - cap_w - 10.0, card.position.y + 6.0, cap_w, 31.0)
+		UiAssets.draw_nine_slice(self, &"button_key", cap_r, 5.0, Color(0.18, 0.46, 0.58, 0.98) if capturing else (Color(0.42, 0.34, 0.24, 0.96) if focused else Color(0.24, 0.30, 0.44, 0.95)))
+		var cap_txt := "请按下新按键…" if capturing else SettingsManager.get_action_key_label(action)
+		_text(cap_txt, cap_r.get_center().x, cap_r.get_center().y + 5.5, 13 if capturing else 14, cyan if capturing else (GOLD if focused else IVORY), _title, true)
 
 
 func _draw_cinema(pad: bool) -> void:

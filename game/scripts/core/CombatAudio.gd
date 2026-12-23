@@ -9,6 +9,7 @@ extends Node
 ## with zero synthetic UI-chime artifacts.
 
 const SFX_DIR := "res://assets/audio/sfx/"
+const SFX_BUS_NAME := "SFX"
 const POOL_SIZE := 16
 const STACK_WINDOW_MSEC := 42
 const MAX_STACK_PER_BANK := 3
@@ -58,6 +59,7 @@ var _last_variant_idx: Dictionary = {}
 var _last_play_msec: Dictionary = {}
 var _stack_count: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
+var _sfx_bus_idx: int = -1
 var _headless: bool = false
 
 
@@ -66,6 +68,7 @@ func _ready() -> void:
 	_headless = DisplayServer.get_name() == "headless"
 	_rng.randomize()
 	_load_all_banks()
+	_ensure_sfx_bus()
 
 	if _headless:
 		return
@@ -73,7 +76,7 @@ func _ready() -> void:
 	_ensure_master_limiter()
 	for _i in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
-		p.bus = &"Master"
+		p.bus = SFX_BUS_NAME
 		p.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(p)
 		_players.append(p)
@@ -113,6 +116,15 @@ func _ready() -> void:
 		play_clip(&"tea_shrine_heal", -1.5, 1.14)
 		play_clip(&"sword_sheath", -2.2, 1.20)
 	)
+
+
+func _ensure_sfx_bus() -> void:
+	_sfx_bus_idx = AudioServer.get_bus_index(SFX_BUS_NAME)
+	if _sfx_bus_idx < 0:
+		AudioServer.add_bus()
+		_sfx_bus_idx = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(_sfx_bus_idx, SFX_BUS_NAME)
+		AudioServer.set_bus_send(_sfx_bus_idx, &"Master")
 
 
 func _ensure_master_limiter() -> void:
