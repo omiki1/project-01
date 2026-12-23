@@ -1682,5 +1682,126 @@ func _run_all() -> void:
 	)
 	SettingsManager.reset_for_tests()
 
+	# T68 (Unit A Feel: Universal Attack-to-Dodge Cancel, Post-Hurt Invuln Grace & Perfect Dodge Counter Auto-Snap):
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	_player.inject_test_input(&"attack_heavy")
+	await _step_frames(5)
+	var mid_swing := _player.current_move != null and _player.move_frame >= 4 and not _player._move_hit_confirmed
+	_player.inject_test_input(&"dash", Vector2i.RIGHT)
+	await _step_frames(2)
+	var dodge_canceled := mid_swing and _player.state == PlayerController.State.DASH and _player.runtime.invuln_frames >= 10
+	await _step_frames(20)
+	_player.runtime.invuln_frames = 0
+	var dmg_eff := HitEffectData.new()
+	dmg_eff.damage = 12
+	dmg_eff.hitstun_frames = 10
+	dmg_eff.hitstop_frames = 2
+	var hit1 := _player.receive_hit(dmg_eff, -1)
+	var grace_frames := _player.runtime.invuln_frames
+	var hit2 := _player.receive_hit(dmg_eff, -1)
+	var hurt_grace_ok := hit1 and grace_frames >= 20 and not hit2
+	# Perfect Dodge counter auto-gap-close blink snap (210px -> <=76px)
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var snap_dummy := _arena.enemy_container.get_child(0) as EnemyController
+	snap_dummy.global_position = _player.global_position + Vector2(210.0, 0.0)
+	snap_dummy.reset_physics_interpolation()
+	_player.state = PlayerController.State.PERFECT_DODGE_WINDOW
+	_player._perfect_counter_frames = 15
+	_player._perfect_dodge_target = snap_dummy
+	_player.inject_test_input(&"attack_light")
+	await _step_frames(2)
+	var snap_dist := absf(snap_dummy.global_position.x - _player.global_position.x)
+	_assert(
+		dodge_canceled and hurt_grace_ok and _player.state == PlayerController.State.FLASH_COUNTER and snap_dist <= 80.0,
+		"Unit A Feel: universal dodge cancel (%s), 22f post-hurt grace (%s, f=%d), & counter blink-snap (dist=%.1fpx)" % [
+			dodge_canceled, hurt_grace_ok, grace_frames, snap_dist
+		]
+	)
+
+	# T69 (Unit C Boss Overhaul: All 6 New Boss Abilities across Warden, Kite & Swordmaster):
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var bw_new := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.runtime.invuln_frames = 600
+	bw_new._sequence = 3
+	bw_new._start_enemy_attack()
+	var warden_charge_move := bw_new.move == ChapterBoss.Move.FLAME_CHARGE
+	var start_x_w := bw_new.global_position.x
+	await _step_frames(bw_new.telegraph_frames + 14)
+	var warden_charged := warden_charge_move and absf(bw_new.global_position.x - start_x_w) > 60.0 and _arena.hazard_container.get_child_count() >= 1
+	bw_new._sequence = 4
+	bw_new._start_enemy_attack()
+	var warden_pillars_move := bw_new.move == ChapterBoss.Move.MAGMA_PILLARS and bw_new._zone_positions.size() >= 3
+	var hz_before_magma := _arena.hazard_container.get_child_count()
+	await _step_frames(bw_new.telegraph_frames + 3)
+	var warden_magma_ok := warden_pillars_move and _arena.hazard_container.get_child_count() > hz_before_magma
+
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	var bk_new := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.runtime.invuln_frames = 600
+	bk_new._sequence = 2
+	bk_new._start_enemy_attack()
+	var kite_vortex_move := bk_new.move == ChapterBoss.Move.GALE_VORTEX
+	await _step_frames(bk_new.telegraph_frames + 3)
+	var kite_vortex_ok := kite_vortex_move and _arena.projectile_container.get_child_count() >= 6
+	_arena._clear_container(_arena.projectile_container)
+	bk_new._sequence = 3
+	bk_new._start_enemy_attack()
+	var kite_barrage_move := bk_new.move == ChapterBoss.Move.SKY_BARRAGE
+	await _step_frames(bk_new.telegraph_frames + 17)
+	var kite_barrage_ok := kite_barrage_move and _arena.projectile_container.get_child_count() >= 3
+
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	var bs_new := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.runtime.invuln_frames = 600
+	bs_new.global_position = Vector2(_player.global_position.x + 260.0, CombatArena.FLOOR_Y)
+	_player.runtime.facing = 1
+	bs_new._sequence = 2
+	bs_new._start_enemy_attack()
+	var sm_mirage_move := bs_new.move == ChapterBoss.Move.PHANTOM_MIRAGE
+	await _step_frames(bs_new.telegraph_frames)
+	var sm_mirage_ok := sm_mirage_move and bs_new._mirage_warped and bs_new.global_position.x < _player.global_position.x
+	bs_new._sequence = 3
+	bs_new._start_enemy_attack()
+	var sm_judge_ok := bs_new.move == ChapterBoss.Move.JUDGEMENT_CUT and bs_new._zone_positions.size() >= 3
+	_assert(
+		warden_charged and warden_magma_ok and kite_vortex_ok and kite_barrage_ok and sm_mirage_ok and sm_judge_ok,
+		"All 6 new Boss abilities verified: FlameCharge=%s Magma=%s GaleVortex=%s SkyBarrage=%s PhantomMirage=%s JudgementCut=%s" % [
+			warden_charged, warden_magma_ok, kite_vortex_ok, kite_barrage_ok, sm_mirage_ok, sm_judge_ok
+		]
+	)
+
+	# T70 (Unit C Boss Arena Minions: Dynamic Summon, 2-Add Cap & Clean Shatter on Boss Defeat):
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var b_min := _arena.enemy_container.get_child(0) as ChapterBoss
+	b_min.trigger_boss_summon(false)
+	b_min.trigger_boss_summon(true) # Should respect 2-minion cap!
+	await _step_frames(2)
+	var minion_alive_before := 0
+	for ch: Node in _arena.enemy_container.get_children():
+		if ch is EnemyController and (ch as EnemyController).is_boss_minion and (ch as EnemyController).state != EnemyController.State.DEAD:
+			minion_alive_before += 1
+	var boss_still_child0 := _arena.enemy_container.get_child(0) == b_min
+	var kill_boss := HitEffectData.new()
+	kill_boss.damage = 9999
+	kill_boss.poise_damage = 500
+	b_min.receive_hit(kill_boss, 1, &"flash_counter")
+	await _step_frames(3)
+	var minion_alive_after := 0
+	for ch: Node in _arena.enemy_container.get_children():
+		if ch is EnemyController and (ch as EnemyController).is_boss_minion and (ch as EnemyController).state != EnemyController.State.DEAD:
+			minion_alive_after += 1
+	_assert(
+		boss_still_child0 and minion_alive_before == 2 and minion_alive_after == 0,
+		"Boss arena minions summon cleanly (cap=%d), keep Boss as child 0 (%s), and shatter on Boss death (rem=%d)" % [
+			minion_alive_before, boss_still_child0, minion_alive_after
+		]
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

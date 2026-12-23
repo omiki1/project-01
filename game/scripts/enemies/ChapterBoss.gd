@@ -489,8 +489,9 @@ func _prepare_strike(chained: bool) -> void:
 			_set_strike(w, 28, Vector2.ZERO, Vector2.ZERO)
 			active_frames = 10
 			recovery_frames = maxi(26, int(round(34.0 * tempo)))
-			var offsets: Array[float] = [-265.0, -90.0, 90.0, 265.0] if is_enraged() else [-190.0, 0.0, 190.0]
-			for ox: float in offsets:
+			var offsets: Array = [-265.0, -90.0, 90.0, 265.0] if is_enraged() else [-190.0, 0.0, 190.0]
+			for ox_raw in offsets:
+				var ox := float(ox_raw)
 				var px := clampf(aim.x + ox, -arena_half_width + 64.0, arena_half_width - 64.0)
 				_zone_positions.append(Vector2(px, FLOOR))
 			atk_anim = &"Attack2"
