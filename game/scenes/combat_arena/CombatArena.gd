@@ -185,6 +185,8 @@ func _ready() -> void:
 	CombatDirector.prop_shattered.connect(_on_prop_shattered)
 	CombatDirector.enemy_defeated.connect(_on_enemy_defeated)
 	CombatDirector.boss_ult_hazard_requested.connect(_on_boss_ult_hazard_requested)
+	CombatDirector.boss_summon_requested.connect(_on_boss_summon_requested)
+	CombatDirector.boss_hazard_pillar_requested.connect(_on_boss_hazard_pillar_requested)
 
 	if get_tree().current_scene == self:
 		spawn_wave(1, false)
@@ -536,6 +538,118 @@ func _on_boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: String
 		_spawn_fire(clampf(world_pos.x + float(facing) * 36.0, -_current_half_width + 90.0, _current_half_width - 90.0))
 
 
+func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
+	if not (boss is ChapterBoss) or boss.get_parent() != enemy_container:
+		return
+	var b := boss as ChapterBoss
+	if b.state == EnemyController.State.DEAD:
+		return
+	var alive_minions := 0
+	for child: Node in enemy_container.get_children():
+		if child is EnemyController and (child as EnemyController).is_boss_minion and (child as EnemyController).state != EnemyController.State.DEAD:
+			alive_minions += 1
+	var capacity := maxi(0, 2 - alive_minions)
+	if capacity <= 0:
+		return
+	var spawned := 0
+	var b_col: Color = ChapterBoss.COLORS[b.kind]
+	for spec_raw in specs:
+		if spawned >= capacity:
+			break
+		var spec: Dictionary = spec_raw
+		var kind := int(spec.get("kind", EnemyController.Archetype.STRIKER_GRUNT)) as EnemyController.Archetype
+		var px := clampf(float(spec.get("x", 220.0)), -_current_half_width + 72.0, _current_half_width - 72.0)
+		var py := float(spec.get("y", FLOOR_Y))
+		if kind == EnemyController.Archetype.BOW_ASHIGARU and py < FLOOR_Y - 10.0 and player != null and not player.active_platforms.is_empty():
+			var best_plat: Dictionary = player.active_platforms[0]
+			var best_dx := absf(float(best_plat.get("x", 0.0)) - px)
+			for plat: Dictionary in player.active_platforms:
+				var d := absf(float(plat.get("x", 0.0)) - px)
+				if d < best_dx:
+					best_dx = d
+					best_plat = plat
+			px = float(best_plat.get("x", px))
+			py = float(best_plat.get("y", FLOOR_Y))
+		var pos := Vector2(px, py)
+		var m := _spawn_enemy(kind, pos)
+		m.is_boss_minion = true
+		var scaled_hp := maxi(65, int(round(float(m.runtime.max_hp) * 0.72)))
+		m.runtime.max_hp = scaled_hp
+		m.runtime.hp = scaled_hp
+		m._attack_cooldown_frames = 44
+		if slash_vfx != null:
+			slash_vfx.spawn_summon_portal(pos, b_col)
+		spawned += 1
+	if spawned > 0:
+		var call_titles := ["铁岳号令 · 焚灯亲卫援军!", "归羽啸空 · 妖鸦侍从降临!", "绯月召影 · 残影死士现身!"]
+		CombatDirector.wave_status_changed.emit(
+			call_titles[clampi(int(b.kind), 0, call_titles.size() - 1)],
+			"击杀增援小怪可续连并回复剑意 · 击破首领将一并瓦解",
+			b_col
+		)
+
+
+func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: StringName) -> void:
+	if not (boss is ChapterBoss) or boss.get_parent() != enemy_container:
+		return
+	var b := boss as ChapterBoss
+	if kind == &"hammer_scorch" or kind == &"charge_trail":
+		for p_raw in positions:
+			var p: Vector2 = p_raw
+			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0))
+			if slash_vfx != null:
+				slash_vfx.spawn_slam_pillar(p)
+		return
+	var is_magma := kind == &"magma"
+	if is_magma:
+		CombatDirector.camera_impulse_requested.emit(0.56, 0.04, 0.0, Vector2(0.0, 12.0))
+		if not positions.is_empty():
+			var mid_p: Vector2 = positions[positions.size() >> 1]
+			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0))
+	else:
+		CombatDirector.camera_impulse_requested.emit(0.52, 0.05, 0.0, Vector2(float(b.runtime.facing) * 10.0, 0.0))
+	var player_hit_rect := player.hurtbox.get_world_rect() if (player != null and player.hurtbox != null) else Rect2()
+	var hit_triggered := false
+	for p_raw in positions:
+		var p: Vector2 = p_raw
+		if slash_vfx != null:
+			if is_magma:
+				slash_vfx.spawn_magma_pillar(p)
+			else:
+				slash_vfx.spawn_judgement_burst(p, b.runtime.facing)
+		if hit_triggered or player == null or player.state == PlayerController.State.DEAD:
+			continue
+		var zone_rect := Rect2(p.x - 56.0, FLOOR_Y - 220.0, 112.0, 220.0) if is_magma else Rect2(p.x - 68.0, p.y - 68.0, 136.0, 136.0)
+		if zone_rect.intersects(player_hit_rect):
+			if CombatDirector.hit_registry.register_hit(b.get_instance_id(), b.runtime.active_attack_instance_id, 7, player.get_instance_id()):
+				var eff := HitEffectData.new()
+				eff.damage = b.attack_damage
+				eff.hitstun_frames = 18
+				eff.hitstop_frames = 5
+				eff.ground_knockback = Vector2(220.0, -240.0 if is_magma else -110.0)
+				eff.hit_flash_frames = 4
+				var hit_dir := 1 if player.global_position.x >= p.x else -1
+				player.receive_hit(eff, hit_dir)
+				hit_triggered = true
+
+
+func _shatter_boss_minions(boss_col: Color) -> void:
+	if enemy_container == null:
+		return
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var m := child as EnemyController
+		if not m.is_boss_minion or m.state == EnemyController.State.DEAD:
+			continue
+		m.state = EnemyController.State.DEAD
+		CombatDirector.release_attack_token(m.get_instance_id())
+		CombatDirector.release_ranged_token(m.get_instance_id())
+		if slash_vfx != null:
+			slash_vfx.spawn_summon_portal(m.global_position, boss_col)
+		m.queue_free()
+
+
 func _xp_for_enemy(enemy: Node) -> int:
 	if enemy is ChapterBoss:
 		return 160
@@ -567,6 +681,8 @@ func _grant_chapter_xp(amount: int) -> void:
 func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	if enemy.get_parent() != enemy_container:
 		return
+	if enemy is ChapterBoss:
+		_shatter_boss_minions(ChapterBoss.COLORS[(enemy as ChapterBoss).kind])
 	var remaining := 0
 	for child: Node in enemy_container.get_children():
 		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:

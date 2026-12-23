@@ -133,6 +133,7 @@ var _reward_hop_cd: int = 0
 var break_exec_hits: int = 0
 var _break_pip_pop_frames: int = 0
 var is_reward_bounty: bool = false
+var is_boss_minion: bool = false
 var sprite_folder_used: String = ""
 
 # Archetype tuning

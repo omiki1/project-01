@@ -394,14 +394,34 @@ func _draw_duel() -> void:
 		Color(0.95, 0.85, 0.65), Color.WHITE
 	)
 
-	# Boss Live Combat State Icon (Telegraph / Poise Broken / Enraged)
+	# Boss Live Attack Telegraph Name Banner & Active Minion Counter
 	var state_c := Vector2(right - 16.0, 98.0)
 	if boss.state in [EnemyController.State.ATTACK_TELEGRAPH, EnemyController.State.ATTACK_ACTIVE]:
-		UiAssets.draw_icon(self, &"warn", state_c, 22.0, Color.WHITE)
+		var w_idx := clampi(int(boss.move), 0, ChapterBoss.WARNINGS.size() - 1)
+		var warn_txt := String(ChapterBoss.WARNINGS[w_idx])
+		var tw := _title.get_string_size(warn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var pill_w := maxf(164.0, tw + 40.0)
+		var pill_r := Rect2(right - pill_w, 85.0, pill_w, 26.0)
+		var pulse_a := 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.016)
+		UiAssets.draw_nine_slice(self, &"panel_dark", pill_r, 5.0, Color(0.24, 0.08, 0.14, 0.94))
+		UiAssets.draw_nine_slice(self, &"select_bracket", pill_r.grow(1.0), 5.0, Color(tint.r, tint.g, tint.b, pulse_a))
+		UiAssets.draw_icon(self, &"warn", Vector2(pill_r.position.x + 15.0, pill_r.get_center().y), 18.0, Color.WHITE)
+		_glyph(Vector2(pill_r.position.x + 29.0, pill_r.position.y + 18.0), warn_txt, 13, Color(1.0, 0.94, 0.80), HORIZONTAL_ALIGNMENT_LEFT, _title)
 	elif boss.runtime.poise_broken_frames > 0:
 		UiAssets.draw_icon(self, &"poise_break", state_c, 22.0, CYAN)
 	elif boss.is_enraged():
 		UiAssets.draw_icon(self, &"flame", state_c, 20.0, Color.WHITE)
+
+	if arena_ref != null and arena_ref.enemy_container != null:
+		var minion_count := 0
+		for ch: Node in arena_ref.enemy_container.get_children():
+			if ch is EnemyController and (ch as EnemyController).is_boss_minion and (ch as EnemyController).state != EnemyController.State.DEAD:
+				minion_count += 1
+		if minion_count > 0:
+			var m_pill := Rect2(left, 86.0, 62.0, 24.0)
+			UiAssets.draw_nine_slice(self, &"slot_dark", m_pill, 4.0, Color(0.95, 0.86, 0.86, 0.92))
+			UiAssets.draw_icon(self, &"enemy_mob", Vector2(m_pill.position.x + 15.0, m_pill.get_center().y), 16.0, tint)
+			_glyph(Vector2(m_pill.position.x + 28.0, m_pill.position.y + 17.0), "×%d" % minion_count, 13, Color(1.0, 0.95, 0.86), HORIZONTAL_ALIGNMENT_LEFT, _numbers)
 
 
 func _draw_wave() -> void:

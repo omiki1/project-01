@@ -35,6 +35,8 @@ signal skill_casted(actor: Node, slot: StringName, skill_id: StringName, is_chai
 signal item_used(actor: Node, item_id: StringName, remaining_charges: int)
 signal ultimate_casted(actor: Node, ult_id: StringName)
 signal boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: StringName)
+signal boss_summon_requested(boss: Node, specs: Array)
+signal boss_hazard_pillar_requested(boss: Node, positions: Array, kind: StringName)
 signal level_up_achieved(new_level: int, skill_points: int)
 signal boss_ultimate_unlocked(ult_id: StringName, boss_name: String)
 signal blade_clashed(player: Node, enemy: Node, world_pos: Vector2)
@@ -353,8 +355,11 @@ func end_perfect_dodge_slowmo() -> void:
 		Engine.time_scale = 1.0 if base_ts == 0.0 else base_ts
 
 
-func request_attack_token(enemy_id: int, is_elite: bool = false) -> bool:
+func request_attack_token(enemy_id: int, is_elite: bool = false, is_boss: bool = false) -> bool:
 	if _active_attack_tokens.has(enemy_id):
+		return true
+	if is_boss:
+		_active_attack_tokens[enemy_id] = true
 		return true
 	var stagger_ok := (physics_frame - _last_token_grant_frame) >= MIN_ATTACK_STAGGER_FRAMES
 	if not stagger_ok and not (is_elite and _active_attack_tokens.is_empty()):
