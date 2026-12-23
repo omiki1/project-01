@@ -89,7 +89,6 @@ const GLOW_TEX := preload("res://assets/arena/glow.tres")
 
 var kind: Kind
 var rush_tier: int = -1
-var sprite_folder_used: String = ""
 var phase := 1
 var move := Move.SWEEP
 var _sequence := 0

@@ -18,6 +18,9 @@ enum PropKind {
 
 const LANTERN := preload("res://assets/arena/lantern.png")
 const GLOW := preload("res://assets/arena/glow.tres")
+const FLAME_LOOP_TEX := preload("res://assets/vfx/fx_flame_loop.png")
+const FLAME_PILLAR_TEX := preload("res://assets/vfx/fx_flame_pillar.png")
+const SPARKLE_TEX := preload("res://assets/vfx/fx_sparkle_burst.png")
 const PROP_WIDTH := 38.0
 const PROP_HEIGHT := 108.0
 
@@ -260,16 +263,25 @@ func _draw_oil_brazier(ox: float) -> void:
 		draw_colored_polygon(bowl, Color("2a3436"))
 		draw_polyline(bowl, Color("10131f"), 2.2, true)
 		draw_line(Vector2(ox - 27.0, -34.0), Vector2(ox + 27.0, -34.0), Color("bfddff"), 2.0)
-	# Animated amber flame crest on top so it always feels alive
-	var h := 18.0 + 7.0 * sin(_time * 11.2 + _phase_offset)
-	var sway := sin(_time * 7.0 + _phase_offset) * 3.5
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(ox - 16.0, -34.0), Vector2(ox - 7.0 + sway * 0.5, -34.0 - h * 0.6),
-		Vector2(ox + sway, -34.0 - h), Vector2(ox + 7.0 + sway * 0.5, -34.0 - h * 0.6), Vector2(ox + 16.0, -34.0),
-	]), Color(1.0, 0.54, 0.14, 0.90))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(ox - 8.0, -34.0), Vector2(ox + sway * 0.6, -34.0 - h * 0.65), Vector2(ox + 8.0, -34.0),
-	]), Color(1.0, 0.92, 0.56, 0.96))
+	# Animated pixel-art flame crest from BDragon1727 sprite sheets (zero hand-drawn triangles!)
+	var p_cw := float(FLAME_PILLAR_TEX.get_width()) / 3.0
+	var p_ch := float(FLAME_PILLAR_TEX.get_height())
+	var p_idx := int(floor(_time * 11.0 + _phase_offset)) % 3
+	draw_texture_rect_region(
+		FLAME_PILLAR_TEX,
+		Rect2(ox - 19.0, -76.0, 38.0, 46.0),
+		Rect2(float(p_idx) * p_cw, 0.0, p_cw, p_ch),
+		Color(1.0, 0.92, 0.78, 0.94)
+	)
+	var l_cw := float(FLAME_LOOP_TEX.get_width()) / 4.0
+	var l_ch := float(FLAME_LOOP_TEX.get_height())
+	var l_idx := int(floor(_time * 13.0 + _phase_offset * 1.3)) % 4
+	draw_texture_rect_region(
+		FLAME_LOOP_TEX,
+		Rect2(ox - 16.0, -64.0, 32.0, 32.0),
+		Rect2(float(l_idx) * l_cw, 0.0, l_cw, l_ch),
+		Color(1.0, 0.88, 0.62, 0.90)
+	)
 
 
 func _draw_shoji_screen(ox: float) -> void:
@@ -319,11 +331,19 @@ func _draw_bamboo_spring(ox: float) -> void:
 		draw_polyline(pts, Color("10131f"), 11.0, true)
 		draw_polyline(pts, Color("45b87a"), 7.0, true)
 		draw_polyline(pts, Color("b4ffd6"), 2.2, true)
-	# Subtle rising chevron affordance so player instantly reads "jump spring!"
-	var chev_y := -34.0 - fmod(_time * 22.0, 14.0)
-	draw_polyline(PackedVector2Array([
-		Vector2(ox - 10.0, chev_y + 6.0), Vector2(ox, chev_y), Vector2(ox + 10.0, chev_y + 6.0),
-	]), Color(0.56, 0.98, 0.76, 0.72), 2.0, true)
+	# Rising pixel-art spring affordance icon + jade sparkle burst
+	var chev_y := -42.0 - fmod(_time * 20.0, 14.0)
+	var chev_a := 0.55 + 0.35 * sin(_time * 5.0 + _phase_offset)
+	UiAssets.draw_icon(self, &"up_arrow", Vector2(ox, chev_y), 18.0, Color(0.56, 0.98, 0.78, chev_a))
+	var sp_cw := float(SPARKLE_TEX.get_width()) / 6.0
+	var sp_ch := float(SPARKLE_TEX.get_height())
+	var sp_idx := int(floor(_time * 8.0 + _phase_offset)) % 6
+	draw_texture_rect_region(
+		SPARKLE_TEX,
+		Rect2(ox - 12.0, -32.0, 24.0, 24.0),
+		Rect2(float(sp_idx) * sp_cw, 0.0, sp_cw, sp_ch),
+		Color(0.52, 0.98, 0.74, 0.55)
+	)
 
 
 func _draw_tea_shrine(ox: float) -> void:

@@ -68,6 +68,36 @@ const SHADOW_RONIN_ANIMS: Dictionary = {
 	&"Death": {"file": "Death.png", "frames": 11, "fps": 11.0, "loop": false},
 }
 
+const GUARD_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 11, "fps": 10.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 11.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 3, "fps": 10.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 3, "fps": 10.0, "loop": false},
+	&"Attack1": {"file": "Attack2.png", "frames": 7, "fps": 14.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 4, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 11, "fps": 10.0, "loop": false},
+}
+
+const BOW_ANIMS: Dictionary = {
+	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 10.0, "loop": true},
+	&"Run": {"file": "Run.png", "frames": 8, "fps": 13.0, "loop": true},
+	&"Jump": {"file": "Jump.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Fall": {"file": "Fall.png", "frames": 2, "fps": 10.0, "loop": false},
+	&"Attack1": {"file": "Attack3.png", "frames": 7, "fps": 15.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 3, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 8, "fps": 11.0, "loop": false},
+}
+
+const TENGU_ANIMS: Dictionary = {
+	&"Idle": {"file": "Flight.png", "frames": 8, "fps": 13.0, "loop": true},
+	&"Run": {"file": "Flight.png", "frames": 8, "fps": 16.0, "loop": true},
+	&"Jump": {"file": "Flight.png", "frames": 8, "fps": 15.0, "loop": true},
+	&"Fall": {"file": "Flight.png", "frames": 8, "fps": 12.0, "loop": true},
+	&"Attack1": {"file": "Attack1.png", "frames": 8, "fps": 16.0, "loop": false},
+	&"TakeHit": {"file": "TakeHit.png", "frames": 4, "fps": 14.0, "loop": false},
+	&"Death": {"file": "Death.png", "frames": 4, "fps": 10.0, "loop": false},
+}
+
 @export var archetype: Archetype = Archetype.TRAINING_DUMMY
 @export var dummy_auto_return: bool = true
 
@@ -102,6 +132,7 @@ var _reward_hop_cd: int = 0
 var break_exec_hits: int = 0
 var _break_pip_pop_frames: int = 0
 var is_reward_bounty: bool = false
+var sprite_folder_used: String = ""
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -279,14 +310,26 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 		if archetype == Archetype.SHADOW_RONIN and ResourceLoader.exists("res://assets/sprites/player_ronin/Idle.png"):
 			var ronin_tint := Color(1.0, 0.84, 0.42, 1.0) if is_reward_bounty else Color(0.84, 0.50, 0.78, 1.0)
 			var ronin_scale := 2.64 if is_reward_bounty else 2.48
-			animator.setup_sprite_set("res://assets/sprites/player_ronin", SHADOW_RONIN_ANIMS, 1, ronin_scale, 19.0, ronin_tint)
+			sprite_folder_used = "res://assets/sprites/player_ronin"
+			animator.setup_sprite_set(sprite_folder_used, SHADOW_RONIN_ANIMS, 1, ronin_scale, 19.0, ronin_tint)
+		elif archetype == Archetype.ARMORED_GUARD and ResourceLoader.exists("res://assets/sprites/enemy_guard/Idle.png"):
+			var guard_tint := Color(1.0, 0.90, 0.48, 1.0) if is_reward_bounty else Color(0.98, 0.94, 0.88, 1.0)
+			var guard_scale := 2.56 if is_reward_bounty else 2.42
+			sprite_folder_used = "res://assets/sprites/enemy_guard"
+			animator.setup_sprite_set(sprite_folder_used, GUARD_ANIMS, 1, guard_scale, 24.0, guard_tint)
+		elif archetype == Archetype.BOW_ASHIGARU and ResourceLoader.exists("res://assets/sprites/enemy_bow/Idle.png"):
+			var bow_tint := Color(1.0, 0.90, 0.46, 1.0) if is_reward_bounty else Color(0.90, 0.96, 0.90, 1.0)
+			var bow_scale := 2.46 if is_reward_bounty else 2.34
+			sprite_folder_used = "res://assets/sprites/enemy_bow"
+			animator.setup_sprite_set(sprite_folder_used, BOW_ANIMS, 1, bow_scale, 22.0, bow_tint)
+		elif archetype == Archetype.SKY_TENGU and ResourceLoader.exists("res://assets/sprites/enemy_tengu/Flight.png"):
+			var tengu_tint := Color(1.0, 0.90, 0.46, 1.0) if is_reward_bounty else Color(0.92, 0.80, 1.0, 1.0)
+			var tengu_scale := 2.70 if is_reward_bounty else 2.55
+			sprite_folder_used = "res://assets/sprites/enemy_tengu"
+			animator.setup_sprite_set(sprite_folder_used, TENGU_ANIMS, 1, tengu_scale, 30.0, tengu_tint)
 		else:
-			var sheet_dir := "res://assets/sprites/enemy_samurai"
-			if archetype == Archetype.BOW_ASHIGARU and ResourceLoader.exists("res://assets/sprites/enemy_bow/Idle.png"):
-				sheet_dir = "res://assets/sprites/enemy_bow"
-			elif archetype == Archetype.SKY_TENGU and ResourceLoader.exists("res://assets/sprites/enemy_tengu/Idle.png"):
-				sheet_dir = "res://assets/sprites/enemy_tengu"
-			animator.setup_sprite_set(sheet_dir, ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
+			sprite_folder_used = "res://assets/sprites/enemy_samurai"
+			animator.setup_sprite_set(sprite_folder_used, ENEMY_ANIMS, 1, sprite_scale, 22.0, tint)
 		animator.set_facing(runtime.facing)
 		animator.set_poise_outline(runtime.poise > 0)
 		if is_reward_bounty:

@@ -6,6 +6,9 @@ extends Node2D
 ## When unlocked (and marked is_exit): opens passage and lights a warm golden right-guide lantern.
 
 const GLOW := preload("res://assets/arena/glow.tres")
+const FIRE_WALL_TEX := preload("res://assets/vfx/fx_fire_wall.png")
+const FLAME_PILLAR_TEX := preload("res://assets/vfx/fx_flame_pillar.png")
+const RING_TEX := preload("res://assets/vfx/fx_shockwave_ring.png")
 
 var is_exit: bool = false
 var locked: bool = false
@@ -94,27 +97,47 @@ func _draw() -> void:
 	else:
 		draw_rect(Rect2(-12.0, -220.0, 24.0, 220.0), Color("7a2422" if locked else "2a2e3e"), true)
 
-	# Locked vermilion-gold mystical barrier curtain (avoids #FF2A44 enemy telegraph crimson)
+	# Locked vermilion-gold mystical barrier curtain built from animated pixel VFX sheets
 	if _lock_anim > 0.02:
-		var h := 320.0 * _lock_anim
-		var pulse := 0.75 + 0.25 * sin(_time * 8.5)
-		draw_rect(Rect2(-16.0, -h, 32.0, h), Color(0.78, 0.22, 0.17, 0.26 * _lock_anim * pulse), true)
-		draw_line(Vector2(-8.0, 0.0), Vector2(-8.0, -h), Color(0.95, 0.76, 0.38, 0.75 * _lock_anim), 2.0)
-		draw_line(Vector2(8.0, 0.0), Vector2(8.0, -h), Color(0.95, 0.76, 0.38, 0.75 * _lock_anim), 2.0)
-		for row in range(4):
-			var ty := -52.0 - float(row) * 64.0 + sin(_time * 4.0 + float(row)) * 4.0
+		var h := 310.0 * _lock_anim
+		var pulse := 0.78 + 0.22 * sin(_time * 8.5)
+		draw_texture_rect(GLOW, Rect2(-38.0, -h - 16.0, 76.0, h + 32.0), false, Color(0.88, 0.34, 0.18, 0.30 * _lock_anim * pulse))
+		var fw_cw := float(FIRE_WALL_TEX.get_width()) / 4.0
+		var fw_ch := float(FIRE_WALL_TEX.get_height())
+		var fp_cw := float(FLAME_PILLAR_TEX.get_width()) / 3.0
+		var fp_ch := float(FLAME_PILLAR_TEX.get_height())
+		for row in range(5):
+			var ty := -36.0 - float(row) * 60.0 + sin(_time * 4.2 + float(row) * 0.9) * 3.0
 			if ty > -h:
-				draw_rect(Rect2(-7.0, ty - 14.0, 14.0, 28.0), Color(0.98, 0.88, 0.62, 0.88 * _lock_anim), true)
-				draw_line(Vector2(0.0, ty - 10.0), Vector2(0.0, ty + 10.0), Color(0.76, 0.18, 0.16, 0.92 * _lock_anim), 2.0)
+				var f_idx := int(floor(_time * 10.0 + float(row))) % 4
+				draw_texture_rect_region(
+					FIRE_WALL_TEX,
+					Rect2(-24.0, ty - 30.0, 48.0, 60.0),
+					Rect2(float(f_idx) * fw_cw, 0.0, fw_cw, fw_ch),
+					Color(1.0, 0.68, 0.32, 0.84 * _lock_anim * pulse)
+				)
+				var p_idx := int(floor(_time * 12.0 + float(row) * 1.3)) % 3
+				draw_texture_rect_region(
+					FLAME_PILLAR_TEX,
+					Rect2(-14.0, ty - 24.0, 28.0, 48.0),
+					Rect2(float(p_idx) * fp_cw, 0.0, fp_cw, fp_ch),
+					Color(1.0, 0.92, 0.62, 0.72 * _lock_anim)
+				)
+		var r_cw := float(RING_TEX.get_width()) / 4.0
+		var r_ch := float(RING_TEX.get_height())
+		var r_idx := int(floor(_time * 7.0)) % 4
+		draw_texture_rect_region(
+			RING_TEX,
+			Rect2(-28.0, -148.0, 56.0, 56.0),
+			Rect2(float(r_idx) * r_cw, 0.0, r_cw, r_ch),
+			Color(1.0, 0.84, 0.42, 0.88 * _lock_anim)
+		)
 	elif is_exit:
-		# Unlocked golden passage indicator guiding player smoothly rightward to next room
+		# Unlocked golden pixel passage crest guiding player smoothly rightward to next room
 		var bob := sin(_time * 4.5) * 6.0
-		var ax := -26.0 + bob
+		var ax := -24.0 + bob
 		var ay := -132.0
-		draw_texture_rect(GLOW, Rect2(-52.0, -184.0, 104.0, 104.0), false, Color(1.0, 0.82, 0.40, 0.36))
-		draw_polyline(PackedVector2Array([
-			Vector2(ax - 12.0, ay - 14.0), Vector2(ax + 4.0, ay), Vector2(ax - 12.0, ay + 14.0),
-		]), Color(1.0, 0.92, 0.64, 0.95), 3.2, true)
-		draw_polyline(PackedVector2Array([
-			Vector2(ax - 24.0, ay - 11.0), Vector2(ax - 11.0, ay), Vector2(ax - 24.0, ay + 11.0),
-		]), Color(1.0, 0.80, 0.42, 0.62), 2.2, true)
+		draw_texture_rect(GLOW, Rect2(-56.0, -188.0, 112.0, 112.0), false, Color(1.0, 0.82, 0.40, 0.42))
+		var badge_r := Rect2(ax - 20.0, ay - 20.0, 40.0, 40.0)
+		UiAssets.draw_nine_slice(self, &"slot_warm", badge_r, 6.0, Color(1.0, 0.90, 0.62, 0.92))
+		UiAssets.draw_icon(self, &"advance", Vector2(ax, ay), 26.0, Color(1.0, 0.96, 0.80, 0.98))
