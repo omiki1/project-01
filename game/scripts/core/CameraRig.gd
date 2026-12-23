@@ -113,10 +113,13 @@ func _on_hit(attacker: Node, victim: Node, _effect: HitEffectData, move_id: Stri
 
 func _on_camera_impulse(trauma: float, zoom_punch: float, lift_bias: float, punch_vec: Vector2) -> void:
 	# Preserve direction on impact without multiplying shake for a multi-target hit.
-	_trauma = minf(1.0, maxf(_trauma, trauma) + minf(_trauma, trauma) * 0.22)
-	_zoom_punch = maxf(_zoom_punch, zoom_punch)
-	if punch_vec.length_squared() >= _punch_offset.length_squared():
-		_punch_offset = punch_vec.limit_length(22.0)
+	var shake_s := clampf(SettingsManager.shake_scale, 0.0, 1.5)
+	var scaled_trauma := trauma * shake_s
+	_trauma = minf(1.0, maxf(_trauma, scaled_trauma) + minf(_trauma, scaled_trauma) * 0.22)
+	_zoom_punch = maxf(_zoom_punch, zoom_punch * (0.35 + 0.65 * minf(1.0, shake_s)))
+	var scaled_punch := punch_vec * shake_s
+	if scaled_punch.length_squared() >= _punch_offset.length_squared():
+		_punch_offset = scaled_punch.limit_length(22.0 * maxf(1.0, shake_s))
 	if absf(lift_bias) > 0.1:
 		_lift_bias = lift_bias
 
@@ -248,9 +251,10 @@ func _physics_process(delta: float) -> void:
 	_punch_offset = _punch_offset.lerp(Vector2.ZERO, minf(1.0, real_delta * 16.0))
 
 	_phase += real_delta * 23.0
+	var shake_s := clampf(SettingsManager.shake_scale, 0.0, 1.5)
 	var intensity := _trauma * _trauma
 	var shake := Vector2(_noise.get_noise_1d(_phase), _noise.get_noise_1d(_phase + 71.0))
-	offset = (_punch_offset + shake * intensity * 12.0) / focus_zoom
-	rotation = deg_to_rad(1.2) * intensity * _noise.get_noise_1d(_phase + 127.0)
+	offset = Vector2.ZERO if shake_s <= 0.001 else ((_punch_offset + shake * intensity * 12.0) / focus_zoom)
+	rotation = 0.0 if shake_s <= 0.001 else (deg_to_rad(1.2) * intensity * _noise.get_noise_1d(_phase + 127.0))
 	var z := focus_zoom + _zoom_punch
 	zoom = Vector2(z, z)

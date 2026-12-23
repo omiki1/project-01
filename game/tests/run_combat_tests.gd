@@ -37,6 +37,7 @@ func _run_all() -> void:
 	_player.test_mode = true
 
 	# T1: All 42 .tres moves & expanded combo graph routes load from disk
+	SettingsManager.reset_for_tests()
 	CustomComboManager.reset_for_tests()
 	ProgressionManager.reset_for_tests()
 	var loaded_moves := MoveLibrary.load_or_build_moves()
@@ -1574,6 +1575,112 @@ func _run_all() -> void:
 			ui_audit["icons_loaded"], ui_audit["icons_expected"], ui_audit["frames_loaded"], ui_audit["frames_expected"], str(ui_audit["missing"])
 		]
 	)
+
+	# T64 (Dedicated Chapter 1 CC0 Enemy Sprites): verify all 5 enemy archetypes load distinct dedicated packs!
+	var sprite_folders := {}
+	var expected_archetypes := [
+		[EnemyController.Archetype.STRIKER_GRUNT, "res://assets/sprites/enemy_samurai"],
+		[EnemyController.Archetype.ARMORED_GUARD, "res://assets/sprites/enemy_guard"],
+		[EnemyController.Archetype.BOW_ASHIGARU, "res://assets/sprites/enemy_bow"],
+		[EnemyController.Archetype.SKY_TENGU, "res://assets/sprites/enemy_tengu"],
+		[EnemyController.Archetype.SHADOW_RONIN, "res://assets/sprites/player_ronin"],
+	]
+	var enemy_sprites_ok := true
+	for pair: Array in expected_archetypes:
+		var probe := EnemyController.new()
+		probe.archetype = int(pair[0]) as EnemyController.Archetype
+		probe.test_mode = true
+		_arena.enemy_container.add_child(probe)
+		var folder := probe.sprite_folder_used
+		sprite_folders[folder] = true
+		if folder != String(pair[1]) or probe.animator == null or probe.animator.sprite.texture == null:
+			enemy_sprites_ok = false
+		probe.queue_free()
+	await _step_frames(1)
+	_assert(
+		enemy_sprites_ok and sprite_folders.size() == 5,
+		"Chapter 1 enemy archetypes load 5 distinct CC0 sprite sets (unique=%d)" % sprite_folders.size()
+	)
+
+	# T65 (High-Grade Chapter 1 Arena Props): verify all 5 upgraded arena PNGs load at full HD dimensions (>=160px)
+	var upgraded_props := [
+		"res://assets/arena/oil_brazier.png",
+		"res://assets/arena/shoji_screen.png",
+		"res://assets/arena/seal_gate.png",
+		"res://assets/arena/torii_landmark.png",
+		"res://assets/arena/eaves_fg.png",
+	]
+	var hd_props_ok := true
+	for p_path: String in upgraded_props:
+		var tex := ResourceLoader.load(p_path) as Texture2D
+		if tex == null or tex.get_width() < 160 or tex.get_height() < 160:
+			hd_props_ok = false
+	_assert(hd_props_ok, "All 5 upgraded Chapter 1 arena prop/scenery PNGs load cleanly at >=160px resolution")
+
+	# T66 (Live Combo Turnaround & Aerial Hit-Confirm Buoyancy Hang):
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	_player.runtime.facing = 1
+	_player.animator.set_facing(1)
+	_player.inject_test_input(&"attack_light", Vector2i.ZERO, -1.0)
+	await _step_frames(2)
+	var turned_left := _player.runtime.facing == -1 and _player.current_move != null
+	_player.set_test_axes(0.0)
+	await _step_frames(18)
+
+	# Put player airborne & falling right beside an airborne dummy -> air_x1 hit confirm catches velocity.y <= -50!
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var hang_dummy := _arena.enemy_container.get_child(0) as EnemyController
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y - 140.0)
+	_player.runtime.is_grounded = false
+	_player.runtime.facing = 1
+	_player.animator.set_facing(1)
+	_player.velocity = Vector2(0.0, 260.0)
+	hang_dummy.global_position = Vector2(56.0, CombatArena.FLOOR_Y - 140.0)
+	hang_dummy.runtime.is_grounded = false
+	hang_dummy.state = EnemyController.State.AIR_JUGGLED
+	hang_dummy.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	hang_dummy.reset_physics_interpolation()
+	_player.inject_test_input(&"attack_light")
+	var min_vy_on_air_hit := 999.0
+	for _f in range(10):
+		await _step_frames(1)
+		if _player._move_hit_confirmed:
+			min_vy_on_air_hit = minf(min_vy_on_air_hit, _player.velocity.y)
+			break
+	_assert(
+		turned_left and min_vy_on_air_hit <= -40.0,
+		"Combat Feel: live combo turnaround works (%s) & air hit-confirm catches fall velocity (vy=%.1f)" % [str(turned_left), min_vy_on_air_hit]
+	)
+
+	# T67 (Settings-Driven Hitstop, Shake Suppression, & Dedicated SFX/BGM Buses):
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var hs_dummy := _arena.enemy_container.get_child(0) as EnemyController
+	hs_dummy.global_position = _player.global_position + Vector2(60.0, 0.0)
+	hs_dummy.reset_physics_interpolation()
+	SettingsManager.set_hitstop_scale(0.0)
+	SettingsManager.set_shake_scale(0.0)
+	var zero_eff := HitEffectData.new()
+	zero_eff.damage = 10
+	zero_eff.hitstop_frames = 6
+	zero_eff.camera_shake_trauma = 0.8
+	zero_eff.camera_punch_px = 18.0
+	hs_dummy.receive_hit(zero_eff, 1, &"ground_heavy_y", _player.global_position)
+	var zero_hs_ok := hs_dummy.runtime.hitstop_frames == 0
+	CombatDirector.camera_impulse_requested.emit(0.9, 0.05, 0.0, Vector2(20.0, 0.0))
+	await _step_frames(2)
+	var zero_shake_ok := _arena.camera_rig.offset == Vector2.ZERO and is_zero_approx(_arena.camera_rig.rotation)
+	SettingsManager.set_hitstop_scale(1.0)
+	SettingsManager.set_shake_scale(1.0)
+	var buses_ok := AudioServer.get_bus_index("Master") >= 0 and AudioServer.get_bus_index("BGM") >= 0 and AudioServer.get_bus_index("SFX") >= 0
+	_assert(
+		zero_hs_ok and zero_shake_ok and buses_ok,
+		"Settings combat hooks: 0%% hitstop=%s, 0%% camera shake=%s, Master/BGM/SFX buses=%s" % [zero_hs_ok, zero_shake_ok, buses_ok]
+	)
+	SettingsManager.reset_for_tests()
 
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)

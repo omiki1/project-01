@@ -234,8 +234,8 @@ static func apply_audio(bgm_player: Node = null) -> void:
 	if sfx_idx >= 0:
 		AudioServer.set_bus_volume_db(sfx_idx, linear_to_db(clampf(sfx_volume, 0.0001, 1.0)))
 		AudioServer.set_bus_mute(sfx_idx, sfx_volume <= 0.001)
-	if bgm_player is BgmPlayer:
-		(bgm_player as BgmPlayer).is_muted = bgm_muted
+	if bgm_player != null and "is_muted" in bgm_player:
+		bgm_player.set("is_muted", bgm_muted)
 
 
 static func apply_display() -> void:
@@ -497,9 +497,7 @@ static func reset_defaults(arena: Node = null) -> void:
 
 static func apply_all(arena: Node = null) -> void:
 	ensure_loaded()
-	var bgm_player: Node = null
-	if arena is CombatArena:
-		bgm_player = (arena as CombatArena).bgm_player
+	var bgm_player: Node = arena.get("bgm_player") as Node if (arena != null and "bgm_player" in arena) else null
 	apply_audio(bgm_player)
 	apply_display()
 	apply_input_map()
@@ -507,10 +505,12 @@ static func apply_all(arena: Node = null) -> void:
 
 
 static func _apply_arena_runtime(arena: Node) -> void:
-	if arena is CombatArena:
-		var ca := arena as CombatArena
-		if ca.player != null and ca.player.input_buffer != null:
-			ca.player.input_buffer.default_ttl_frames = input_buffer_frames
+	if arena != null and "player" in arena:
+		var p: Object = arena.get("player")
+		if p != null and "input_buffer" in p:
+			var buf: Object = p.get("input_buffer")
+			if buf != null:
+				buf.set("default_ttl_frames", input_buffer_frames)
 
 
 static func _preset_index_float(value: float, presets: Array[float]) -> int:

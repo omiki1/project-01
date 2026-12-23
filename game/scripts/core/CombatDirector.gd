@@ -396,7 +396,7 @@ func get_active_ranged_token_count() -> int:
 
 
 func trigger_joy_rumble(weak: float, strong: float, duration: float) -> void:
-	if DisplayServer.get_name() == "headless" or last_input_device != &"gamepad":
+	if not SettingsManager.rumble_enabled or DisplayServer.get_name() == "headless" or last_input_device != &"gamepad":
 		return
 	var pads := Input.get_connected_joypads()
 	for pad_id: int in pads:

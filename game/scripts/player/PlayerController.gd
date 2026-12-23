@@ -116,6 +116,7 @@ var test_mode: bool = false
 var controls_locked := false
 var ignore_menu_press := false
 var _test_move_x: float = 0.0
+var _live_move_x: float = 0.0
 var _test_aim_dir: Vector2i = Vector2i.ZERO
 var _test_hold_heavy: bool = false
 var _prev_holding_heavy: bool = false
@@ -164,6 +165,7 @@ func _ready() -> void:
 	apply_hero_pack(CustomComboManager.hero_pack_id, false)
 
 	input_buffer = InputBuffer.new()
+	input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
 	add_child(input_buffer)
 
 	hitbox = Hitbox.new()
@@ -333,6 +335,7 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 		if not ignore_menu_press:
 			input_buffer.sample_live_input(CombatDirector.physics_frame, dir_snap)
 		ignore_menu_press = false
+	_live_move_x = move_vec.x
 
 	var heavy_just_released := _prev_holding_heavy and not holding_heavy and not controls_locked
 	_prev_holding_heavy = holding_heavy
@@ -674,6 +677,15 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 	if in_cancel_window and chain_allowed:
 		var atk_entry := input_buffer.peek_highest_priority([&"attack_heavy", &"attack_light"])
 		if atk_entry != null and _try_start_move_from_edge(current_move.move_id, atk_entry, false):
+			return
+
+	# Priority 3.5: Crisp grounded late-recovery Jump Cancel (final 3f of normal recovery trims movement tail lag)
+	var late_rec_start := current_move.total_frames() - 3
+	if runtime.is_grounded and move_frame >= late_rec_start and current_move.category not in [MoveData.MoveCategory.FLASH_COUNTER, MoveData.MoveCategory.ACTIVE_SKILL]:
+		if input_buffer.has_action(&"jump") and _can_jump():
+			input_buffer.consume_action(&"jump")
+			_end_current_move()
+			_start_jump()
 			return
 
 	# Apply smart micro-homing lunge impulse on active burst frame
@@ -1080,8 +1092,11 @@ func _try_start_move_from_edge(from_move_id: StringName, entry: InputBuffer.Entr
 		return false
 
 	input_buffer.consume_entry(entry)
-	if entry.direction_snapshot.x != 0:
-		runtime.facing = entry.direction_snapshot.x
+	var turn_dir := entry.direction_snapshot.x
+	if turn_dir == 0 and absf(_live_move_x) > 0.25:
+		turn_dir = 1 if _live_move_x > 0.0 else -1
+	if turn_dir != 0:
+		runtime.facing = turn_dir
 		animator.set_facing(runtime.facing)
 	_start_move(next_id)
 	return true
@@ -1734,7 +1749,7 @@ func try_clash_enemy_attack(enemy: EnemyController, enemy_rect: Rect2) -> bool:
 		return true
 	var clash_pos := (clash_rect.get_center() + enemy_rect.get_center()) * 0.5
 	runtime.invuln_frames = maxi(runtime.invuln_frames, 16)
-	runtime.hitstop_frames = maxi(runtime.hitstop_frames, 7)
+	runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(7))
 	skill_i_cd = maxf(0.0, skill_i_cd - 0.8)
 	skill_o_cd = maxf(0.0, skill_o_cd - 0.8)
 	add_ultimate_gauge(20.0)
@@ -1758,7 +1773,7 @@ func try_deflect_projectile(proj: Projectile) -> bool:
 	if not proj.deflect_by_player(self):
 		return false
 	runtime.invuln_frames = maxi(runtime.invuln_frames, 10)
-	runtime.hitstop_frames = maxi(runtime.hitstop_frames, 4)
+	runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(4))
 	skill_i_cd = maxf(0.0, skill_i_cd - 0.5)
 	skill_o_cd = maxf(0.0, skill_o_cd - 0.5)
 	add_ultimate_gauge(14.0)
@@ -1811,8 +1826,14 @@ func _resolve_active_hitbox() -> void:
 			continue
 		if not String(hitbox.move_id).begins_with("ult_"):
 			add_ultimate_gauge(9.0 if hitbox.current_effect.hitstop_frames >= 5 else 5.0)
+		var first_confirm := not _move_hit_confirmed
 		if not bool(outcome.get("armor_held", false)) or current_move == null or current_move.category != MoveData.MoveCategory.GROUND_LIGHT:
 			_move_hit_confirmed = true
+		# Aerial hit-confirm buoyancy catch: prevents premature drop during high-speed air juggles
+		if first_confirm and not runtime.is_grounded and current_move != null \
+			and current_move.category in [MoveData.MoveCategory.AIR_LIGHT, MoveData.MoveCategory.AIR_HEAVY] \
+			and not hitbox.current_effect.is_ground_slam and velocity.y > -58.0:
+			velocity.y = -58.0
 		if bool(outcome.get("launched", false)):
 			_move_launched_target = true
 		if bool(outcome.get("poise_broken", false)):
@@ -1842,7 +1863,7 @@ func _resolve_active_hitbox() -> void:
 			runtime.air_combo_used = false
 			if animator != null:
 				animator.trigger_aura(Color(1.0, 0.76, 0.28, 1.0), 0.62)
-		var eff_hs := int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames))
+		var eff_hs := SettingsManager.scale_hitstop(int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames)))
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, eff_hs)
 		if bool(outcome.get("poise_broken", false)):
 			CombatDirector.trigger_joy_rumble(0.55, 0.90, 0.15)
@@ -1870,7 +1891,7 @@ func _resolve_active_hitbox() -> void:
 				continue
 			var weight := 2 if (hitbox.current_effect.poise_damage >= 18 or hitbox.current_effect.is_launcher or hitbox.current_effect.is_ground_slam) else 1
 			var shattered := prop.take_hit(weight, runtime.facing)
-			runtime.hitstop_frames = maxi(runtime.hitstop_frames, 3 if shattered else 2)
+			runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(3 if shattered else 2))
 			if slash_vfx != null and not shattered:
 				slash_vfx.spawn_spark_burst(prop.global_position + Vector2(0.0, -54.0), Vector2(float(runtime.facing) * 180.0, -140.0), 10, Color(1.0, 0.84, 0.36), Color(0.72, 0.42, 0.24))
 

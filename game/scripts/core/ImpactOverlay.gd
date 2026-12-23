@@ -173,6 +173,7 @@ func _draw() -> void:
 	var vp := get_viewport_rect().size
 	if vp.x <= 1.0 or vp.y <= 1.0:
 		return
+	var fs := clampf(SettingsManager.flash_scale, 0.2, 1.0)
 
 	# Crisp jet-black anime cinema letterbox bars with glowing accent hairline edge
 	if _cinema_alpha > 0.01:
@@ -186,7 +187,7 @@ func _draw() -> void:
 
 	# Subtle screen-edge impact tint (never washes out center silhouettes)
 	if _flash_alpha > 0.005:
-		draw_rect(Rect2(Vector2.ZERO, vp), Color(_flash_color.r, _flash_color.g, _flash_color.b, _flash_alpha * 0.34), true)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(_flash_color.r, _flash_color.g, _flash_color.b, _flash_alpha * 0.34 * fs), true)
 
 	# Tapered outer-perimeter anime focus wedges (keeps inner 65% crystal clear!)
 	if _speed_lines_alpha > 0.01:
@@ -201,7 +202,7 @@ func _draw() -> void:
 			var tip := center + dir * inner_r
 			var base := center + dir * outer_r
 			var half_w := 4.5 if i % 3 == 0 else 2.4
-			var col := Color(_speed_lines_color.r, _speed_lines_color.g, _speed_lines_color.b, _speed_lines_alpha * (0.48 if i % 2 == 0 else 0.28))
+			var col := Color(_speed_lines_color.r, _speed_lines_color.g, _speed_lines_color.b, _speed_lines_alpha * fs * (0.48 if i % 2 == 0 else 0.28))
 			draw_colored_polygon(PackedVector2Array([tip, base + perp * half_w, base - perp * half_w]), col)
 
 	# Razor diagonal anime screen-slash tear with dark ink rim contrast
@@ -213,10 +214,10 @@ func _draw() -> void:
 		var a := center - dir * half_span
 		var b := center + dir * half_span
 		var dark_w := 9.0 * _tear_alpha
-		draw_colored_polygon(PackedVector2Array([a, center + perp * dark_w, b, center - perp * dark_w]), Color(0.02, 0.02, 0.05, _tear_alpha * 0.52))
+		draw_colored_polygon(PackedVector2Array([a, center + perp * dark_w, b, center - perp * dark_w]), Color(0.02, 0.02, 0.05, _tear_alpha * 0.52 * fs))
 		var mid_w := 4.2 * _tear_alpha
-		draw_colored_polygon(PackedVector2Array([a, center + perp * mid_w, b, center - perp * mid_w]), Color(_tear_color.r, _tear_color.g, _tear_color.b, _tear_alpha * 0.78))
-		draw_line(a, b, Color(1.0, 1.0, 0.96, _tear_alpha * 0.94), 1.6 * _tear_alpha, true)
+		draw_colored_polygon(PackedVector2Array([a, center + perp * mid_w, b, center - perp * mid_w]), Color(_tear_color.r, _tear_color.g, _tear_color.b, _tear_alpha * 0.78 * fs))
+		draw_line(a, b, Color(1.0, 1.0, 0.96, _tear_alpha * 0.94 * fs), 1.6 * _tear_alpha, true)
 
 	# Perfect-dodge bullet-time cool atmospheric veil + crisp cyan perimeter glow
 	if _vignette_alpha > 0.01:

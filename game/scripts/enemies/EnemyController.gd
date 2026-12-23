@@ -1004,7 +1004,7 @@ func receive_blade_clash(player_facing: int, poise_dmg: int = 45) -> Dictionary:
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
 			CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
 	runtime.hitstun_frames = 28
-	runtime.hitstop_frames = 8
+	runtime.hitstop_frames = SettingsManager.scale_hitstop(8)
 	velocity = Vector2(float(player_facing) * 280.0, -70.0 if is_on_floor() else -180.0)
 	_enter_state(State.GROUND_HITSTUN if is_on_floor() else State.AIR_JUGGLED)
 	if animator != null:
@@ -1161,11 +1161,12 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			attacker_hitstop = maxi(attacker_hitstop, 9 if is_elite() else 5)
 			animator.trigger_hit_flash(5, Color(1.0, 0.86, 0.26, 1.0))
 		elif runtime.hp > 0 and has_super_armor_poise() and not is_counter_break:
-			runtime.hitstop_frames = maxi(runtime.hitstop_frames, mini(3, effect.hitstop_frames))
+			var armor_hs := mini(3, effect.hitstop_frames)
+			runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(armor_hs))
 			return {
 				"launched": false, "poise_broken": false, "armor_held": true,
 				"counter_break": false, "back_break": is_back_break, "actual_damage": actual_damage,
-				"attacker_hitstop": mini(3, effect.hitstop_frames),
+				"attacker_hitstop": armor_hs,
 			}
 
 	# Poise-Break Execution Finisher (破韧连击终结):
@@ -1188,7 +1189,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 				actual_damage += dealt_bonus
 				break_exec_hits = 0
 				attacker_hitstop = maxi(attacker_hitstop, 9)
-				runtime.hitstop_frames = attacker_hitstop
+				runtime.hitstop_frames = SettingsManager.scale_hitstop(attacker_hitstop)
 				animator.trigger_hit_flash(6, Color(1.0, 0.54, 0.22, 1.0))
 				animator.trigger_aura(Color(1.0, 0.78, 0.28, 1.0), 0.72)
 				velocity = Vector2(float(attacker_facing) * 240.0, -140.0)
@@ -1206,7 +1207,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			actual_damage = maxi(actual_damage, runtime.hp)
 			runtime.hp = 0
 			attacker_hitstop = maxi(attacker_hitstop, 10 if elite_flag else 7)
-			runtime.hitstop_frames = attacker_hitstop
+			runtime.hitstop_frames = SettingsManager.scale_hitstop(attacker_hitstop)
 			velocity = Vector2(float(attacker_facing) * (440.0 if elite_flag else 360.0), -240.0 if elite_flag else -190.0)
 			_dead_cleanup_frames = 0
 			_enter_state(State.DEAD)
@@ -1222,7 +1223,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 			}
 
 	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
-		runtime.hitstop_frames = attacker_hitstop
+		runtime.hitstop_frames = SettingsManager.scale_hitstop(attacker_hitstop)
 		velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), -160.0)
 		_dead_cleanup_frames = 0
 		_enter_state(State.DEAD)
@@ -1236,7 +1237,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 
 	# M1 Asymmetric Hitstop: heavy strikes (>= 5f) freeze target +2f longer than attacker
 	# so the player enjoys snappy jump-cancel / dash-cancel tempo leadership!
-	var target_hitstop := attacker_hitstop + (2 if effect.hitstop_frames >= 5 else 0)
+	var target_hitstop := SettingsManager.scale_hitstop(attacker_hitstop + (2 if effect.hitstop_frames >= 5 else 0))
 	runtime.hitstop_frames = target_hitstop
 	hitbox.deactivate()
 	if effect.causes_wall_bounce:
