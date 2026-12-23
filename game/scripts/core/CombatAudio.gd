@@ -59,7 +59,6 @@ var _last_variant_idx: Dictionary = {}
 var _last_play_msec: Dictionary = {}
 var _stack_count: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
-var _sfx_bus_idx: int = -1
 var _headless: bool = false
 
 
@@ -119,12 +118,11 @@ func _ready() -> void:
 
 
 func _ensure_sfx_bus() -> void:
-	_sfx_bus_idx = AudioServer.get_bus_index(SFX_BUS_NAME)
-	if _sfx_bus_idx < 0:
+	if AudioServer.get_bus_index(SFX_BUS_NAME) < 0:
 		AudioServer.add_bus()
-		_sfx_bus_idx = AudioServer.bus_count - 1
-		AudioServer.set_bus_name(_sfx_bus_idx, SFX_BUS_NAME)
-		AudioServer.set_bus_send(_sfx_bus_idx, &"Master")
+		var sfx_bus_idx := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(sfx_bus_idx, SFX_BUS_NAME)
+		AudioServer.set_bus_send(sfx_bus_idx, &"Master")
 
 
 func _ensure_master_limiter() -> void:

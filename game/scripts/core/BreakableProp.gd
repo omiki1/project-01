@@ -44,7 +44,7 @@ var _custom_tex: Texture2D = null
 func _ready() -> void:
 	z_index = -1
 	texture_filter = TEXTURE_FILTER_NEAREST
-	_phase_offset = fmod(position.x * 0.017, TAU)
+	_phase_offset = fposmod(position.x * 0.017, TAU)
 	_light.texture = GLOW
 	_light.shadow_enabled = false
 	_light.range_z_min = -10
@@ -266,7 +266,7 @@ func _draw_oil_brazier(ox: float) -> void:
 	# Animated pixel-art flame crest from BDragon1727 sprite sheets (zero hand-drawn triangles!)
 	var p_cw := float(FLAME_PILLAR_TEX.get_width()) / 3.0
 	var p_ch := float(FLAME_PILLAR_TEX.get_height())
-	var p_idx := int(floor(_time * 11.0 + _phase_offset)) % 3
+	var p_idx := posmod(int(floor(_time * 11.0 + _phase_offset)), 3)
 	draw_texture_rect_region(
 		FLAME_PILLAR_TEX,
 		Rect2(ox - 19.0, -76.0, 38.0, 46.0),
@@ -275,7 +275,7 @@ func _draw_oil_brazier(ox: float) -> void:
 	)
 	var l_cw := float(FLAME_LOOP_TEX.get_width()) / 4.0
 	var l_ch := float(FLAME_LOOP_TEX.get_height())
-	var l_idx := int(floor(_time * 13.0 + _phase_offset * 1.3)) % 4
+	var l_idx := posmod(int(floor(_time * 13.0 + _phase_offset * 1.3)), 4)
 	draw_texture_rect_region(
 		FLAME_LOOP_TEX,
 		Rect2(ox - 16.0, -64.0, 32.0, 32.0),
@@ -337,7 +337,7 @@ func _draw_bamboo_spring(ox: float) -> void:
 	UiAssets.draw_icon(self, &"up_arrow", Vector2(ox, chev_y), 18.0, Color(0.56, 0.98, 0.78, chev_a))
 	var sp_cw := float(SPARKLE_TEX.get_width()) / 6.0
 	var sp_ch := float(SPARKLE_TEX.get_height())
-	var sp_idx := int(floor(_time * 8.0 + _phase_offset)) % 6
+	var sp_idx := posmod(int(floor(_time * 8.0 + _phase_offset)), 6)
 	draw_texture_rect_region(
 		SPARKLE_TEX,
 		Rect2(ox - 12.0, -32.0, 24.0, 24.0),

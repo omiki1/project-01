@@ -6,9 +6,9 @@ extends Node2D
 ## When unlocked (and marked is_exit): opens passage and lights a warm golden right-guide lantern.
 
 const GLOW := preload("res://assets/arena/glow.tres")
-const FIRE_WALL_TEX := preload("res://assets/vfx/fx_fire_wall.png")
 const FLAME_PILLAR_TEX := preload("res://assets/vfx/fx_flame_pillar.png")
 const RING_TEX := preload("res://assets/vfx/fx_shockwave_ring.png")
+const SPARKLE_TEX := preload("res://assets/vfx/fx_sparkle_burst.png")
 
 var is_exit: bool = false
 var locked: bool = false
@@ -97,40 +97,49 @@ func _draw() -> void:
 	else:
 		draw_rect(Rect2(-12.0, -220.0, 24.0, 220.0), Color("7a2422" if locked else "2a2e3e"), true)
 
-	# Locked vermilion-gold mystical barrier curtain built from animated pixel VFX sheets
+	# Locked vermilion-gold mystical seal aura grounded cleanly along the 220px pillar height
 	if _lock_anim > 0.02:
-		var h := 310.0 * _lock_anim
+		var h := 204.0 * _lock_anim
 		var pulse := 0.78 + 0.22 * sin(_time * 8.5)
-		draw_texture_rect(GLOW, Rect2(-38.0, -h - 16.0, 76.0, h + 32.0), false, Color(0.88, 0.34, 0.18, 0.30 * _lock_anim * pulse))
-		var fw_cw := float(FIRE_WALL_TEX.get_width()) / 4.0
-		var fw_ch := float(FIRE_WALL_TEX.get_height())
+		draw_texture_rect(GLOW, Rect2(-52.0, -h - 24.0, 104.0, h + 40.0), false, Color(0.92, 0.36, 0.16, 0.34 * _lock_anim * pulse))
+		draw_texture_rect(GLOW, Rect2(-22.0, -h - 10.0, 44.0, h + 16.0), false, Color(1.0, 0.76, 0.32, 0.28 * _lock_anim * pulse))
 		var fp_cw := float(FLAME_PILLAR_TEX.get_width()) / 3.0
 		var fp_ch := float(FLAME_PILLAR_TEX.get_height())
-		for row in range(5):
-			var ty := -36.0 - float(row) * 60.0 + sin(_time * 4.2 + float(row) * 0.9) * 3.0
-			if ty > -h:
-				var f_idx := int(floor(_time * 10.0 + float(row))) % 4
-				draw_texture_rect_region(
-					FIRE_WALL_TEX,
-					Rect2(-24.0, ty - 30.0, 48.0, 60.0),
-					Rect2(float(f_idx) * fw_cw, 0.0, fw_cw, fw_ch),
-					Color(1.0, 0.68, 0.32, 0.84 * _lock_anim * pulse)
-				)
-				var p_idx := int(floor(_time * 12.0 + float(row) * 1.3)) % 3
-				draw_texture_rect_region(
-					FLAME_PILLAR_TEX,
-					Rect2(-14.0, ty - 24.0, 28.0, 48.0),
-					Rect2(float(p_idx) * fp_cw, 0.0, fp_cw, fp_ch),
-					Color(1.0, 0.92, 0.62, 0.72 * _lock_anim)
-				)
+		# Seamless tapered base flame plumes hugging the stone plinth + sides (never blocking the roof cap or floating above!)
+		for i in range(3):
+			var ox := (float(i) - 1.0) * 18.0
+			var p_idx := int(floor(_time * 11.0 + float(i) * 1.1)) % 3
+			var fh := (68.0 if i == 1 else 52.0) * _lock_anim
+			var fw := 34.0 if i == 1 else 26.0
+			draw_texture_rect_region(
+				FLAME_PILLAR_TEX,
+				Rect2(ox - fw * 0.5, -fh + 4.0, fw, fh),
+				Rect2(float(p_idx) * fp_cw, 0.0, fp_cw, fp_ch),
+				Color(1.0, 0.78, 0.38, 0.78 * _lock_anim * pulse)
+			)
+		# Rising golden talisman ember motes drifting seamlessly up the pillar
+		var sp_cw := float(SPARKLE_TEX.get_width()) / 6.0
+		var sp_ch := float(SPARKLE_TEX.get_height())
+		for k in range(4):
+			var life := fmod(_time * (0.85 + float(k) * 0.15) + float(k) * 0.25, 1.0)
+			var sx := sin(_time * 3.8 + float(k) * 1.7) * 18.0
+			var sy := -16.0 - life * (h - 24.0)
+			var sa := sin(life * PI) * _lock_anim
+			var sf := clampi(int(floor(life * 6.0)), 0, 5)
+			draw_texture_rect_region(
+				SPARKLE_TEX,
+				Rect2(sx - 12.0, sy - 12.0, 24.0, 24.0),
+				Rect2(float(sf) * sp_cw, 0.0, sp_cw, sp_ch),
+				Color(1.0, 0.88, 0.44, 0.86 * sa)
+			)
 		var r_cw := float(RING_TEX.get_width()) / 4.0
 		var r_ch := float(RING_TEX.get_height())
 		var r_idx := int(floor(_time * 7.0)) % 4
 		draw_texture_rect_region(
 			RING_TEX,
-			Rect2(-28.0, -148.0, 56.0, 56.0),
+			Rect2(-30.0, -138.0, 60.0, 60.0),
 			Rect2(float(r_idx) * r_cw, 0.0, r_cw, r_ch),
-			Color(1.0, 0.84, 0.42, 0.88 * _lock_anim)
+			Color(1.0, 0.84, 0.42, 0.78 * _lock_anim)
 		)
 	elif is_exit:
 		# Unlocked golden pixel passage crest guiding player smoothly rightward to next room

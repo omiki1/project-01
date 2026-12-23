@@ -1863,11 +1863,12 @@ func _resolve_active_hitbox() -> void:
 			runtime.air_combo_used = false
 			if animator != null:
 				animator.trigger_aura(Color(1.0, 0.76, 0.28, 1.0), 0.62)
-		var eff_hs := SettingsManager.scale_hitstop(int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames)))
+		var raw_hs := int(outcome.get("attacker_hitstop", hitbox.current_effect.hitstop_frames))
+		var eff_hs := SettingsManager.scale_hitstop(raw_hs)
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, eff_hs)
 		if bool(outcome.get("poise_broken", false)):
 			CombatDirector.trigger_joy_rumble(0.55, 0.90, 0.15)
-		elif eff_hs >= 5:
+		elif raw_hs >= 5:
 			CombatDirector.trigger_joy_rumble(0.35, 0.55, 0.09)
 		else:
 			CombatDirector.trigger_joy_rumble(0.16, 0.0, 0.045)
@@ -2045,7 +2046,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	animator.set_charge_glow(0.0)
 	runtime.hp = maxi(0, runtime.hp - effect.damage)
 	runtime.hitstun_frames = effect.hitstun_frames
-	runtime.hitstop_frames = effect.hitstop_frames
+	runtime.hitstop_frames = SettingsManager.scale_hitstop(effect.hitstop_frames)
 	velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), effect.ground_knockback.y)
 	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.35, 0.35, 1.0))
 	animator.impulse_squash(0.84, 1.18)

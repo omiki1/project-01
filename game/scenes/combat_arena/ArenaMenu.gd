@@ -143,7 +143,7 @@ func open(next: Page, index: int, mode: int) -> void:
 				options.append(["结束练习", "record"])
 			options.append(["返回主菜单", "title"])
 		Page.SETTINGS:
-			settings_capturing_action = &""
+			pass
 		Page.QUIT:
 			options = [["留在演武场", "back"], ["确认退出", "exit"]]
 		Page.RESULT:
@@ -156,8 +156,7 @@ func open(next: Page, index: int, mode: int) -> void:
 				options[0][0] = ("重开三圣" if outcome == "胜利" else "重试当前首领") if mode == 10 else "再战此圣"
 				options[1] = ["选择首领", "boss_select"]
 	selected = clampi(index, 0, maxi(0, options.size() - 1))
-	if page != Page.SETTINGS:
-		settings_capturing_action = &""
+	settings_capturing_action = &""
 	_sync_scroll_preview()
 	queue_redraw()
 
@@ -1047,7 +1046,7 @@ func _settings_feel_row_rect(row: int) -> Rect2:
 
 func _settings_keybind_rect(idx: int) -> Rect2:
 	var col := idx % 2
-	var gr := idx / 2
+	var gr := idx >> 1
 	return Rect2(132.0 + float(col) * 516.0, 336.0 + float(gr) * 49.0, 500.0, 43.0)
 
 
@@ -1254,7 +1253,7 @@ func _draw_settings(pad: bool) -> void:
 	SettingsManager.ensure_loaded()
 	var panel := Rect2(96.0, 68.0, 1088.0, 594.0)
 	UiAssets.draw_nine_slice(self, &"panel_dark", panel, 8.0, Color(0.95, 0.94, 1.0, 0.97))
-	UiAssets.draw_frame_tex(self, &"select_bracket", panel.grow(2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.78))
+	UiAssets.draw_nine_slice(self, &"select_bracket", panel.grow(2.0), 6.0, Color(GOLD.r, GOLD.g, GOLD.b, 0.78))
 
 	var cyan := Color("88eefb")
 	var jade := Color("54f0a8")
@@ -1273,7 +1272,7 @@ func _draw_settings(pad: bool) -> void:
 		var tcol: Color = tab_defs[ti][2]
 		UiAssets.draw_nine_slice(self, &"slot_dark", tr, 5.0, tcol.lerp(Color(0.24, 0.28, 0.42, 0.98), 0.55) if active else Color(0.76, 0.80, 0.90, 0.78))
 		if active:
-			UiAssets.draw_frame_tex(self, &"select_bracket", tr.grow(1.5), tcol)
+			UiAssets.draw_nine_slice(self, &"select_bracket", tr.grow(1.5), 5.0, tcol)
 		UiAssets.draw_icon(self, tab_defs[ti][1], Vector2(tr.position.x + 24.0, tr.get_center().y), 20.0, tcol if active else muted)
 		_text(String(tab_defs[ti][0]), tr.get_center().x + 12.0, tr.position.y + 25.0, 16, IVORY if active else muted, _title, true)
 
@@ -1314,14 +1313,14 @@ func _draw_settings(pad: bool) -> void:
 func _draw_settings_row_frame(rr: Rect2, focused: bool, accent: Color) -> void:
 	UiAssets.draw_nine_slice(self, &"slot_dark", rr, 5.0, Color(0.95, 0.92, 1.0, 0.96) if focused else Color(0.76, 0.80, 0.90, 0.74))
 	if focused:
-		UiAssets.draw_frame_tex(self, &"select_bracket", rr.grow(1.5), accent)
+		UiAssets.draw_nine_slice(self, &"select_bracket", rr.grow(1.5), 5.0, accent)
 		UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(rr.position.x + 10.0, rr.get_center().y - 7.0, 14.0, 14.0), accent)
 
 
 func _draw_settings_toggle_pill(rect: Rect2, enabled: bool, on_txt: String, off_txt: String, on_col: Color, off_col: Color) -> void:
 	var tint := on_col.lerp(Color(0.18, 0.24, 0.34, 0.98), 0.62) if enabled else off_col.lerp(Color(0.20, 0.22, 0.30, 0.96), 0.68)
 	UiAssets.draw_nine_slice(self, &"button_key", rect, 5.0, tint)
-	UiAssets.draw_frame_tex(self, &"select_round", rect, on_col if enabled else off_col)
+	UiAssets.draw_nine_slice(self, &"select_round", rect, 5.0, on_col if enabled else off_col)
 	var icon_id: StringName = &"ui_check" if enabled else &"ui_cross"
 	UiAssets.draw_frame_tex(self, icon_id, Rect2(rect.position.x + 16.0, rect.get_center().y - 7.0, 14.0, 14.0), on_col if enabled else off_col)
 	_text(on_txt if enabled else off_txt, rect.get_center().x + 8.0, rect.get_center().y + 6.0, 14, IVORY if enabled else Color("c8d4e4"), _title, true)
@@ -1334,7 +1333,7 @@ func _draw_settings_segments(base_x: float, y: float, total_w: float, h: float, 
 		var is_cur := oi == active_idx
 		UiAssets.draw_nine_slice(self, &"button_key", sr, 4.0, accent.lerp(Color(0.20, 0.24, 0.36, 0.98), 0.52) if is_cur else Color(0.26, 0.30, 0.42, 0.86))
 		if is_cur:
-			UiAssets.draw_frame_tex(self, &"select_round", sr, accent)
+			UiAssets.draw_nine_slice(self, &"select_round", sr, 5.0, accent)
 		_text(labels[oi], sr.get_center().x, sr.get_center().y + 5.5, 13, IVORY if is_cur else Color("9bb0c8"), _title if is_cur else _body, true)
 
 
@@ -1378,7 +1377,7 @@ func _draw_settings_audio_tab(cyan: Color, jade: Color, coral: Color, muted: Col
 	# Live Current Track Indicator Card
 	var track_card := Rect2(132.0, 488.0, 1016.0, 76.0)
 	UiAssets.draw_nine_slice(self, &"panel_dark", track_card, 6.0, Color(0.88, 0.90, 0.98, 0.92))
-	UiAssets.draw_frame_tex(self, &"select_round", track_card, Color(GOLD.r, GOLD.g, GOLD.b, 0.55))
+	UiAssets.draw_nine_slice(self, &"select_round", track_card, 6.0, Color(GOLD.r, GOLD.g, GOLD.b, 0.55))
 	var icon_box := Rect2(150.0, 504.0, 44.0, 44.0)
 	UiAssets.draw_frame_tex(self, &"slot_dark", icon_box, Color.WHITE)
 	UiAssets.draw_icon(self, &"music", icon_box.get_center(), 26.0, muted if SettingsManager.bgm_muted else GOLD)
@@ -1422,11 +1421,9 @@ func _draw_settings_display_tab(cyan: Color, jade: Color, coral: Color, muted: C
 			1:
 				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.vsync_enabled, "已开启", "已关闭", jade, coral)
 			2:
-				var si := SettingsManager._preset_index_float(SettingsManager.shake_scale, SettingsManager.SHAKE_PRESETS)
-				_draw_settings_segments(692.0, cy, 440.0, 34.0, shake_labels, si, GOLD)
+				_draw_settings_segments(692.0, cy, 440.0, 34.0, shake_labels, SettingsManager.get_shake_preset_index(), GOLD)
 			3:
-				var fi := SettingsManager._preset_index_float(SettingsManager.flash_scale, SettingsManager.FLASH_PRESETS)
-				_draw_settings_segments(692.0, cy, 440.0, 34.0, flash_labels, fi, GOLD)
+				_draw_settings_segments(692.0, cy, 440.0, 34.0, flash_labels, SettingsManager.get_flash_preset_index(), GOLD)
 			4:
 				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_fps, "显示中", "隐藏", jade, muted)
 			5:
@@ -1453,11 +1450,9 @@ func _draw_settings_feel_keybind_tab(cyan: Color, jade: Color, coral: Color, mut
 		var cy := rr.position.y + 5.0
 		match r:
 			0:
-				var bi := SettingsManager._preset_index_int(SettingsManager.input_buffer_frames, SettingsManager.INPUT_BUFFER_PRESETS)
-				_draw_settings_segments(692.0, cy, 440.0, 32.0, buffer_labels, bi, cyan)
+				_draw_settings_segments(692.0, cy, 440.0, 32.0, buffer_labels, SettingsManager.get_input_buffer_preset_index(), cyan)
 			1:
-				var hi := SettingsManager._preset_index_float(SettingsManager.hitstop_scale, SettingsManager.HITSTOP_PRESETS)
-				_draw_settings_segments(692.0, cy, 440.0, 32.0, hitstop_labels, hi, GOLD)
+				_draw_settings_segments(692.0, cy, 440.0, 32.0, hitstop_labels, SettingsManager.get_hitstop_preset_index(), GOLD)
 			2:
 				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 32.0), SettingsManager.rumble_enabled, "已开启", "已关闭", jade, coral)
 
@@ -1473,7 +1468,7 @@ func _draw_settings_feel_keybind_tab(cyan: Color, jade: Color, coral: Color, mut
 		UiAssets.draw_nine_slice(self, &"slot_dark", card, 5.0, Color(0.24, 0.42, 0.56, 0.98) if capturing else (Color(0.95, 0.92, 1.0, 0.96) if focused else Color(0.76, 0.80, 0.90, 0.78)))
 		if capturing or focused:
 			var pulse := 0.75 + 0.25 * sin(_clock * 9.0) if capturing else 1.0
-			UiAssets.draw_frame_tex(self, &"select_bracket", card.grow(1.5), Color(border_col.r, border_col.g, border_col.b, pulse))
+			UiAssets.draw_nine_slice(self, &"select_bracket", card.grow(1.5), 5.0, Color(border_col.r, border_col.g, border_col.b, pulse))
 		var icon_slot := Rect2(card.position.x + 10.0, card.position.y + 6.0, 31.0, 31.0)
 		UiAssets.draw_frame_tex(self, &"slot_dark", icon_slot, Color.WHITE)
 		UiAssets.draw_icon(self, SettingsManager.get_action_icon(action), icon_slot.get_center(), 20.0, cyan if capturing else Color.WHITE)

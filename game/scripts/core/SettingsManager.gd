@@ -191,6 +191,7 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 				if _is_valid_bind_key(k) and not used_keys.has(k):
 					parsed_kb[action] = k
 					used_keys[k] = true
+		keybinds.clear()
 		for action: StringName in KEYBIND_ORDER:
 			if parsed_kb.has(action):
 				keybinds[action] = parsed_kb[action]
@@ -199,6 +200,13 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 				if not used_keys.has(def_k):
 					keybinds[action] = def_k
 					used_keys[def_k] = true
+				else:
+					for fallback_action: StringName in KEYBIND_ORDER:
+						var fk: Key = int(DEFAULT_KEYBINDS[fallback_action]) as Key
+						if not used_keys.has(fk):
+							keybinds[action] = fk
+							used_keys[fk] = true
+							break
 
 
 static func scale_hitstop(raw_frames: int) -> int:
@@ -511,6 +519,22 @@ static func _apply_arena_runtime(arena: Node) -> void:
 			var buf: Object = p.get("input_buffer")
 			if buf != null:
 				buf.set("default_ttl_frames", input_buffer_frames)
+
+
+static func get_shake_preset_index() -> int:
+	return _preset_index_float(shake_scale, SHAKE_PRESETS)
+
+
+static func get_flash_preset_index() -> int:
+	return _preset_index_float(flash_scale, FLASH_PRESETS)
+
+
+static func get_input_buffer_preset_index() -> int:
+	return _preset_index_int(input_buffer_frames, INPUT_BUFFER_PRESETS)
+
+
+static func get_hitstop_preset_index() -> int:
+	return _preset_index_float(hitstop_scale, HITSTOP_PRESETS)
 
 
 static func _preset_index_float(value: float, presets: Array[float]) -> int:

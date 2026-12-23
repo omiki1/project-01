@@ -483,7 +483,7 @@ func step_combat_tick(delta: float) -> void:
 		var normal_x := -1.0 if pre_move_vx > 0.0 else 1.0
 		velocity = Vector2(normal_x * 260.0, -390.0)
 		runtime.is_grounded = false
-		runtime.hitstop_frames = maxi(runtime.hitstop_frames, 5)
+		runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(5))
 		_enter_state(State.AIR_JUGGLED)
 		CombatDirector.wall_bounced.emit(self, global_position + Vector2(0.0, -52.0), normal_x)
 		CombatDirector.camera_impulse_requested.emit(0.45, 0.04, 0.0, Vector2(-normal_x * 14.0, 0.0))

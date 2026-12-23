@@ -476,21 +476,17 @@ func _input(event: InputEvent) -> void:
 				else:
 					menu.settings_notice = "系统保留键不可绑定，请按其他按键或 Esc 取消"
 			menu.queue_redraw()
-			get_viewport().set_input_as_handled()
 			return
 		elif event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_B, JOY_BUTTON_START]:
 			menu.settings_capturing_action = &""
 			menu.settings_notice = "已取消改键"
 			menu.queue_redraw()
-			get_viewport().set_input_as_handled()
 			return
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 			menu.settings_capturing_action = &""
 			menu.settings_notice = "已取消改键"
 			menu.queue_redraw()
-			get_viewport().set_input_as_handled()
 			return
-		get_viewport().set_input_as_handled()
 		return
 	var key := KEY_NONE
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -535,7 +531,6 @@ func _input(event: InputEvent) -> void:
 					arena.combat_hud.queue_redraw()
 			elif event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 				_back()
-			get_viewport().set_input_as_handled()
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			# Wait for release so holding Back never charges a heavy attack on resume.
@@ -559,15 +554,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if menu.page == Page.SETTINGS:
 		_handle_settings_key(key)
-		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_P and menu.page == Page.RESULT:
 		_export_ink_scroll()
-		get_viewport().set_input_as_handled()
 		return
-	if key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
-		_workshop()
-	elif key == SettingsManager.get_bound_key(&"cycle_item") and is_fighting():
+	var combat_bound := is_fighting() and SettingsManager.find_action_for_key(key) != &""
+	if key == SettingsManager.get_bound_key(&"cycle_item") and is_fighting():
 		var next_item := ProgressionManager.cycle_item(1, true)
 		var imeta := ProgressionManager.get_item_meta(next_item)
 		var cat_lbl := "一次性场景奇物" if imeta.get("category", &"core") == &"drop" else ("首领专属道具" if imeta.get("category", &"core") == &"boss" else "常备道具")
@@ -576,6 +568,10 @@ func _input(event: InputEvent) -> void:
 			"%s · %s" % [cat_lbl, String(imeta.get("tag", ""))],
 			imeta.get("color", Color("54f0a8"))
 		)
+	elif combat_bound:
+		return
+	elif key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+		_workshop()
 	elif key == KEY_V and is_fighting():
 		var next_pack := CustomComboManager.cycle_hero_pack(1)
 		arena.player.apply_hero_pack(next_pack, true)

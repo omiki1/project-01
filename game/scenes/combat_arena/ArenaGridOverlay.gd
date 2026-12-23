@@ -151,9 +151,11 @@ func sync_camera() -> void:
 func _draw() -> void:
 	# Distant landmark silhouette (Torii + 5-story pagoda on left-center ridge, clear of right bg pagoda!)
 	if has_torii_landmark and _torii_tex != null:
-		var lx := _view_x * 0.82 - 415.0
-		var ly := FLOOR_Y - 350.0
-		draw_texture_rect(_torii_tex, Rect2(lx, ly, 348.0, 290.0), false, biome_tint * Color(0.92, 0.92, 0.98, 0.84))
+		var lx := _view_x * 0.82 - 420.0
+		var ly := FLOOR_Y - 282.0
+		draw_texture_rect(_torii_tex, Rect2(lx, ly, 348.0, 290.0), false, biome_tint * Color(0.92, 0.92, 0.98, 0.86))
+		# Soft moonlit mist bank grounding the distant Torii & Pagoda bases along the lake waterline
+		draw_texture_rect(GLOW, Rect2(lx - 48.0, FLOOR_Y - 46.0, 444.0, 74.0), false, Color(0.64, 0.84, 1.0, 0.34) * biome_tint)
 
 	# Midground swaying bamboo parallax for bamboo courtyard & broken bridge corridor
 	if has_bamboo_mid and _bamboo_tex != null:

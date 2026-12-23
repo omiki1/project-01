@@ -519,7 +519,8 @@ func _draw_fps_pill() -> void:
 	var fps := int(round(Engine.get_frames_per_second()))
 	var label := "%d FPS" % fps
 	var w := maxf(76.0, _title.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
-	var pill := Rect2(size.x - 36.0 - w, 108.0, w, 24.0)
+	var pill_y := 234.0 if CombatDirector.show_debug_hud else 108.0
+	var pill := Rect2(size.x - 36.0 - w, pill_y, w, 24.0)
 	UiAssets.draw_nine_slice(self, &"slot_dark", pill, 5.0, Color(0.84, 0.90, 0.98, 0.92))
 	var col := JADE if fps >= 55 else (GOLD if fps >= 30 else CRIMSON)
 	_glyph(Vector2(pill.get_center().x, pill.position.y + 16.5), label, 12, col, HORIZONTAL_ALIGNMENT_CENTER, _title)
