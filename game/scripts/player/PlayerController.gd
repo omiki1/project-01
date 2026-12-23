@@ -25,8 +25,8 @@ const JUMP_VELOCITY := -655.0
 const LAUNCH_CHASE_VELOCITY := -625.0
 const DASH_SPEED := 820.0
 const DASH_TOTAL_FRAMES := 12
-const DASH_INVULN_FRAMES := 10
-const DASH_PERFECT_WINDOW_FRAMES := 8
+const DASH_INVULN_FRAMES := 14
+const DASH_PERFECT_WINDOW_FRAMES := 10
 const MAX_DODGE_CHARGES := 2
 const DODGE_RECHARGE_SEC := 1.6
 const REWARD_SPEED_BOOST_SEC := 2.0
@@ -626,11 +626,9 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		_return_to_locomotion()
 		return
 
-	# Priority 1: Dash Cancel (normal cancel window, instant hit-confirm escape, or 4f startup feint-cancel into Perfect Dodge!)
-	var can_dash_cancel := _can_dash() and (
-		(current_move.dash_cancel_start >= 0 and move_frame >= current_move.dash_cancel_start)
-		or _move_hit_confirmed
-		or (move_frame <= 4 and current_move.category != MoveData.MoveCategory.FLASH_COUNTER)
+	# Priority 1: Universal Attack-to-Dodge Cancel (reactive dodge cancels ANY normal attack startup/active/recovery frame!)
+	var can_dash_cancel := _can_dash() and current_move.category != MoveData.MoveCategory.FLASH_COUNTER and (
+		move_frame >= 1 or _move_hit_confirmed or (current_move.dash_cancel_start >= 0 and move_frame >= current_move.dash_cancel_start)
 	)
 	if can_dash_cancel and input_buffer.has_action(&"dash"):
 		var dash_entry := input_buffer.consume_action(&"dash")
@@ -1022,6 +1020,18 @@ func _tick_perfect_dodge_window(delta: float, move_vec: Vector2) -> void:
 			if absf(dx) > 6.0:
 				runtime.facing = 1 if dx >= 0.0 else -1
 				animator.set_facing(runtime.facing)
+			# Auto-snap into sweet-spot slash distance so Perfect Dodge Counter NEVER whiffs at mid-range!
+			var dist_x := absf(dx)
+			if dist_x > 78.0 and dist_x <= 340.0:
+				var from_pos := global_position
+				var approach_side := -1.0 if dx >= 0.0 else 1.0
+				var snap_x := clampf(_perfect_dodge_target.global_position.x + approach_side * 66.0, -arena_half_width + 36.0, arena_half_width - 36.0)
+				global_position.x = snap_x
+				if absf(_perfect_dodge_target.global_position.y - global_position.y) <= 130.0 and not runtime.is_grounded:
+					global_position.y = minf(_perfect_dodge_target.global_position.y, CombatArena.FLOOR_Y - 10.0)
+				reset_physics_interpolation()
+				if slash_vfx != null:
+					slash_vfx.spawn_blink_streak(from_pos, global_position, Color(0.32, 0.96, 1.0, 0.96))
 		_perfect_dodge_target = null
 		CombatDirector.end_perfect_dodge_slowmo()
 		_start_move(&"flash_counter")
@@ -1674,9 +1684,9 @@ func _start_dash(input_dir_x: int) -> void:
 	animator.play(&"Run", true)
 	animator.impulse_squash(1.30, 0.78)
 	if afterimage_pool != null:
-		afterimage_pool.spawn_ghost(animator.sprite, Color(0.24, 0.96, 1.0, 0.80), 0.22)
-	if runtime.is_grounded and slash_vfx != null:
-		slash_vfx.spawn_dust_ring(global_position, 0.65)
+		afterimage_pool.spawn_ghost(animator.sprite, Color(0.24, 0.96, 1.0, 0.88), 0.24)
+	if slash_vfx != null:
+		slash_vfx.spawn_dodge_burst(global_position, _dash_dir)
 	CombatDirector.swing_started.emit(self, &"dash")
 
 
@@ -1900,7 +1910,7 @@ func _resolve_active_hitbox() -> void:
 func _resolve_perfect_dodge_sensor() -> void:
 	if runtime.perfect_dodge_window_frames <= 0 or enemy_container == null:
 		return
-	var sensor_rect := Rect2(global_position + _dodge_shape.position - Vector2(44.0, 56.0), Vector2(88.0, 112.0))
+	var sensor_rect := Rect2(global_position + _dodge_shape.position - Vector2(56.0, 60.0), Vector2(112.0, 120.0))
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
@@ -1912,7 +1922,7 @@ func _resolve_perfect_dodge_sensor() -> void:
 		if enemy.hitbox.active:
 			threat_rect = enemy.hitbox.get_world_rect()
 			can_dodge_swing = true
-		elif enemy.state == EnemyController.State.ATTACK_TELEGRAPH and not enemy._ranged_shot_queued and enemy._state_frame >= maxi(1, enemy.telegraph_frames - 4):
+		elif enemy.state == EnemyController.State.ATTACK_TELEGRAPH and not enemy._ranged_shot_queued and enemy._state_frame >= maxi(1, enemy.telegraph_frames - 8):
 			threat_rect = enemy.get_upcoming_attack_rect()
 			can_dodge_swing = true
 		if not can_dodge_swing or not sensor_rect.intersects(threat_rect):
@@ -2032,7 +2042,9 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 		# Warden Boss Relic (镇狱焚灯铃): Super-Armor + 50% damage reduction!
 		var reduced := maxi(1, int(ceil(float(effect.damage) * 0.5)))
 		runtime.hp = maxi(0, runtime.hp - reduced)
-		animator.trigger_hit_flash(2, Color("ffa65c"))
+		runtime.invuln_frames = maxi(runtime.invuln_frames, 10)
+		animator.trigger_hit_flash(3, Color("ffa65c"))
+		CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2(float(attacker_facing) * 8.0, 2.0))
 		CombatDirector.player_damaged.emit(self, reduced)
 		if runtime.hp <= 0:
 			_end_current_move()
@@ -2046,10 +2058,14 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	animator.set_charge_glow(0.0)
 	runtime.hp = maxi(0, runtime.hp - effect.damage)
 	runtime.hitstun_frames = effect.hitstun_frames
-	runtime.hitstop_frames = SettingsManager.scale_hitstop(effect.hitstop_frames)
+	runtime.hitstop_frames = SettingsManager.scale_hitstop(maxi(4, effect.hitstop_frames))
+	if runtime.hp > 0:
+		runtime.invuln_frames = maxi(runtime.invuln_frames, 22)
 	velocity = Vector2(effect.ground_knockback.x * float(attacker_facing), effect.ground_knockback.y)
-	animator.trigger_hit_flash(effect.hit_flash_frames, Color(1.0, 0.35, 0.35, 1.0))
-	animator.impulse_squash(0.84, 1.18)
+	animator.trigger_hit_flash(maxi(3, effect.hit_flash_frames), Color(1.0, 0.28, 0.30, 1.0))
+	animator.impulse_squash(0.80, 1.22)
+	CombatDirector.camera_impulse_requested.emit(0.56, 0.04, 0.0, Vector2(float(attacker_facing) * 14.0, 4.0))
+	CombatDirector.trigger_joy_rumble(0.45, 0.72, 0.11)
 	CombatDirector.reset_combo()
 	CombatDirector.player_damaged.emit(self, effect.damage)
 
@@ -2069,6 +2085,6 @@ func _draw() -> void:
 	draw_rect(body_rect, Color(0.25, 0.95, 0.45, 0.14), true)
 	draw_rect(body_rect, Color(0.25, 0.95, 0.45, 0.85), false, 1.5)
 	if runtime.perfect_dodge_window_frames > 0:
-		var d_rect := Rect2(Vector2(-39.0, -110.0), Vector2(78.0, 110.0))
+		var d_rect := Rect2(Vector2(-56.0, -120.0), Vector2(112.0, 120.0))
 		draw_rect(d_rect, Color(0.20, 0.95, 1.0, 0.18), true)
 		draw_rect(d_rect, Color(0.20, 0.95, 1.0, 0.95), false, 2.0)

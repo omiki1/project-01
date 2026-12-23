@@ -58,6 +58,7 @@ func _ready() -> void:
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
 	CombatDirector.reward_mob_defeated.connect(_on_reward_mob_defeated)
+	CombatDirector.player_damaged.connect(_on_player_damaged)
 
 
 func _on_hit_visual(world_pos: Vector2, damage: int, facing: int, kind: StringName) -> void:
@@ -123,6 +124,14 @@ func _on_enemy_evaded(_enemy: Node, from_pos: Vector2, _to_pos: Vector2) -> void
 
 func _on_anti_air(_target: Node, world_pos: Vector2) -> void:
 	_spawn_unique_icon(&"jump", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -76.0), Color(0.42, 0.96, 1.0), 26.0, 0.72)
+
+
+func _on_player_damaged(player_node: Node, damage: int) -> void:
+	if not (player_node is Node2D):
+		return
+	var base := (player_node as Node2D).global_position + Vector2(0.0, -96.0)
+	spawn_text("-%d" % damage, base + Vector2(16.0, 0.0), Vector2(22.0, -88.0), Color(1.0, 0.24, 0.30), 24, 0.78)
+	_spawn_unique_icon(&"warn", base + Vector2(-18.0, -4.0), Vector2(-12.0, -76.0), Color(1.0, 0.34, 0.36), 22.0, 0.68)
 
 
 func _on_player_healed(amount: int, world_pos: Vector2) -> void:

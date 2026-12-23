@@ -240,6 +240,7 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 				_key(KEY_ESCAPE)
 				await _frames(40)
 				_check(actor.runtime.hp == 41, "Strengthened sweep hits once across active frames (65 -> 41)")
+				actor.runtime.invuln_frames = 0
 				actor.receive_hit(lethal, 1)
 				await _frames(95)
 				_check(menu.page == Page.RESULT and menu.options[0][0] == "再战首领", "Duel defeat offers checkpoint")

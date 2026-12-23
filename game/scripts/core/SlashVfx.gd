@@ -127,6 +127,7 @@ func _ready() -> void:
 	CombatDirector.elite_executed.connect(_on_elite_executed)
 	CombatDirector.perfect_dodge_triggered.connect(_on_perfect_dodge)
 	CombatDirector.reward_mob_defeated.connect(_on_reward_mob_defeated)
+	CombatDirector.player_damaged.connect(_on_player_damaged)
 
 
 func _load_vfx_sheets() -> void:
@@ -236,17 +237,20 @@ func _on_hit_visual(world_pos: Vector2, _dmg: int, facing: int, kind: StringName
 			spawn_sprite_fx(&"fx_explosion_32", world_pos, facing, Vector2(2.8, 2.8), 0.0, 0.24, Color(1.0, 0.58, 0.24, 0.94))
 			spawn_spark_burst(world_pos, Vector2(float(facing) * 180.0, 260.0), 10, Color(1.0, 0.78, 0.32), Color(1.0, 0.32, 0.20))
 		&"launcher":
-			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.18, 1.18), -0.35 * float(facing), 0.22, Color(1.0, 0.84, 0.46, 0.94))
-			spawn_sprite_fx(&"fx_glint_star", world_pos, facing, Vector2(2.3, 2.3), -0.5, 0.20, Color(1.0, 0.90, 0.50, 0.96))
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 110.0, -340.0), 8, Color(1.0, 0.84, 0.38), Color(1.0, 0.38, 0.22))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.32, 1.32), -0.35 * float(facing), 0.24, Color(1.0, 0.84, 0.46, 0.96))
+			spawn_sprite_fx(&"fx_shockwave_ring", world_pos, facing, Vector2(2.6, 2.2), -0.25 * float(facing), 0.22, Color(1.0, 0.82, 0.38, 0.90))
+			spawn_sprite_fx(&"fx_glint_star", world_pos, facing, Vector2(2.5, 2.5), -0.5, 0.20, Color(1.0, 0.90, 0.50, 0.96))
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 120.0, -360.0), 10, Color(1.0, 0.84, 0.38), Color(1.0, 0.38, 0.22))
 		&"heavy":
-			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.12, 1.12), _rng.randf_range(-0.4, 0.4), 0.21, Color(1.0, 0.80, 0.44, 0.94))
-			spawn_sprite_fx(&"fx_explosion_32", world_pos, facing, Vector2(2.2, 2.2), 0.0, 0.20, Color(1.0, 0.74, 0.36, 0.90))
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 250.0, -135.0), 7, Color(1.0, 0.80, 0.34), Color(1.0, 0.38, 0.22))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(1.26, 1.26), _rng.randf_range(-0.4, 0.4), 0.23, Color(1.0, 0.80, 0.44, 0.96))
+			spawn_sprite_fx(&"fx_explosion_32", world_pos, facing, Vector2(2.6, 2.6), 0.0, 0.22, Color(1.0, 0.74, 0.36, 0.92))
+			spawn_sprite_fx(&"fx_shockwave_ring", world_pos, facing, Vector2(2.4, 2.4), 0.0, 0.20, Color(1.0, 0.78, 0.40, 0.86))
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 270.0, -145.0), 9, Color(1.0, 0.80, 0.34), Color(1.0, 0.38, 0.22))
 		_:
-			spawn_sprite_fx(&"fx_spark_ring", world_pos, facing, Vector2(2.1, 2.1), _rng.randf_range(-0.6, 0.6), 0.16, Color(0.68, 0.98, 1.0, 0.94))
-			spawn_sprite_fx(&"fx_glint_star", world_pos, facing, Vector2(1.6, 1.6), _rng.randf_range(-0.5, 0.5), 0.15, Color(0.84, 0.98, 1.0, 0.92))
-			spawn_spark_burst(world_pos, Vector2(float(facing) * 200.0, -85.0), 5, Color(0.88, 0.98, 1.0), Color(0.35, 0.90, 1.0))
+			spawn_sprite_fx(&"hit_burst_ring", world_pos, facing, Vector2(0.84, 0.84), _rng.randf_range(-0.5, 0.5), 0.17, Color(0.62, 0.96, 1.0, 0.94))
+			spawn_sprite_fx(&"fx_spark_ring", world_pos, facing, Vector2(2.3, 2.3), _rng.randf_range(-0.6, 0.6), 0.17, Color(0.76, 0.98, 1.0, 0.95))
+			spawn_sprite_fx(&"fx_glint_star", world_pos, facing, Vector2(1.9, 1.9), _rng.randf_range(-0.5, 0.5), 0.16, Color(0.92, 1.0, 1.0, 0.96))
+			spawn_spark_burst(world_pos, Vector2(float(facing) * 230.0, -95.0), 7, Color(0.92, 0.98, 1.0), Color(0.35, 0.90, 1.0))
 
 
 func _on_armor_clanged(_target: Node, world_pos: Vector2, _dmg: int) -> void:
@@ -305,9 +309,65 @@ func _on_perfect_dodge(player: Node, _enemy: Node) -> void:
 	if not (player is Node2D):
 		return
 	var center := (player as Node2D).global_position + Vector2(0.0, -52.0)
-	spawn_shockwave(center, 142.0, Color(0.28, 0.96, 1.0), 0.34)
-	spawn_glint_star(center + Vector2(0.0, -8.0), Color.WHITE, Color(0.26, 0.96, 1.0), 66.0, 0.28)
-	spawn_sprite_fx(&"fx_spark_ring", center, 1, Vector2(2.6, 2.6), 0.0, 0.24, Color(0.45, 0.98, 1.0, 0.95))
+	spawn_shockwave(center, 162.0, Color(0.28, 0.96, 1.0), 0.36)
+	spawn_glint_star(center + Vector2(0.0, -8.0), Color.WHITE, Color(0.26, 0.96, 1.0), 78.0, 0.30)
+	spawn_sprite_fx(&"fx_spark_ring", center, 1, Vector2(3.1, 3.1), 0.0, 0.26, Color(0.45, 0.98, 1.0, 0.98))
+	spawn_sprite_fx(&"fx_lightning_bolt", center + Vector2(0.0, -24.0), 1, Vector2(1.25, 1.35), 0.0, 0.24, Color(0.35, 0.96, 1.0, 0.92))
+	spawn_spark_burst(center, Vector2(0.0, -140.0), 10, Color.WHITE, Color(0.24, 0.94, 1.0))
+
+
+func _on_player_damaged(player: Node, _damage: int) -> void:
+	if not (player is Node2D):
+		return
+	var pos := (player as Node2D).global_position + Vector2(0.0, -54.0)
+	spawn_sprite_fx(&"hit_crimson_splash", pos, 1, Vector2(1.25, 1.25), _rng.randf_range(-0.5, 0.5), 0.24, Color(1.0, 0.24, 0.30, 0.96))
+	spawn_sprite_fx(&"fx_shockwave_ring", pos, 1, Vector2(2.6, 2.6), 0.0, 0.22, Color(1.0, 0.28, 0.32, 0.90))
+	spawn_spark_burst(pos, Vector2(0.0, -150.0), 9, Color(1.0, 0.72, 0.62), Color(1.0, 0.16, 0.22))
+
+
+func spawn_dodge_burst(world_pos: Vector2, facing: int) -> void:
+	var chest := world_pos + Vector2(-float(facing) * 12.0, -48.0)
+	spawn_sprite_fx(&"fx_shockwave_ring", chest, facing, Vector2(2.1, 1.7), 0.0, 0.18, Color(0.34, 0.96, 1.0, 0.86))
+	spawn_sprite_fx(&"slash_cyan_pierce", chest, facing, Vector2(1.35, 0.78), 0.0, 0.16, Color(0.55, 0.98, 1.0, 0.78))
+	spawn_dust_ring(world_pos, 0.82)
+
+
+func spawn_blink_streak(from_pos: Vector2, to_pos: Vector2, col: Color = Color(0.36, 0.96, 1.0, 0.95)) -> void:
+	var mid := (from_pos + to_pos) * 0.5 + Vector2(0.0, -50.0)
+	var ang := (to_pos - from_pos).angle()
+	var dist_scale := clampf(from_pos.distance_to(to_pos) / 115.0, 1.3, 3.2)
+	spawn_sprite_fx(&"slash_cyan_pierce", mid, 1, Vector2(dist_scale, 1.05), ang, 0.24, col)
+	spawn_glint_star(from_pos + Vector2(0.0, -52.0), Color.WHITE, col, 64.0, 0.18)
+	spawn_shockwave(to_pos + Vector2(0.0, -50.0), 86.0, col, 0.22)
+
+
+func spawn_magma_pillar(world_pos: Vector2) -> void:
+	spawn_sprite_fx(&"fx_fire_burst", world_pos + Vector2(0.0, -44.0), 1, Vector2(2.6, 3.2), 0.0, 0.42, Color(1.0, 0.62, 0.22, 0.98))
+	spawn_sprite_fx(&"fx_flame_pillar", world_pos + Vector2(0.0, -68.0), 1, Vector2(3.6, 5.2), 0.0, 0.40, Color(1.0, 0.82, 0.36, 0.96))
+	spawn_sprite_fx(&"fx_explosion_32", world_pos + Vector2(0.0, -24.0), 1, Vector2(3.6, 2.8), 0.0, 0.32, Color(1.0, 0.52, 0.16, 0.94))
+	spawn_dust_ring(world_pos, 1.55)
+	spawn_spark_burst(world_pos + Vector2(0.0, -20.0), Vector2(0.0, -340.0), 12, Color(1.0, 0.90, 0.46), Color(1.0, 0.32, 0.14))
+
+
+func spawn_gale_vortex(world_pos: Vector2) -> void:
+	spawn_sprite_fx(&"fx_boss_vortex", world_pos, 1, Vector2(4.6, 4.6), 0.0, 0.34, Color(0.45, 0.96, 1.0, 0.90))
+	spawn_sprite_fx(&"fx_shockwave_ring", world_pos, 1, Vector2(4.2, 4.2), 0.0, 0.30, Color(0.68, 0.98, 1.0, 0.92))
+	spawn_spark_burst(world_pos, Vector2(0.0, -180.0), 10, Color(0.86, 1.0, 1.0), Color(0.28, 0.88, 1.0))
+
+
+func spawn_judgement_burst(world_pos: Vector2, facing: int = 1) -> void:
+	spawn_sprite_fx(&"hit_crimson_splash", world_pos, facing, Vector2(1.75, 1.75), _rng.randf_range(-0.6, 0.6), 0.30, Color(1.0, 0.24, 0.34, 0.98))
+	spawn_sprite_fx(&"slash_crimson_arc", world_pos, facing, Vector2(2.3, 2.1), -0.65 * float(facing), 0.26, Color(1.0, 0.32, 0.42, 0.96))
+	spawn_sprite_fx(&"slash_crimson_arc", world_pos, -facing, Vector2(2.2, 2.0), 0.72 * float(facing), 0.26, Color(1.0, 0.82, 0.56, 0.96))
+	spawn_sprite_fx(&"fx_shockwave_ring", world_pos, 1, Vector2(3.2, 3.2), 0.0, 0.24, Color(1.0, 0.30, 0.42, 0.92))
+	spawn_spark_burst(world_pos, Vector2(0.0, -190.0), 11, Color(1.0, 0.90, 0.82), Color(1.0, 0.18, 0.28))
+
+
+func spawn_summon_portal(world_pos: Vector2, col: Color) -> void:
+	spawn_sprite_fx(&"fx_boss_vortex", world_pos + Vector2(0.0, -48.0), 1, Vector2(3.2, 3.2), 0.0, 0.36, Color(col.r, col.g, col.b, 0.92))
+	spawn_sprite_fx(&"fx_lightning_bolt", world_pos + Vector2(0.0, -68.0), 1, Vector2(1.3, 1.5), 0.0, 0.28, col)
+	spawn_dust_ring(world_pos, 1.15)
+	spawn_spark_burst(world_pos + Vector2(0.0, -40.0), Vector2(0.0, -210.0), 9, Color.WHITE, col)
 
 
 func _on_blink_chased(_player: Node, from_pos: Vector2, to_pos: Vector2) -> void:

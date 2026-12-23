@@ -19,6 +19,7 @@ var _tear_angle: float = -0.14
 var _cinema_alpha: float = 0.0
 var _exec_vignette_alpha: float = 0.0
 var _reward_vignette_alpha: float = 0.0
+var _hurt_vignette_alpha: float = 0.0
 
 
 func _ready() -> void:
@@ -34,6 +35,7 @@ func _ready() -> void:
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
 	CombatDirector.reward_mob_defeated.connect(_on_reward_mob_defeated)
+	CombatDirector.player_damaged.connect(_on_player_damaged)
 
 
 func clear_all() -> void:
@@ -44,6 +46,7 @@ func clear_all() -> void:
 	_cinema_alpha = 0.0
 	_exec_vignette_alpha = 0.0
 	_reward_vignette_alpha = 0.0
+	_hurt_vignette_alpha = 0.0
 	queue_redraw()
 
 
@@ -151,8 +154,15 @@ func _on_reward_mob_defeated(_enemy: Node, _player: Node, _world_pos: Vector2) -
 	queue_redraw()
 
 
+func _on_player_damaged(_player: Node, damage: int) -> void:
+	_hurt_vignette_alpha = maxf(_hurt_vignette_alpha, clampf(0.58 + float(damage) * 0.015, 0.65, 1.0))
+	_flash_alpha = maxf(_flash_alpha, 0.24)
+	_flash_color = Color(1.0, 0.14, 0.18)
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
-	if _flash_alpha <= 0.001 and _speed_lines_alpha <= 0.001 and _vignette_alpha <= 0.001 and _tear_alpha <= 0.001 and _cinema_alpha <= 0.001 and _exec_vignette_alpha <= 0.001 and _reward_vignette_alpha <= 0.001:
+	if _flash_alpha <= 0.001 and _speed_lines_alpha <= 0.001 and _vignette_alpha <= 0.001 and _tear_alpha <= 0.001 and _cinema_alpha <= 0.001 and _exec_vignette_alpha <= 0.001 and _reward_vignette_alpha <= 0.001 and _hurt_vignette_alpha <= 0.001:
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 	_flash_alpha = maxf(0.0, _flash_alpha - real_delta * 3.8)
@@ -161,6 +171,7 @@ func _process(delta: float) -> void:
 	_tear_alpha = maxf(0.0, _tear_alpha - real_delta * 2.4)
 	_cinema_alpha = maxf(0.0, _cinema_alpha - real_delta * 2.6)
 	_exec_vignette_alpha = maxf(0.0, _exec_vignette_alpha - real_delta * 2.1)
+	_hurt_vignette_alpha = maxf(0.0, _hurt_vignette_alpha - real_delta * 2.9)
 	if CombatDirector.is_reward_bullet_time_active():
 		_reward_vignette_alpha = maxf(0.62, _reward_vignette_alpha - real_delta * 0.45)
 		_cinema_alpha = maxf(0.70, _cinema_alpha - real_delta * 0.45)
@@ -247,3 +258,12 @@ func _draw() -> void:
 		draw_rect(Rect2(0.0, vp.y - rw, vp.x, rw), r_col, true)
 		draw_rect(Rect2(0.0, rw, rw, vp.y - rw * 2.0), r_col, true)
 		draw_rect(Rect2(vp.x - rw, rw, rw, vp.y - rw * 2.0), r_col, true)
+
+	# Unmistakable crimson damage perimeter pulse when player gets struck
+	if _hurt_vignette_alpha > 0.01:
+		var hw := 34.0
+		var h_col := Color(0.95, 0.10, 0.16, _hurt_vignette_alpha * 0.62 * maxf(0.5, fs))
+		draw_rect(Rect2(0.0, 0.0, vp.x, hw), h_col, true)
+		draw_rect(Rect2(0.0, vp.y - hw, vp.x, hw), h_col, true)
+		draw_rect(Rect2(0.0, hw, hw, vp.y - hw * 2.0), h_col, true)
+		draw_rect(Rect2(vp.x - hw, hw, hw, vp.y - hw * 2.0), h_col, true)

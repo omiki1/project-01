@@ -196,9 +196,9 @@ func _on_swing_started(_actor: Node, tag: StringName) -> void:
 			play_clip(&"arrow_fire", -4.5, 1.22)
 			play_clip(&"swing_light", -8.0, 1.26)
 		&"dash":
-			play_clip(&"dash_whoosh", -6.5, 1.02)
+			play_clip(&"dash_whoosh", -4.5, 1.04)
 		_:
-			play_clip(&"swing_light", -7.0, 1.0)
+			play_clip(&"swing_light", -4.8, 1.0)
 
 
 func _on_skill_casted(_actor: Node, _slot: StringName, skill_id: StringName, is_synergy: bool) -> void:
@@ -254,9 +254,9 @@ func _on_hit_visual(_pos: Vector2, _dmg: int, _facing: int, kind: StringName) ->
 		&"launcher":
 			play_clip(&"hit_launcher", -1.2, 1.0)
 		&"heavy":
-			play_clip(&"hit_heavy", -1.5, combo_lift)
+			play_clip(&"hit_heavy", -0.8, combo_lift)
 		_:
-			play_clip(&"hit_light", -3.0, combo_lift)
+			play_clip(&"hit_light", -1.4, combo_lift)
 
 
 func _on_armor_clanged(_t: Node, _p: Vector2, _d: int) -> void:

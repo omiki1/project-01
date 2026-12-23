@@ -44,6 +44,7 @@ const FX_GLINT_TEX := preload("res://assets/vfx/fx_glint_star.png")
 const FX_RING_TEX := preload("res://assets/vfx/fx_shockwave_ring.png")
 const FX_VORTEX_TEX := preload("res://assets/vfx/fx_boss_vortex.png")
 const FX_ARROW_TEX := preload("res://assets/vfx/proj_arrow.png")
+const FX_SLASH_RED_TEX := preload("res://assets/vfx/slash_crimson_arc.png")
 
 static var _reward_rng := RandomNumberGenerator.new()
 static var _reward_rng_ready: bool = false
@@ -1381,15 +1382,29 @@ func _draw() -> void:
 		var gch := float(FX_GLINT_TEX.get_height())
 		draw_texture_rect_region(FX_GLINT_TEX, Rect2(bx - 18.0, -74.0, 36.0, 36.0), Rect2(float(gf) * gcw, 0.0, gcw, gch), Color(1.0, 0.88, 0.32, 0.96))
 
-	# Crimson Counter-Break sprite ring during telegraph danger phase (Path 1 Counter-Break)
+	# Crimson Counter-Break sprite ring + directional melee danger forecast during telegraph (Path 1 Counter-Break)
 	if state == State.ATTACK_TELEGRAPH and _state_frame >= 4 and not (self is ChapterBoss):
 		var ct := clampf(float(_state_frame) / float(maxi(1, telegraph_frames)), 0.0, 1.0)
 		var rf := clampi(int(floor(ct * 4.0)), 0, 3)
 		var rcw := float(FX_RING_TEX.get_width()) / 4.0
 		var rch := float(FX_RING_TEX.get_height())
-		var sz := lerpf(64.0, 28.0, ct)
-		var rc := Vector2(18.0 * float(runtime.facing), -62.0)
-		draw_texture_rect_region(FX_RING_TEX, Rect2(rc.x - sz * 0.5, rc.y - sz * 0.5, sz, sz), Rect2(float(rf) * rcw, 0.0, rcw, rch), Color(1.0, 0.28, 0.32, 0.92))
+		var sz := lerpf(72.0, 28.0, ct)
+		var rc := Vector2(20.0 * float(runtime.facing), -62.0)
+		draw_texture_rect_region(FX_RING_TEX, Rect2(rc.x - sz * 0.5, rc.y - sz * 0.5, sz, sz), Rect2(float(rf) * rcw, 0.0, rcw, rch), Color(1.0, 0.26, 0.30, 0.96))
+		if not _ranged_shot_queued:
+			var warn_local := Rect2(Vector2(attack_box_offset.x * float(runtime.facing), attack_box_offset.y) - attack_box_size * 0.5, attack_box_size)
+			var sf := clampi(int(floor(ct * 6.0)), 0, 5)
+			var scw := float(FX_SLASH_RED_TEX.get_width()) / 6.0
+			var sch := float(FX_SLASH_RED_TEX.get_height())
+			var warn_center := warn_local.get_center()
+			draw_set_transform(warn_center, 0.0, Vector2(float(runtime.facing) * (warn_local.size.x / maxf(1.0, scw)), warn_local.size.y / maxf(1.0, sch)))
+			draw_texture_rect_region(FX_SLASH_RED_TEX, Rect2(-scw * 0.5, -sch * 0.5, scw, sch), Rect2(float(sf) * scw, 0.0, scw, sch), Color(1.0, 0.24, 0.30, 0.22 + 0.42 * ct))
+			draw_set_transform(Vector2.ZERO)
+			if ct >= 0.52:
+				var gc_f := (CombatDirector.physics_frame / 3) % 4
+				var gc_w := float(FX_GLINT_TEX.get_width()) / 4.0
+				var gc_h := float(FX_GLINT_TEX.get_height())
+				draw_texture_rect_region(FX_GLINT_TEX, Rect2(rc.x - 24.0, rc.y - 24.0, 48.0, 48.0), Rect2(float(gc_f) * gc_w, 0.0, gc_w, gc_h), Color(1.0, 0.88, 0.48, 0.92))
 
 	# Sprite-sheet auras for specialized archetypes (zero hand-drawn wings/bows!)
 	if archetype == Archetype.SKY_TENGU:
