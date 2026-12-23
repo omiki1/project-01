@@ -238,8 +238,11 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	wind_incense_timer = 0.0
 	iron_armor_timer = 0.0
 	speed_boost_timer = 0.0
-	dodge_charges = MAX_DODGE_CHARGES
+	dodge_charges = get_max_dodge_charges()
 	dodge_recharge_timer = 0.0
+	var max_air := get_max_air_actions()
+	runtime.air_dash_remaining = max_air
+	runtime.air_jumps_remaining = max_air
 	dodge_refresh_flash_timer = 0.0
 	ult_refresh_flash_timer = 0.0
 	_speed_afterimage_accum = 0.0
@@ -346,17 +349,18 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 
 	# Hitstop freeze — keeps InputBuffer & Hold-K charging alive in real time so multi-hit hitstop never slows charge!
 	if runtime.hitstop_frames > 0:
+		var hs_threshold := get_iaido_charge_threshold(true)
 		if holding_heavy and runtime.is_grounded and not (current_move != null and current_move.move_id == &"ground_iaido_hold_y"):
 			_iaido_charge_frames += 1
-			var hs_ratio := clampf(float(_iaido_charge_frames - 3) / float(maxi(1, IAIDO_COMBO_CHARGE_THRESHOLD - 3)), 0.0, 1.0)
+			var hs_ratio := clampf(float(_iaido_charge_frames - 3) / float(maxi(1, hs_threshold - 3)), 0.0, 1.0)
 			if animator != null:
 				animator.set_charge_glow(hs_ratio)
-			if _iaido_charge_frames >= IAIDO_COMBO_CHARGE_THRESHOLD and not _iaido_charge_ready_fired:
+			if _iaido_charge_frames >= hs_threshold and not _iaido_charge_ready_fired:
 				_iaido_charge_ready_fired = true
 				CombatDirector.charge_ready.emit(self, global_position + Vector2(0.0, -52.0))
 				if slash_vfx != null:
 					slash_vfx.spawn_charge_pulse(global_position + Vector2(0.0, -52.0), true)
-		if heavy_just_released and (_iaido_charge_ready_fired or _iaido_charge_frames >= IAIDO_COMBO_CHARGE_THRESHOLD):
+		if heavy_just_released and (_iaido_charge_ready_fired or _iaido_charge_frames >= hs_threshold):
 			_pending_iaido_release = true
 		runtime.hitstop_frames -= 1
 		input_buffer.tick(true)
@@ -397,13 +401,16 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 
 	# Dodge charge cooldown recovery & real-time Reward Mob 2.0s speed boost
 	var real_dt := delta / maxf(Engine.time_scale, 0.05)
-	if dodge_charges < MAX_DODGE_CHARGES:
+	var max_dodges := get_max_dodge_charges()
+	if dodge_charges > max_dodges:
+		dodge_charges = max_dodges
+	if dodge_charges < max_dodges:
 		if dodge_recharge_timer <= 0.0:
 			dodge_recharge_timer = DODGE_RECHARGE_SEC
 		dodge_recharge_timer -= delta
 		if dodge_recharge_timer <= 0.0:
-			dodge_charges = mini(MAX_DODGE_CHARGES, dodge_charges + 1)
-			dodge_recharge_timer = DODGE_RECHARGE_SEC if dodge_charges < MAX_DODGE_CHARGES else 0.0
+			dodge_charges = mini(max_dodges, dodge_charges + 1)
+			dodge_recharge_timer = DODGE_RECHARGE_SEC if dodge_charges < max_dodges else 0.0
 	else:
 		dodge_recharge_timer = 0.0
 	if dodge_refresh_flash_timer > 0.0:
@@ -452,6 +459,9 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 			_fall_peak_vy = 0.0
 			_double_jump_spin_frames = 0
 			runtime.on_landed()
+			var max_air := get_max_air_actions()
+			runtime.air_dash_remaining = max_air
+			runtime.air_jumps_remaining = max_air
 			animator.impulse_squash(lerpf(1.16, 1.36, impact_t), lerpf(0.86, 0.68, impact_t))
 			if slash_vfx != null:
 				slash_vfx.spawn_dust_ring(global_position, lerpf(0.45, 1.25, impact_t))
@@ -488,7 +498,7 @@ func _update_iaido_charge(holding_heavy: bool, heavy_just_released: bool) -> voi
 	var can_charge := runtime.is_grounded and not already_iaido and state in [
 		State.IDLE, State.RUN, State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.ATTACK_RECOVERY
 	]
-	var threshold := IAIDO_COMBO_CHARGE_THRESHOLD if in_attack else IAIDO_CHARGE_THRESHOLD
+	var threshold := get_iaido_charge_threshold(in_attack)
 	var release_now := heavy_just_released or _pending_iaido_release
 	if holding_heavy and can_charge:
 		_pending_iaido_release = false
@@ -992,7 +1002,7 @@ func _tick_dash(delta: float) -> void:
 				or (_dash_dir < 0 and _dash_start_x > enemy.global_position.x and global_position.x <= enemy.global_position.x - 12.0)
 			if crossed and absf(global_position.y - enemy.global_position.y) <= 110.0:
 				_dash_exposed_ids[enemy.get_instance_id()] = true
-				enemy.mark_back_exposed(45)
+				enemy.mark_back_exposed(75 if ProgressionManager.has_keystone(&"node_shadow_4") else 45)
 
 	if _state_frame >= DASH_TOTAL_FRAMES:
 		velocity.x *= 0.35
@@ -1161,10 +1171,124 @@ func _enter_attack_recovery_after_land() -> void:
 		return
 	if current_move.move_id in [&"skill_meteor_drop", &"ult_boss_kite"]:
 		_trigger_meteor_land_shockwave(current_move.move_id)
+	elif current_move.move_id == &"air_slam_y" and ProgressionManager.has_keystone(&"node_aerial_4"):
+		_trigger_aerial_twin_flame_burst()
 	move_frame = current_move.startup_frames + current_move.active_frames
 	hitbox.deactivate()
 	if slash_vfx != null:
 		slash_vfx.spawn_dust_ring(global_position, 1.35)
+
+
+func get_max_dodge_charges() -> int:
+	return 3 if ProgressionManager.has_keystone(&"node_shadow_4") else MAX_DODGE_CHARGES
+
+
+func get_max_air_actions() -> int:
+	return 2 if ProgressionManager.has_keystone(&"node_aerial_4") else 1
+
+
+func get_iaido_charge_threshold(in_attack: bool) -> int:
+	if ProgressionManager.has_keystone(&"node_breaker_4"):
+		return 8 if in_attack else 12
+	return IAIDO_COMBO_CHARGE_THRESHOLD if in_attack else IAIDO_CHARGE_THRESHOLD
+
+
+func _trigger_flurry_phantom_echo(target: EnemyController) -> void:
+	if target == null or target.state == EnemyController.State.DEAD:
+		return
+	var echo_eff := HitEffectData.new()
+	echo_eff.damage = 12
+	echo_eff.poise_damage = 10
+	echo_eff.hitstun_frames = 12
+	echo_eff.hitstop_frames = 0
+	echo_eff.ground_knockback = Vector2(70.0, 0.0)
+	echo_eff.air_knockback = Vector2(55.0, -140.0)
+	echo_eff.hit_flash_frames = 2
+	target.receive_hit(echo_eff, runtime.facing, &"keystone_phantom_echo", global_position)
+	if slash_vfx != null:
+		var tp := target.global_position + Vector2(0.0, -54.0)
+		slash_vfx.spawn_sprite_fx(&"slash_phantom_pierce", tp, runtime.facing, Vector2(1.75, 1.15), -0.45 * float(runtime.facing), 0.22, Color(0.42, 0.96, 1.0, 0.96))
+		slash_vfx.schedule_delayed_cut(tp, 0.58 * float(runtime.facing), 230.0, Color.WHITE, Color(0.76, 0.44, 1.0), runtime.facing, 0.055, 6)
+
+
+func _trigger_breaker_poise_shockwave(origin: Vector2, primary: EnemyController) -> void:
+	if slash_vfx != null:
+		slash_vfx.spawn_shockwave(origin + Vector2(0.0, -48.0), 185.0, Color(1.0, 0.84, 0.30), 0.30)
+		slash_vfx.spawn_ground_crack(origin, 1.35)
+	CombatDirector.camera_impulse_requested.emit(0.38, 0.03, 0.0, Vector2(0.0, 8.0))
+	if enemy_container == null:
+		return
+	var wave_eff := HitEffectData.new()
+	wave_eff.damage = 14
+	wave_eff.poise_damage = 25
+	wave_eff.hitstun_frames = 18
+	wave_eff.hitstop_frames = 0
+	wave_eff.ground_knockback = Vector2(160.0, -180.0)
+	wave_eff.air_knockback = Vector2(140.0, -210.0)
+	wave_eff.hit_flash_frames = 2
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController) or child == primary:
+			continue
+		var other := child as EnemyController
+		if other.state == EnemyController.State.DEAD:
+			continue
+		if absf(other.global_position.x - origin.x) <= 185.0 and absf(other.global_position.y - origin.y) <= 115.0:
+			var push_dir := 1 if other.global_position.x >= origin.x else -1
+			other.receive_hit(wave_eff, push_dir, &"keystone_breaker_shockwave", origin)
+
+
+func _trigger_aerial_twin_flame_burst() -> void:
+	if slash_vfx != null:
+		slash_vfx.spawn_slam_pillar(global_position + Vector2(-115.0, 0.0))
+		slash_vfx.spawn_slam_pillar(global_position + Vector2(115.0, 0.0))
+	CombatDirector.camera_impulse_requested.emit(0.46, 0.04, 0.0, Vector2(0.0, 12.0))
+	if enemy_container == null:
+		return
+	var flame_eff := HitEffectData.new()
+	flame_eff.damage = 18
+	flame_eff.poise_damage = 26
+	flame_eff.hitstun_frames = 20
+	flame_eff.hitstop_frames = 2
+	flame_eff.ground_knockback = Vector2(180.0, -240.0)
+	flame_eff.air_knockback = Vector2(160.0, -280.0)
+	flame_eff.hit_flash_frames = 3
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var e := child as EnemyController
+		if e.state == EnemyController.State.DEAD:
+			continue
+		if absf(e.global_position.x - global_position.x) <= 215.0 and absf(e.global_position.y - global_position.y) <= 120.0:
+			var push_dir := 1 if e.global_position.x >= global_position.x else -1
+			e.receive_hit(flame_eff, push_dir, &"keystone_aerial_flames", global_position)
+
+
+func _apply_shadow_keystone_dodge_bonus(attacker: Node) -> void:
+	if not ProgressionManager.has_keystone(&"node_shadow_4"):
+		return
+	var max_d := get_max_dodge_charges()
+	dodge_charges = mini(max_d, dodge_charges + 1)
+	if dodge_charges >= max_d:
+		dodge_recharge_timer = 0.0
+	dodge_refresh_flash_timer = maxf(dodge_refresh_flash_timer, 0.55)
+	if attacker is EnemyController and (attacker as EnemyController).state != EnemyController.State.DEAD:
+		var enemy := attacker as EnemyController
+		var clone_eff := HitEffectData.new()
+		clone_eff.damage = 16
+		clone_eff.poise_damage = 22
+		clone_eff.hitstun_frames = 14
+		clone_eff.hitstop_frames = 0
+		clone_eff.ground_knockback = Vector2(90.0, 0.0)
+		clone_eff.air_knockback = Vector2(80.0, -150.0)
+		clone_eff.hit_flash_frames = 2
+		var dir := 1 if enemy.global_position.x >= global_position.x else -1
+		enemy.receive_hit(clone_eff, dir, &"keystone_shadow_clone", global_position)
+		if afterimage_pool != null and animator != null:
+			afterimage_pool.spawn_ghost(animator.sprite, Color(0.54, 0.92, 1.0, 0.94), 0.34, Vector2(float(dir) * 42.0, 0.0))
+		if slash_vfx != null:
+			var ep := enemy.global_position + Vector2(0.0, -56.0)
+			slash_vfx.spawn_sprite_fx(&"slash_phantom_arc", ep, dir, Vector2(1.85, 1.65), -0.25 * float(dir), 0.24, Color(0.56, 0.94, 1.0, 0.96))
+			slash_vfx.spawn_spark_burst(ep, Vector2(float(dir) * 200.0, -120.0), 8, Color(0.84, 0.98, 1.0), Color(0.76, 0.42, 1.0))
 
 
 func add_ultimate_gauge(base_amount: float) -> void:
@@ -1172,7 +1296,8 @@ func add_ultimate_gauge(base_amount: float) -> void:
 		return
 	var flow_mult := CombatDirector.get_flow_cooldown_scale()
 	var incense_mult := 1.65 if wind_incense_timer > 0.0 else 1.0
-	ultimate_gauge = clampf(ultimate_gauge + base_amount * flow_mult * incense_mult, 0.0, 100.0)
+	var flurry_mult := 1.25 if ProgressionManager.has_keystone(&"node_flurry_4") else 1.0
+	ultimate_gauge = clampf(ultimate_gauge + base_amount * flow_mult * incense_mult * flurry_mult, 0.0, 100.0)
 
 
 func _can_use_item() -> bool:
@@ -1245,8 +1370,9 @@ func _execute_quick_item(entry: InputBuffer.Entry) -> bool:
 						if not bool(out.get("ignored", false)):
 							CombatDirector.record_player_hit(self, e, tal_eff, &"item_thunder_talisman", "破甲雷火符", e.global_position + Vector2(0.0, -52.0), dir, out)
 		&"item_wind_incense":
-			runtime.air_dash_remaining = 1
-			runtime.air_jumps_remaining = 1
+			var max_air_wi := get_max_air_actions()
+			runtime.air_dash_remaining = max_air_wi
+			runtime.air_jumps_remaining = max_air_wi
 			runtime.air_combo_used = false
 			wind_incense_timer = 8.0
 			ultimate_gauge = clampf(ultimate_gauge + 35.0, 0.0, 100.0)
@@ -1515,7 +1641,7 @@ func _start_launch_chase() -> void:
 
 
 func get_dodge_recharge_progress() -> float:
-	if dodge_charges >= MAX_DODGE_CHARGES:
+	if dodge_charges >= get_max_dodge_charges():
 		return 1.0
 	return clampf(1.0 - dodge_recharge_timer / maxf(0.01, DODGE_RECHARGE_SEC), 0.0, 1.0)
 
@@ -1525,11 +1651,12 @@ func get_effective_run_speed() -> float:
 
 
 func refresh_dodge_charges() -> void:
-	dodge_charges = MAX_DODGE_CHARGES
+	dodge_charges = get_max_dodge_charges()
 	dodge_recharge_timer = 0.0
 	_dash_cooldown_frames = 0
-	runtime.air_dash_remaining = 1
-	runtime.air_jumps_remaining = 1
+	var max_air := get_max_air_actions()
+	runtime.air_dash_remaining = max_air
+	runtime.air_jumps_remaining = max_air
 	dodge_refresh_flash_timer = 0.85
 
 
@@ -1552,7 +1679,7 @@ func apply_reward_mob_boon(_world_pos: Vector2 = Vector2.ZERO) -> int:
 
 func _consume_dodge_charge() -> void:
 	dodge_charges = maxi(0, dodge_charges - 1)
-	if dodge_charges < MAX_DODGE_CHARGES and dodge_recharge_timer <= 0.0:
+	if dodge_charges < get_max_dodge_charges() and dodge_recharge_timer <= 0.0:
 		dodge_recharge_timer = DODGE_RECHARGE_SEC
 
 
@@ -1593,8 +1720,9 @@ func _try_enemy_step_stomp() -> bool:
 
 			velocity.y = -585.0
 			runtime.is_grounded = false
-			runtime.air_dash_remaining = 1
-			runtime.air_jumps_remaining = 1
+			var max_air_stomp := get_max_air_actions()
+			runtime.air_dash_remaining = max_air_stomp
+			runtime.air_jumps_remaining = max_air_stomp
 			runtime.air_combo_used = false
 			runtime.invuln_frames = maxi(runtime.invuln_frames, 6)
 			state = State.JUMP_RISE
@@ -1849,17 +1977,21 @@ func _resolve_active_hitbox() -> void:
 		if bool(outcome.get("poise_broken", false)):
 			# Rapid poise-break reward: refresh air-dash & build Resolve gauge!
 			add_ultimate_gauge(14.0)
-			runtime.air_dash_remaining = 1
-			runtime.air_jumps_remaining = 1
+			var max_air_pb := get_max_air_actions()
+			runtime.air_dash_remaining = max_air_pb
+			runtime.air_jumps_remaining = max_air_pb
 			runtime.air_combo_used = false
+			if ProgressionManager.has_keystone(&"node_breaker_4"):
+				_trigger_breaker_poise_shockwave(enemy.global_position, enemy)
 		if bool(outcome.get("elite_executed", false)):
 			# Poise-Break Execution KO reward: CD refund + Resolve gauge burst + aerial reset!
 			var cd_refund := 1.2 if bool(outcome.get("executed_is_elite", true)) else 0.6
 			skill_i_cd = maxf(0.0, skill_i_cd - cd_refund)
 			skill_o_cd = maxf(0.0, skill_o_cd - cd_refund)
 			add_ultimate_gauge(22.0 if bool(outcome.get("executed_is_elite", true)) else 14.0)
-			runtime.air_dash_remaining = 1
-			runtime.air_jumps_remaining = 1
+			var max_air_ex := get_max_air_actions()
+			runtime.air_dash_remaining = max_air_ex
+			runtime.air_jumps_remaining = max_air_ex
 			runtime.air_combo_used = false
 			if animator != null:
 				animator.trigger_aura(Color(1.0, 0.32, 0.28, 1.0) if bool(outcome.get("executed_is_elite", true)) else Color(1.0, 0.76, 0.28, 1.0), 0.54)
@@ -1868,8 +2000,9 @@ func _resolve_active_hitbox() -> void:
 			skill_i_cd = maxf(0.0, skill_i_cd - 1.0)
 			skill_o_cd = maxf(0.0, skill_o_cd - 1.0)
 			add_ultimate_gauge(20.0)
-			runtime.air_dash_remaining = 1
-			runtime.air_jumps_remaining = 1
+			var max_air_bb := get_max_air_actions()
+			runtime.air_dash_remaining = max_air_bb
+			runtime.air_jumps_remaining = max_air_bb
 			runtime.air_combo_used = false
 			if animator != null:
 				animator.trigger_aura(Color(1.0, 0.76, 0.28, 1.0), 0.62)
@@ -1884,6 +2017,8 @@ func _resolve_active_hitbox() -> void:
 			CombatDirector.trigger_joy_rumble(0.16, 0.0, 0.045)
 		var spark_pos := (attack_rect.get_center() + enemy.hurtbox.get_world_rect().get_center()) * 0.5
 		CombatDirector.record_player_hit(self, enemy, hitbox.current_effect, hitbox.move_id, hitbox.move_label, spark_pos, runtime.facing, outcome)
+		if ProgressionManager.has_keystone(&"node_flurry_4") and CombatDirector.combo_count > 0 and CombatDirector.combo_count % 4 == 0 and enemy.state != EnemyController.State.DEAD:
+			_trigger_flurry_phantom_echo(enemy)
 
 	# Interactive destructible dojo lantern pillars
 	if prop_container != null:
@@ -1942,6 +2077,7 @@ func _resolve_perfect_dodge_sensor() -> void:
 			animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.56)
 		CombatDirector.trigger_perfect_dodge_slowmo(self, enemy)
 		add_ultimate_gauge(18.0)
+		_apply_shadow_keystone_dodge_bonus(enemy)
 		CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.095)
 		return
 
@@ -1974,6 +2110,7 @@ func trigger_perfect_dodge_from_projectile(proj: Projectile) -> void:
 		animator.trigger_aura(Color(0.28, 0.96, 1.0), 0.56)
 	CombatDirector.trigger_perfect_dodge_slowmo(self, source)
 	add_ultimate_gauge(18.0)
+	_apply_shadow_keystone_dodge_bonus(source)
 	CombatDirector.trigger_joy_rumble(0.65, 0.18, 0.095)
 
 
@@ -2022,8 +2159,9 @@ func _resolve_bamboo_springs() -> void:
 			if prop.trigger_spring(self):
 				velocity.y = -980.0
 				runtime.is_grounded = false
-				runtime.air_dash_remaining = 1
-				runtime.air_jumps_remaining = 1
+				var max_air_sp := get_max_air_actions()
+				runtime.air_dash_remaining = max_air_sp
+				runtime.air_jumps_remaining = max_air_sp
 				runtime.air_combo_used = false
 				_coyote_frames = 0
 				state = State.JUMP_RISE

@@ -161,14 +161,15 @@ func _draw_status() -> void:
 	UiAssets.draw_frame_tex(self, &"select_round", p_frame.grow(2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.92))
 	draw_colored_polygon(_portrait_points, Color.WHITE, _portrait_uv, PORTRAIT)
 
-	# Dodge Charge Pixel Slots + Live Cooldown Fill Bar + Boot Icon
+	# Dodge Charge Pixel Slots + Live Cooldown Fill Bar + Boot Icon (2 base, 3 with Shadow Capstone)
 	var slot_y := 64.0
 	var slot_x := 104.0
 	var slot_w := 44.0
 	var slot_h := 24.0
+	var max_dodges := player.get_max_dodge_charges()
 	var recharge_prog := player.get_dodge_recharge_progress()
 	var refresh_glow := clampf(player.dodge_refresh_flash_timer / 0.85, 0.0, 1.0)
-	for di in range(PlayerController.MAX_DODGE_CHARGES):
+	for di in range(max_dodges):
 		var sx := slot_x + float(di) * (slot_w + 7.0)
 		var rect := Rect2(sx, slot_y, slot_w, slot_h)
 		var ready := di < player.dodge_charges
@@ -188,7 +189,7 @@ func _draw_status() -> void:
 		UiAssets.draw_icon(self, &"dash", rect.get_center(), 18.0, icon_mod)
 
 	# Active Buffs: Pixel Slot Frame + Radial Countdown + Real Buff Sprite Icon
-	var buff_x := slot_x + float(PlayerController.MAX_DODGE_CHARGES) * (slot_w + 7.0) + 18.0
+	var buff_x := slot_x + float(max_dodges) * (slot_w + 7.0) + 18.0
 	var buff_y := slot_y + slot_h * 0.5
 	var active_buffs: Array[Dictionary] = []
 	if player.speed_boost_timer > 0.0:
@@ -339,7 +340,8 @@ func _draw_skill_slots(pad: bool) -> void:
 	UiAssets.draw_frame_tex(self, &"button_key", q_rect, Color(0.32, 0.38, 0.52, 0.94))
 	UiAssets.draw_icon(self, &"cycle", q_rect.get_center(), 15.0, GOLD)
 
-	# Compact BGM Harp Badge
+	# Compact BGM Harp Badge + Active Tier-4 Capstone Keystone Badges
+	var next_badge_x := 513.0
 	if bgm_player != null and bgm_player.current_track_id != &"":
 		var mc := Vector2(525.0, 72.0)
 		var muted_now := bgm_player.is_muted
@@ -348,6 +350,14 @@ func _draw_skill_slots(pad: bool) -> void:
 		UiAssets.draw_icon(self, &"music", mc, 17.0, MUTED if muted_now else GOLD)
 		if muted_now:
 			UiAssets.draw_frame_tex(self, &"ui_cross", Rect2(mc.x - 7.0, mc.y - 7.0, 14.0, 14.0), CRIMSON)
+		next_badge_x = 545.0
+	var active_keys := ProgressionManager.get_active_keystones()
+	for ki in range(active_keys.size()):
+		var kid: StringName = active_keys[ki]
+		var k_rect := Rect2(next_badge_x + float(ki) * 28.0, 60.0, 24.0, 24.0)
+		UiAssets.draw_frame_tex(self, &"slot_dark", k_rect, Color(1.0, 0.94, 0.78, 0.96))
+		UiAssets.draw_icon(self, kid, k_rect.get_center(), 17.0, Color.WHITE)
+		UiAssets.draw_frame_tex(self, &"select_round", k_rect.grow(1.0), AMBER)
 
 
 func _draw_duel() -> void:

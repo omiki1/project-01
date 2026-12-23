@@ -1803,5 +1803,84 @@ func _run_all() -> void:
 		]
 	)
 
+	# T71 (Unit D All 4 Tier-4 Skill Tree Capstone Keystones wired mechanically into live combat):
+	ProgressionManager.reset_for_tests()
+	# 1. Flurry Capstone (node_flurry_4): +25% Resolve gain & 4th-hit Phantom Echo Slash
+	ProgressionManager.toggle_free_keystone(&"node_flurry_4")
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	_player.ultimate_gauge = 0.0
+	_player.add_ultimate_gauge(20.0)
+	var flurry_resolve_ok := is_equal_approx(_player.ultimate_gauge, 25.0)
+	var fk_dummy := _arena.enemy_container.get_child(0) as EnemyController
+	fk_dummy.global_position = _player.global_position + Vector2(60.0, 0.0)
+	fk_dummy.reset_physics_interpolation()
+	CombatDirector.combo_count = 3
+	CombatDirector.combo_decay_frames = 120
+	var hp_before_echo := fk_dummy.runtime.hp
+	_player.inject_test_input(&"attack_light")
+	await _step_frames(12)
+	# Normal ground_x1 deals 10 dmg; 4th combo hit triggers Phantom Echo (+12 dmg = 22 total!)
+	var flurry_echo_ok := (hp_before_echo - fk_dummy.runtime.hp) >= 22
+
+	# 2. Breaker Capstone (node_breaker_4): 35% faster Iaido charge (12f) & 180px AoE Poise-Break Shockwave (+25 poise)
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.toggle_free_keystone(&"node_breaker_4")
+	var breaker_charge_ok := _player.get_iaido_charge_threshold(false) == 12 and _player.get_iaido_charge_threshold(true) == 8
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var g_main := _arena.enemy_container.get_child(0) as EnemyController
+	var g_side := _arena._spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(_player.global_position.x - 110.0, CombatArena.FLOOR_Y))
+	g_main.global_position = _player.global_position + Vector2(62.0, 0.0)
+	g_side.global_position = g_main.global_position + Vector2(-150.0, 0.0) # behind player: unreachable by forward slash, only by 185px AoE shockwave!
+	g_main.runtime.poise = 10
+	g_side.runtime.poise = 80
+	g_main.reset_physics_interpolation()
+	g_side.reset_physics_interpolation()
+	_player.inject_test_input(&"attack_heavy")
+	await _step_frames(14)
+	var breaker_shock_ok := g_main.runtime.poise == 0 and g_side.runtime.poise == 55
+
+	# 3. Aerial Capstone (node_aerial_4): 2 air jumps + 2 air dashes & Air Slam twin flame shockwaves
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.toggle_free_keystone(&"node_aerial_4")
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var air_quota_ok := _player.get_max_air_actions() == 2 and _player.runtime.air_jumps_remaining == 2 and _player.runtime.air_dash_remaining == 2
+	var af_dummy := _arena.enemy_container.get_child(0) as EnemyController
+	af_dummy.global_position = Vector2(_player.global_position.x + 150.0, CombatArena.FLOOR_Y)
+	af_dummy.reset_physics_interpolation()
+	var af_hp_before := af_dummy.runtime.hp
+	_player.current_move = loaded_moves[&"air_slam_y"]
+	_player._enter_attack_recovery_after_land()
+	var aerial_flames_ok := af_dummy.runtime.hp == af_hp_before - 18
+
+	# 4. Shadow Capstone (node_shadow_4): 3 Dodge Charges, 75f Dash-Through Back Exposure & Perfect Dodge refund + Shadow Clone slash
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.toggle_free_keystone(&"node_shadow_4")
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var shadow_charges_ok := _player.get_max_dodge_charges() == 3 and _player.dodge_charges == 3
+	var sh_guard := _arena.enemy_container.get_child(0) as EnemyController
+	sh_guard.global_position = _player.global_position + Vector2(64.0, 0.0)
+	sh_guard.reset_physics_interpolation()
+	_player.inject_test_input(&"dash", Vector2i.RIGHT)
+	await _step_frames(13)
+	var shadow_expose_ok := sh_guard.runtime.exposed_back_frames >= 60
+	_player.dodge_charges = 1
+	var sh_hp_before := sh_guard.runtime.hp
+	var sh_poise_before := sh_guard.runtime.poise
+	_player._apply_shadow_keystone_dodge_bonus(sh_guard)
+	var shadow_pd_ok := _player.dodge_charges == 2 and sh_guard.runtime.hp < sh_hp_before and sh_guard.runtime.poise < sh_poise_before
+	ProgressionManager.reset_for_tests()
+	_assert(
+		flurry_resolve_ok and flurry_echo_ok and breaker_charge_ok and breaker_shock_ok
+		and air_quota_ok and aerial_flames_ok and shadow_charges_ok and shadow_expose_ok and shadow_pd_ok,
+		"All 4 Tier-4 Capstones wired live: Flurry(%s/%s) Breaker(%s/%s) Aerial(%s/%s) Shadow(%s/%s/%s)" % [
+			flurry_resolve_ok, flurry_echo_ok, breaker_charge_ok, breaker_shock_ok,
+			air_quota_ok, aerial_flames_ok, shadow_charges_ok, shadow_expose_ok, shadow_pd_ok
+		]
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)
