@@ -713,7 +713,7 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 				CombatDirector.boss_ultimate_unlocked.emit(uid, b.get_archetype_label())
 				CombatDirector.wave_status_changed.emit(
 					"首领击破 · 习得必杀【%s】!" % u_name,
-					"同获首领道具【%s】与 +1 招式点 · 按 C 装配 / Q 切换" % bi_name,
+					"同获首领道具【%s】与 +2 招式点 · 按 C 装配 / Q 切换" % bi_name,
 					ChapterBoss.COLORS[b.kind]
 				)
 

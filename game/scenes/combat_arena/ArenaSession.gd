@@ -674,12 +674,28 @@ func _handle_workshop_key(key: Key) -> void:
 	if menu.ws_tab == 0:
 		if key in [KEY_UP, KEY_W]:
 			menu.ws_row = posmod(menu.ws_row - 1, 5)
-			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 2)
+			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 3)
+			menu.ws_hover_preset = -1
+			menu.ws_hover_respec = false
 			menu.queue_redraw()
 			return
 		if key in [KEY_DOWN, KEY_S]:
 			menu.ws_row = posmod(menu.ws_row + 1, 5)
-			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 2)
+			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 3)
+			menu.ws_hover_preset = -1
+			menu.ws_hover_respec = false
+			menu.queue_redraw()
+			return
+		if key in [KEY_1, KEY_KP_1]:
+			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[0])
+			menu.queue_redraw()
+			return
+		if key in [KEY_2, KEY_KP_2]:
+			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[1])
+			menu.queue_redraw()
+			return
+		if key in [KEY_3, KEY_KP_3]:
+			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[2])
 			menu.queue_redraw()
 			return
 		if key == KEY_R:
@@ -687,6 +703,8 @@ func _handle_workshop_key(key: Key) -> void:
 			menu.queue_redraw()
 			return
 		if menu.ws_row == 0:
+			menu.ws_hover_preset = -1
+			menu.ws_hover_respec = false
 			match key:
 				KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
 					menu.ws_col = 1 - clampi(menu.ws_col, 0, 1)
@@ -702,17 +720,20 @@ func _handle_workshop_key(key: Key) -> void:
 						ProgressionManager.cycle_ultimate(-1)
 			menu.queue_redraw()
 			return
-		# Rows 1..4: 4 branches x 3 tiers Martial Skill Tree
+		# Rows 1..4: 4 branches x 4 tiers Martial Skill Tree (including Tier 4 Keystones)
 		var bi := clampi(menu.ws_row - 1, 0, 3)
 		var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
 		var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
+		menu.ws_hover_preset = -1
+		menu.ws_hover_respec = false
 		match key:
 			KEY_LEFT, KEY_A:
-				menu.ws_col = posmod(menu.ws_col - 1, 3)
+				menu.ws_col = posmod(menu.ws_col - 1, 4)
 			KEY_RIGHT, KEY_D:
-				menu.ws_col = posmod(menu.ws_col + 1, 3)
+				menu.ws_col = posmod(menu.ws_col + 1, 4)
 			KEY_ENTER, KEY_KP_ENTER, KEY_J, KEY_SPACE:
-				ProgressionManager.unlock_node(nodes[clampi(menu.ws_col, 0, 2)])
+				var nid: StringName = nodes[clampi(menu.ws_col, 0, nodes.size() - 1)]
+				ProgressionManager.activate_tree_node(nid)
 		menu.queue_redraw()
 		return
 

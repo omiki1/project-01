@@ -28,7 +28,7 @@ const ICON_FILES: Dictionary = {
 	&"ult_boss_warden": "ult_boss_warden.png",
 	&"ult_boss_kite": "ult_boss_kite.png",
 	&"ult_boss_swordmaster": "ult_boss_swordmaster.png",
-	# 4 Skill Tree Branches + 12 Martial Skill Tree Nodes
+	# 4 Skill Tree Branches + 16 Martial Skill Tree Nodes (12 Techniques + 4 Tier-4 Keystones)
 	&"branch_flurry": "branch_flurry.png",
 	&"branch_breaker": "branch_breaker.png",
 	&"branch_aerial": "branch_aerial.png",
@@ -36,15 +36,19 @@ const ICON_FILES: Dictionary = {
 	&"node_flurry_1": "node_flurry_1.png",
 	&"node_flurry_2": "node_flurry_2.png",
 	&"node_flurry_3": "node_flurry_3.png",
+	&"node_flurry_4": "exec.png",
 	&"node_breaker_1": "node_breaker_1.png",
 	&"node_breaker_2": "node_breaker_2.png",
 	&"node_breaker_3": "node_breaker_3.png",
+	&"node_breaker_4": "poise_break.png",
 	&"node_aerial_1": "node_aerial_1.png",
 	&"node_aerial_2": "node_aerial_2.png",
 	&"node_aerial_3": "node_aerial_3.png",
+	&"node_aerial_4": "speed_wing.png",
 	&"node_shadow_1": "node_shadow_1.png",
 	&"node_shadow_2": "node_shadow_2.png",
 	&"node_shadow_3": "node_shadow_3.png",
+	&"node_shadow_4": "clash.png",
 	# Core HUD, Status, Radar, Controls & World-Space Icons
 	&"heart": "heart.png",
 	&"dash": "dash.png",

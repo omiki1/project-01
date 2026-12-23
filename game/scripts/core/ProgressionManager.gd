@@ -4,13 +4,13 @@ extends RefCounted
 ## Zero-Stat-Inflation Build & Progression Engine (零数值膨胀构筑系统).
 ## - Leveling NEVER increases max HP, base damage, or base poise damage; it ONLY grants Move Points.
 ## - Base moves are available from Lv.1; high-hit/high-impact techniques (e.g. J·J·J·K, Hold-K, Air Slam)
-##   are learned through a 4-branch x 3-tier Martial Skill Tree (12 nodes, 16 points total).
-## - I slot = Tactical Quick Item (4 switchable items, limited charges refilled at rest shrines/bosses).
+##   and 4 Tier-4 Branch Capstone Keystones are learned through a 4-branch x 4-tier Martial Skill Tree (16 nodes, 24 points total).
+## - I slot = Tactical Quick Item (10 switchable items, limited charges refilled at rest shrines/bosses).
 ## - O slot = Replaceable Ultimate (1 starter + 3 Boss-Exclusive Ultimates unlocked by defeating Chapter Bosses).
 
 const SAVE_PATH := "user://build_progression.json"
-const MAX_LEVEL := 15
-const XP_THRESHOLDS: Array[int] = [0, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360]
+const MAX_LEVEL := 20
+const XP_THRESHOLDS: Array[int] = [0, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360, 380, 400, 420, 440, 460]
 
 ## Starter toolkit available from Lv.1 (satisfying core ACT loop before spending any points)
 const BASE_MOVES: Dictionary = {
@@ -32,18 +32,73 @@ const BASE_MOVES: Dictionary = {
 
 const BRANCH_ORDER: Array[StringName] = [&"flurry", &"breaker", &"aerial", &"shadow"]
 const BRANCH_META: Dictionary = {
-	&"flurry": {"name": "壹 · 疾风连斩", "color": Color("ff5c57"), "tag": "多段乱舞"},
-	&"breaker": {"name": "贰 · 崩山破韧", "color": Color("ffaa3b"), "tag": "重刃蓄力"},
-	&"aerial": {"name": "叁 · 凌空御风", "color": Color("46e8ff"), "tag": "滞空坠斩"},
-	&"shadow": {"name": "肆 · 影步奇袭", "color": Color("c774ff"), "tag": "扫地瞬步"},
+	&"flurry": {"name": "壹 · 疾风连斩", "short": "壹·疾风", "color": Color("ff5c57"), "tag": "多段乱舞"},
+	&"breaker": {"name": "贰 · 崩山破韧", "short": "贰·崩山", "color": Color("ffaa3b"), "tag": "重刃蓄力"},
+	&"aerial": {"name": "叁 · 凌空御风", "short": "叁·凌空", "color": Color("46e8ff"), "tag": "滞空坠斩"},
+	&"shadow": {"name": "肆 · 影步奇袭", "short": "肆·影步", "color": Color("c774ff"), "tag": "扫地瞬步"},
 }
 
-## 4 branches x 3 tiers = 12 Skill Tree nodes (1pt -> 1pt -> 2pt = 4pt/branch, 16pt full mastery)
+## 4 branches x 4 tiers = 16 Skill Tree nodes (1pt -> 1pt -> 2pt -> 2pt = 6pt/branch, 24pt full mastery)
 const BRANCH_NODES: Dictionary = {
-	&"flurry": [&"node_flurry_1", &"node_flurry_2", &"node_flurry_3"],
-	&"breaker": [&"node_breaker_1", &"node_breaker_2", &"node_breaker_3"],
-	&"aerial": [&"node_aerial_1", &"node_aerial_2", &"node_aerial_3"],
-	&"shadow": [&"node_shadow_1", &"node_shadow_2", &"node_shadow_3"],
+	&"flurry": [&"node_flurry_1", &"node_flurry_2", &"node_flurry_3", &"node_flurry_4"],
+	&"breaker": [&"node_breaker_1", &"node_breaker_2", &"node_breaker_3", &"node_breaker_4"],
+	&"aerial": [&"node_aerial_1", &"node_aerial_2", &"node_aerial_3", &"node_aerial_4"],
+	&"shadow": [&"node_shadow_1", &"node_shadow_2", &"node_shadow_3", &"node_shadow_4"],
+}
+
+const KEYSTONE_NODES: Array[StringName] = [
+	&"node_flurry_4",
+	&"node_breaker_4",
+	&"node_aerial_4",
+	&"node_shadow_4",
+]
+
+const PRESET_ORDER: Array[StringName] = [
+	&"preset_shadow_flurry",
+	&"preset_mountain_breaker",
+	&"preset_sky_tempest",
+]
+
+const BUILD_PRESETS: Dictionary = {
+	&"preset_shadow_flurry": {
+		"name": "疾风影闪流",
+		"tag": "残影追斩 + 三段瞬步",
+		"color": Color("c774ff"),
+		"icon": &"branch_shadow",
+		"nodes": [
+			&"node_flurry_1", &"node_flurry_2", &"node_flurry_3", &"node_flurry_4",
+			&"node_shadow_1", &"node_shadow_2", &"node_shadow_3", &"node_shadow_4",
+		],
+		"free_keystones": [&"node_flurry_4", &"node_shadow_4"],
+		"preferred_item": &"item_wind_incense",
+		"preferred_ult": &"ult_boss_swordmaster",
+	},
+	&"preset_mountain_breaker": {
+		"name": "崩山破甲流",
+		"tag": "破韧震爆 + 极速居合",
+		"color": Color("ffaa3b"),
+		"icon": &"branch_breaker",
+		"nodes": [
+			&"node_breaker_1", &"node_breaker_2", &"node_breaker_3", &"node_breaker_4",
+			&"node_flurry_1", &"node_flurry_2", &"node_flurry_3", &"node_flurry_4",
+		],
+		"free_keystones": [&"node_breaker_4", &"node_flurry_4"],
+		"preferred_item": &"item_whetstone_oil",
+		"preferred_ult": &"ult_boss_warden",
+	},
+	&"preset_sky_tempest": {
+		"name": "凌空绝杀流",
+		"tag": "双空跳空冲 + 影闪续连",
+		"color": Color("46e8ff"),
+		"icon": &"branch_aerial",
+		"nodes": [
+			&"node_aerial_1", &"node_aerial_2", &"node_aerial_3", &"node_aerial_4",
+			&"node_shadow_1", &"node_shadow_2", &"node_shadow_3", &"node_shadow_4",
+		],
+		"free_keystones": [&"node_aerial_4", &"node_shadow_4"],
+		"preferred_item": &"item_thunder_talisman",
+		"preferred_ult": &"ult_boss_kite",
+	},
 }
 
 const TREE_NODES: Dictionary = {
@@ -125,6 +180,32 @@ const TREE_NODES: Dictionary = {
 		"name": "瞬步·旋风大斩", "input": "L → K",
 		"moves": [&"dash_cyclone_y"],
 		"desc": "解锁瞬步重击双段旋风弹墙大斩，穿背压制神器",
+	},
+
+	# Tier 4 Branch Capstone Keystones (2pt each, mechanical build-defining effects)
+	&"node_flurry_4": {
+		"branch": &"flurry", "tier": 4, "cost": 2, "parent": &"node_flurry_3", "is_keystone": true,
+		"name": "宗师·残影连诀", "input": "每4连追斩",
+		"moves": [],
+		"desc": "每第 4 段连击自动迸发青焰残影追斩，且连段剑意获取提升 25%",
+	},
+	&"node_breaker_4": {
+		"branch": &"breaker", "tier": 4, "cost": 2, "parent": &"node_breaker_3", "is_keystone": true,
+		"name": "宗师·震岳碎甲", "input": "破韧震爆",
+		"moves": [],
+		"desc": "击破任一敌人韧性触发 180px 震岳金波(+25破韧)，居合蓄力缩减 35%",
+	},
+	&"node_aerial_4": {
+		"branch": &"aerial", "tier": 4, "cost": 2, "parent": &"node_aerial_3", "is_keystone": true,
+		"name": "宗师·踏云无双", "input": "双空跳·双空冲",
+		"moves": [],
+		"desc": "空中二段跳与空中瞬步上限增至 2 次，螺旋坠地迸发双侧烈焰震波",
+	},
+	&"node_shadow_4": {
+		"branch": &"shadow", "tier": 4, "cost": 2, "parent": &"node_shadow_3", "is_keystone": true,
+		"name": "宗师·瞬步一闪", "input": "三瞬步·影返",
+		"moves": [],
+		"desc": "瞬步充能上限增至 3 次，极限闪避返还 1 格瞬步并唤出影分身反斩，穿背破绽延长",
 	},
 }
 
@@ -273,6 +354,8 @@ static var xp: int = 0
 static var skill_points: int = 0
 static var total_points_earned: int = 0
 static var unlocked_nodes: Dictionary = {}
+static var active_preset_id: StringName = &"custom"
+static var free_keystones: Dictionary = {}
 
 static var equipped_item_id: StringName = &"item_tea_elixir"
 static var item_charges: Dictionary = {}
@@ -311,6 +394,8 @@ static func _init_default_state() -> void:
 	skill_points = 0
 	total_points_earned = 0
 	unlocked_nodes = {}
+	active_preset_id = &"custom"
+	free_keystones = {}
 	equipped_item_id = &"item_tea_elixir"
 	unlocked_boss_items = {}
 	item_charges = {}
@@ -340,6 +425,7 @@ static func start_new_chapter_run() -> void:
 	skill_points = 0
 	total_points_earned = 0
 	unlocked_nodes.clear()
+	active_preset_id = &"custom"
 	for did: StringName in DROP_ITEMS:
 		item_charges[did] = 0
 	refill_items(99)
@@ -417,6 +503,7 @@ static func unlock_node(node_id: StringName) -> bool:
 	var cost := int(TREE_NODES[node_id].get("cost", 1))
 	skill_points -= cost
 	unlocked_nodes[node_id] = true
+	active_preset_id = &"custom"
 	save_to_disk()
 	return true
 
@@ -429,7 +516,13 @@ static func respec_tree() -> int:
 			refunded += int(TREE_NODES[nid].get("cost", 1))
 	unlocked_nodes.clear()
 	skill_points += refunded
-	if refunded > 0:
+	var cleared_free := false
+	if not enforce_skill_tree and not free_keystones.is_empty():
+		free_keystones.clear()
+		cleared_free = true
+	var reset_preset := active_preset_id != &"custom"
+	active_preset_id = &"custom"
+	if refunded > 0 or cleared_free or reset_preset:
 		save_to_disk()
 	return refunded
 
@@ -437,6 +530,88 @@ static func respec_tree() -> int:
 static func get_unlocked_node_count() -> int:
 	ensure_loaded()
 	return unlocked_nodes.size()
+
+
+static func is_keystone_node(node_id: StringName) -> bool:
+	return node_id in KEYSTONE_NODES
+
+
+static func has_keystone(node_id: StringName) -> bool:
+	ensure_loaded()
+	if not (node_id in KEYSTONE_NODES):
+		return false
+	if enforce_skill_tree:
+		return unlocked_nodes.has(node_id)
+	return unlocked_nodes.has(node_id) or free_keystones.has(node_id)
+
+
+static func get_active_keystones() -> Array[StringName]:
+	ensure_loaded()
+	var active: Array[StringName] = []
+	for k: StringName in KEYSTONE_NODES:
+		if has_keystone(k):
+			active.append(k)
+	return active
+
+
+static func toggle_free_keystone(node_id: StringName) -> bool:
+	ensure_loaded()
+	if not (node_id in KEYSTONE_NODES):
+		return false
+	var now_active := false
+	if free_keystones.has(node_id):
+		free_keystones.erase(node_id)
+		now_active = false
+	else:
+		free_keystones[node_id] = true
+		now_active = true
+	active_preset_id = &"custom"
+	save_to_disk()
+	return now_active
+
+
+static func activate_tree_node(node_id: StringName) -> bool:
+	ensure_loaded()
+	if is_keystone_node(node_id) and not enforce_skill_tree:
+		return toggle_free_keystone(node_id)
+	return unlock_node(node_id)
+
+
+static func apply_build_preset(preset_id: StringName) -> Dictionary:
+	ensure_loaded()
+	if not BUILD_PRESETS.has(preset_id):
+		return {
+			"preset_id": &"",
+			"unlocked_count": unlocked_nodes.size(),
+			"active_keystones": get_active_keystones(),
+		}
+	var preset: Dictionary = BUILD_PRESETS[preset_id]
+	if enforce_skill_tree:
+		respec_tree()
+		var preset_nodes: Array = preset.get("nodes", [])
+		for nid: StringName in preset_nodes:
+			if skill_points <= 0:
+				break
+			unlock_node(nid)
+	else:
+		free_keystones.clear()
+		var fk_arr: Array = preset.get("free_keystones", [])
+		for kid: StringName in fk_arr:
+			if kid in KEYSTONE_NODES:
+				free_keystones[kid] = true
+	var pref_item: StringName = preset.get("preferred_item", &"")
+	if pref_item != &"" and is_item_usable(pref_item):
+		equipped_item_id = pref_item
+	var pref_ult: StringName = preset.get("preferred_ult", &"")
+	if pref_ult != &"" and is_ultimate_unlocked(pref_ult):
+		equipped_ultimate_id = pref_ult
+	active_preset_id = preset_id
+	save_to_disk()
+	return {
+		"preset_id": preset_id,
+		"unlocked_count": unlocked_nodes.size(),
+		"active_keystones": get_active_keystones(),
+	}
 
 
 ## Quick Item (I slot) API
@@ -627,8 +802,8 @@ static func unlock_boss_ultimate(boss_kind: int) -> Dictionary:
 	var bonus_pt := false
 	if not defeated_bosses.has(boss_kind):
 		defeated_bosses[boss_kind] = true
-		skill_points += 1
-		total_points_earned += 1
+		skill_points += 2
+		total_points_earned += 2
 		bonus_pt = true
 	refill_items(1)
 	save_to_disk()
@@ -656,6 +831,8 @@ static func snapshot_for_checkpoint() -> Dictionary:
 		"skill_points": skill_points,
 		"total_points_earned": total_points_earned,
 		"unlocked_nodes": unlocked_nodes.duplicate(true),
+		"active_preset_id": String(active_preset_id),
+		"free_keystones": free_keystones.duplicate(true),
 		"item_charges": item_charges.duplicate(true),
 		"defeated_bosses": defeated_bosses.duplicate(true),
 	}
@@ -670,52 +847,48 @@ static func restore_from_checkpoint(snap: Dictionary) -> void:
 	skill_points = int(snap.get("skill_points", skill_points))
 	total_points_earned = int(snap.get("total_points_earned", total_points_earned))
 	unlocked_nodes = (snap.get("unlocked_nodes", {}) as Dictionary).duplicate(true)
+	var ap := StringName(String(snap.get("active_preset_id", String(active_preset_id))))
+	active_preset_id = ap if (ap == &"custom" or BUILD_PRESETS.has(ap)) else &"custom"
+	if snap.has("free_keystones") and snap["free_keystones"] is Dictionary:
+		free_keystones = (snap["free_keystones"] as Dictionary).duplicate(true)
 	item_charges = (snap.get("item_charges", {}) as Dictionary).duplicate(true)
 	defeated_bosses = (snap.get("defeated_bosses", {}) as Dictionary).duplicate(true)
 
 
-static func save_to_disk() -> void:
-	if _test_mode or DisplayServer.get_name() == "headless":
-		return
+static func serialize_to_dict() -> Dictionary:
+	ensure_loaded()
 	var nodes_list: Array[String] = []
 	for k: StringName in unlocked_nodes.keys():
 		nodes_list.append(String(k))
+	var fk_list: Array[String] = []
+	for k: StringName in free_keystones.keys():
+		if k in KEYSTONE_NODES:
+			fk_list.append(String(k))
 	var ults_list: Array[String] = []
 	for k: StringName in unlocked_ultimates.keys():
 		ults_list.append(String(k))
 	var bitems_list: Array[String] = []
 	for k: StringName in unlocked_boss_items.keys():
 		bitems_list.append(String(k))
-	var payload := {
-		"version": 2,
+	return {
+		"version": 3,
 		"level": level,
 		"xp": xp,
 		"skill_points": skill_points,
 		"total_points_earned": total_points_earned,
 		"unlocked_nodes": nodes_list,
+		"active_preset_id": String(active_preset_id),
+		"free_keystones": fk_list,
 		"equipped_item_id": String(equipped_item_id),
 		"unlocked_boss_items": bitems_list,
 		"equipped_ultimate_id": String(equipped_ultimate_id),
 		"unlocked_ultimates": ults_list,
 		"chapter1_cleared": chapter1_cleared,
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(payload, "  "))
-		f.close()
 
 
-static func load_from_disk() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
-	if not (parsed is Dictionary):
-		return
-	var d: Dictionary = parsed
+static func deserialize_from_dict(d: Dictionary) -> void:
+	ensure_loaded()
 	level = clampi(int(d.get("level", 1)), 1, MAX_LEVEL)
 	xp = maxi(0, int(d.get("xp", 0)))
 	skill_points = maxi(0, int(d.get("skill_points", 0)))
@@ -725,6 +898,13 @@ static func load_from_disk() -> void:
 		var nid := StringName(String(raw_n))
 		if TREE_NODES.has(nid):
 			unlocked_nodes[nid] = true
+	free_keystones.clear()
+	for raw_fk in d.get("free_keystones", []):
+		var fkid := StringName(String(raw_fk))
+		if fkid in KEYSTONE_NODES:
+			free_keystones[fkid] = true
+	var ap := StringName(String(d.get("active_preset_id", "custom")))
+	active_preset_id = ap if (ap == &"custom" or BUILD_PRESETS.has(ap)) else &"custom"
 	unlocked_boss_items.clear()
 	for raw_bi in d.get("unlocked_boss_items", []):
 		var bid := StringName(String(raw_bi))
@@ -743,3 +923,26 @@ static func load_from_disk() -> void:
 	if eu in ULTIMATE_ORDER and unlocked_ultimates.has(eu):
 		equipped_ultimate_id = eu
 	chapter1_cleared = bool(d.get("chapter1_cleared", false))
+
+
+static func save_to_disk() -> void:
+	if _test_mode or DisplayServer.get_name() == "headless":
+		return
+	var payload := serialize_to_dict()
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(payload, "  "))
+		f.close()
+
+
+static func load_from_disk() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	deserialize_from_dict(parsed as Dictionary)

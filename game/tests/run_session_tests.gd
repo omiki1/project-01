@@ -204,6 +204,7 @@ func _run() -> void:
 	await _test_boss_rush(arena)
 	await _test_ink_scroll(arena)
 	await _test_settings_system(arena)
+	await _test_skill_tree_and_presets(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
 
@@ -730,3 +731,189 @@ func _test_settings_system(arena: CombatArena) -> void:
 
 	SettingsManager.reset_for_tests()
 	SettingsManager.apply_all(arena)
+
+
+func _test_skill_tree_and_presets(arena: CombatArena) -> void:
+	var menu := arena.session.menu
+	ProgressionManager.reset_for_tests()
+
+	# 1. 4x4 16-node tree metadata, total point budget (25 >= 24), and clean defaults
+	var total_cost := 0
+	var branch_counts_ok := true
+	for bid: StringName in ProgressionManager.BRANCH_ORDER:
+		var nodes: Array = ProgressionManager.BRANCH_NODES[bid]
+		if nodes.size() != 4:
+			branch_counts_ok = false
+		for nid: StringName in nodes:
+			total_cost += int(ProgressionManager.TREE_NODES[nid].get("cost", 0))
+	_check(
+		ProgressionManager.TREE_NODES.size() == 16
+		and ProgressionManager.KEYSTONE_NODES.size() == 4
+		and branch_counts_ok and total_cost == 24
+		and ProgressionManager.MAX_LEVEL == 20
+		and ProgressionManager.XP_THRESHOLDS[1] == 80 and ProgressionManager.XP_THRESHOLDS[2] == 100
+		and ProgressionManager.free_keystones.is_empty()
+		and ProgressionManager.get_active_keystones().is_empty()
+		and ProgressionManager.active_preset_id == &"custom",
+		"4x4 Skill Tree defines 16 nodes (4 keystones, 24 total pts), MAX_LEVEL=20, and clean empty keystone defaults"
+	)
+
+	# Full level cap (19 pts) + 3 first-kill boss bonuses (+6 pts) = 25 pts >= 24 tree cost
+	ProgressionManager.grant_xp(100000)
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.WARDEN)
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.KITE)
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.SWORDMASTER)
+	var pts_after_bosses := ProgressionManager.skill_points
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.WARDEN) # Repeat kill grants no extra points
+	_check(
+		ProgressionManager.level == 20 and pts_after_bosses == 25 and ProgressionManager.skill_points == 25,
+		"Lv.20 (19 pts) + 3 unique bosses (+2 pts each) yields 25 skill points (>= 24 full-tree cost)"
+	)
+
+	# 2. Tier 4 prerequisite gating, 2pt cost, Chapter 1 vs Free Play keystone visibility, and respec
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.enforce_skill_tree = true
+	ProgressionManager.grant_xp(600) # 80+100+120+140+160 => Lv.6, 5 pts
+	var blocked_t4_no_parent := not ProgressionManager.unlock_node(&"node_flurry_4")
+	var learned_t123 := (
+		ProgressionManager.unlock_node(&"node_flurry_1")
+		and ProgressionManager.unlock_node(&"node_flurry_2")
+		and ProgressionManager.unlock_node(&"node_flurry_3")
+	)
+	var blocked_t4_cost := not ProgressionManager.unlock_node(&"node_flurry_4") # 1 pt left, needs 2
+	ProgressionManager.grant_xp(180) # Lv.7 => 2 pts available
+	var learned_t4 := ProgressionManager.unlock_node(&"node_flurry_4")
+	var chapter_ks_on := ProgressionManager.has_keystone(&"node_flurry_4") and ProgressionManager.get_active_keystones() == [&"node_flurry_4"]
+	var refunded := ProgressionManager.respec_tree()
+	_check(
+		blocked_t4_no_parent and learned_t123 and blocked_t4_cost and learned_t4
+		and ProgressionManager.skill_points == 6 and chapter_ks_on and refunded == 6
+		and not ProgressionManager.has_keystone(&"node_flurry_4")
+		and ProgressionManager.get_unlocked_node_count() == 0,
+		"Tier 4 keystone requires Tier 3 parent and 2 points in Chapter 1, activates has_keystone, and refunds cleanly on respec"
+	)
+
+	# Free Play toggle_free_keystone isolated from Chapter 1 enforce_skill_tree
+	ProgressionManager.reset_for_tests()
+	var bad_toggle := ProgressionManager.toggle_free_keystone(&"node_flurry_1")
+	var free_on := ProgressionManager.toggle_free_keystone(&"node_shadow_4")
+	var free_visible := ProgressionManager.has_keystone(&"node_shadow_4")
+	ProgressionManager.enforce_skill_tree = true
+	var hidden_in_chapter := not ProgressionManager.has_keystone(&"node_shadow_4")
+	ProgressionManager.enforce_skill_tree = false
+	var free_off := not ProgressionManager.toggle_free_keystone(&"node_shadow_4")
+	_check(
+		not bad_toggle and free_on and free_visible and hidden_in_chapter and free_off and ProgressionManager.get_active_keystones().is_empty(),
+		"Free Play keystone toggles validate keystone IDs and stay isolated when enforce_skill_tree is enabled"
+	)
+
+	# 3. All 3 Quick Build Presets apply cleanly in both Free Play and Chapter 1 modes
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.WARDEN)
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.KITE)
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.SWORDMASTER)
+	var free_presets_ok := true
+	for pid: StringName in ProgressionManager.PRESET_ORDER:
+		var pmeta: Dictionary = ProgressionManager.BUILD_PRESETS[pid]
+		var res := ProgressionManager.apply_build_preset(pid)
+		var expected_ks: Array = pmeta["free_keystones"]
+		var active_ks := ProgressionManager.get_active_keystones()
+		if StringName(res.get("preset_id", &"")) != pid or ProgressionManager.active_preset_id != pid:
+			free_presets_ok = false
+		if active_ks.size() != expected_ks.size():
+			free_presets_ok = false
+		for ek: StringName in expected_ks:
+			if not ProgressionManager.has_keystone(ek):
+				free_presets_ok = false
+		if ProgressionManager.equipped_item_id != pmeta["preferred_item"] or ProgressionManager.equipped_ultimate_id != pmeta["preferred_ult"]:
+			free_presets_ok = false
+	_check(free_presets_ok, "All 3 Build Presets apply dual free keystones, preferred item, and unlocked preferred ultimate in Free Play")
+
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.enforce_skill_tree = true
+	ProgressionManager.grant_xp(100000) # 19 pts (>= 12 required for any 2-branch preset)
+	var chapter_presets_ok := true
+	for pid: StringName in ProgressionManager.PRESET_ORDER:
+		var pmeta: Dictionary = ProgressionManager.BUILD_PRESETS[pid]
+		var res := ProgressionManager.apply_build_preset(pid)
+		var expected_nodes: Array = pmeta["nodes"]
+		if StringName(res.get("preset_id", &"")) != pid or int(res.get("unlocked_count", 0)) != expected_nodes.size():
+			chapter_presets_ok = false
+		if ProgressionManager.skill_points != 7: # 19 - 12 = 7
+			chapter_presets_ok = false
+		for ek: StringName in pmeta["free_keystones"]:
+			if not ProgressionManager.has_keystone(ek):
+				chapter_presets_ok = false
+	# Partial points (6 pts): completes primary branch Tier 1..4
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.enforce_skill_tree = true
+	ProgressionManager.grant_xp(780) # 80+100+120+140+160+180 => Lv.7, 6 pts
+	ProgressionManager.apply_build_preset(&"preset_mountain_breaker")
+	var partial_ok := (
+		ProgressionManager.get_unlocked_node_count() == 4
+		and ProgressionManager.skill_points == 0
+		and ProgressionManager.has_keystone(&"node_breaker_4")
+		and not ProgressionManager.has_keystone(&"node_flurry_4")
+	)
+	_check(chapter_presets_ok and partial_ok, "All 3 Build Presets respec and unlock ordered branch nodes in Chapter 1 (full 12pt and partial 6pt)")
+
+	# 4. Checkpoint snapshot/restore and JSON serialize/deserialize persistence round-trip
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.apply_build_preset(&"preset_sky_tempest")
+	var snap := ProgressionManager.snapshot_for_checkpoint()
+	var json_blob := JSON.stringify(ProgressionManager.serialize_to_dict())
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.restore_from_checkpoint(snap)
+	var snap_ok := ProgressionManager.active_preset_id == &"preset_sky_tempest" and ProgressionManager.has_keystone(&"node_aerial_4") and ProgressionManager.has_keystone(&"node_shadow_4")
+	ProgressionManager.reset_for_tests()
+	var parsed_var: Variant = JSON.parse_string(json_blob)
+	if parsed_var is Dictionary:
+		ProgressionManager.deserialize_from_dict(parsed_var as Dictionary)
+	var json_ok := ProgressionManager.active_preset_id == &"preset_sky_tempest" and ProgressionManager.has_keystone(&"node_aerial_4") and ProgressionManager.has_keystone(&"node_shadow_4")
+	_check(snap_ok and json_ok, "Checkpoint snapshot and JSON persistence round-trip preserve active_preset_id and free_keystones")
+
+	# 5. Live Workshop Tab 0 UI: 4-col keyboard navigation, 1/2/3 preset hotkeys, and mouse clicks
+	ProgressionManager.reset_for_tests()
+	arena.session._change(Page.TITLE)
+	await _frames(35)
+	_key(KEY_C)
+	await _frames(2)
+	_check(menu.page == Page.WORKSHOP and menu.ws_tab == 0, "C key from Title opens Workshop Tab 0 for 4x4 Skill Tree UI check")
+	_key(KEY_DOWN) # Row 1 (Flurry), Col 0
+	_key(KEY_RIGHT)
+	_key(KEY_RIGHT)
+	_key(KEY_RIGHT) # Col 3 (Tier 4 Keystone)
+	var nav_t4_ok := menu.ws_row == 1 and menu.ws_col == 3
+	_key(KEY_ENTER) # Free Play toggle ON
+	var key_t4_on := ProgressionManager.has_keystone(&"node_flurry_4")
+	_key(KEY_RIGHT) # Wraps 3 -> 0
+	var nav_wrap_ok := menu.ws_col == 0
+	_key(KEY_2) # Apply Preset 2 via keyboard
+	var key_p2_ok := ProgressionManager.active_preset_id == &"preset_mountain_breaker" and ProgressionManager.has_keystone(&"node_breaker_4") and ProgressionManager.has_keystone(&"node_flurry_4")
+	_key(KEY_3) # Apply Preset 3 via keyboard
+	var key_p3_ok := ProgressionManager.active_preset_id == &"preset_sky_tempest" and ProgressionManager.has_keystone(&"node_aerial_4") and ProgressionManager.has_keystone(&"node_shadow_4")
+	_check(nav_t4_ok and key_t4_on and nav_wrap_ok and key_p2_ok and key_p3_ok, "Workshop Tab 0 keyboard navigates 4 tiers with wrap, toggles Free-Play Tier 4 keystone, and switches presets via 1/2/3")
+
+	# Mouse click Preset 1 pill, Respec button, and Free-Play Shadow Tier 4 toggle
+	_click_pos(menu._origin() + menu._ws_preset_rect(0).get_center())
+	var click_p1_ok := ProgressionManager.active_preset_id == &"preset_shadow_flurry" and ProgressionManager.has_keystone(&"node_shadow_4")
+	_click_pos(menu._origin() + menu._ws_respec_rect().get_center())
+	var click_respec_ok := ProgressionManager.active_preset_id == &"custom" and ProgressionManager.get_active_keystones().is_empty()
+	_click_pos(menu._origin() + menu._ws_tree_node_rect(3, 3).get_center())
+	var click_t4_on := menu.ws_row == 4 and menu.ws_col == 3 and ProgressionManager.has_keystone(&"node_shadow_4")
+	_click_pos(menu._origin() + menu._ws_tree_node_rect(3, 3).get_center())
+	var click_t4_off := not ProgressionManager.has_keystone(&"node_shadow_4")
+	_check(click_p1_ok and click_respec_ok and click_t4_on and click_t4_off, "Workshop Tab 0 mouse clicks apply Preset pill, Respec button, and toggle Tier 4 keystone card cleanly")
+
+	# Chapter 1 mouse clicks learn Breaker Tier 1..4 sequentially and R refunds
+	ProgressionManager.enforce_skill_tree = true
+	ProgressionManager.grant_xp(780) # 6 pts
+	for ti in range(4):
+		_click_pos(menu._origin() + menu._ws_tree_node_rect(1, ti).get_center())
+	var click_ch_t4 := ProgressionManager.is_node_unlocked(&"node_breaker_4") and ProgressionManager.has_keystone(&"node_breaker_4") and ProgressionManager.skill_points == 0
+	_key(KEY_R)
+	var key_r_refund := ProgressionManager.get_unlocked_node_count() == 0 and ProgressionManager.skill_points == 6
+	_check(click_ch_t4 and key_r_refund, "Workshop Tab 0 clicks unlock Breaker Tier 1-4 in Chapter 1 and R key refunds all 6 points")
+
+	_key(KEY_C)
+	ProgressionManager.reset_for_tests()

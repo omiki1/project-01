@@ -45,6 +45,8 @@ var bgm_ref: BgmPlayer = null
 var ws_tab := 0
 var ws_row := 0
 var ws_col := 0
+var ws_hover_preset := -1
+var ws_hover_respec := false
 var settings_tab: int = 0
 var settings_row: int = 0
 var settings_capturing_action: StringName = &""
@@ -156,6 +158,8 @@ func open(next: Page, index: int, mode: int) -> void:
 				options[0][0] = ("重开三圣" if outcome == "胜利" else "重试当前首领") if mode == 10 else "再战此圣"
 				options[1] = ["选择首领", "boss_select"]
 	selected = clampi(index, 0, maxi(0, options.size() - 1))
+	ws_hover_preset = -1
+	ws_hover_respec = false
 	settings_capturing_action = &""
 	_sync_scroll_preview()
 	queue_redraw()
@@ -205,29 +209,73 @@ func hover(pos: Vector2) -> bool:
 	return false
 
 
+func _ws_item_card_rect() -> Rect2:
+	return Rect2(136.0, 190.0, 496.0, 46.0)
+
+
+func _ws_ult_card_rect() -> Rect2:
+	return Rect2(648.0, 190.0, 496.0, 46.0)
+
+
+func _ws_preset_rect(pi: int) -> Rect2:
+	return Rect2(204.0 + float(pi) * 270.0, 242.0, 260.0, 26.0)
+
+
+func _ws_respec_rect() -> Rect2:
+	return Rect2(1016.0, 242.0, 128.0, 26.0)
+
+
+func _ws_tree_row_y(bi: int) -> float:
+	return 274.0 + float(bi) * 61.0
+
+
+func _ws_tree_node_rect(bi: int, ti: int) -> Rect2:
+	return Rect2(264.0 + float(ti) * 226.0, _ws_tree_row_y(bi), 202.0, 48.0)
+
+
 func _hover_workshop(local: Vector2) -> bool:
+	var prev_preset := ws_hover_preset
+	var prev_respec := ws_hover_respec
+	ws_hover_preset = -1
+	ws_hover_respec = false
 	if Rect2(1044, 116, 116, 42).has_point(local):
 		ws_row = -1
+		if prev_preset != -1 or prev_respec:
+			queue_redraw()
 		return true
 	if Rect2(138, 122, 134, 32).has_point(local) or Rect2(280, 122, 134, 32).has_point(local) or Rect2(422, 122, 134, 32).has_point(local):
+		if prev_preset != -1 or prev_respec:
+			queue_redraw()
 		return true
 	if ws_tab == 0:
-		if Rect2(136, 198, 496, 54).has_point(local):
+		if _ws_item_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 0
+			queue_redraw()
 			return true
-		if Rect2(648, 198, 496, 54).has_point(local):
+		if _ws_ult_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 1
+			queue_redraw()
+			return true
+		for pi in range(ProgressionManager.PRESET_ORDER.size()):
+			if _ws_preset_rect(pi).has_point(local):
+				ws_hover_preset = pi
+				queue_redraw()
+				return true
+		if _ws_respec_rect().has_point(local):
+			ws_hover_respec = true
+			queue_redraw()
 			return true
 		for bi in range(4):
-			var ry := 268.0 + float(bi) * 63.0
-			for ti in range(3):
-				var r := Rect2(292.0 + float(ti) * 288.0, ry, 252.0, 50.0)
-				if r.has_point(local):
+			for ti in range(4):
+				if _ws_tree_node_rect(bi, ti).has_point(local):
 					ws_row = 1 + bi
 					ws_col = ti
+					queue_redraw()
 					return true
+		if prev_preset != -1 or prev_respec:
+			queue_redraw()
 		return false
 	if ws_tab == 1:
 		var lists := [ProgressionManager.CORE_ITEMS, ProgressionManager.DROP_ITEMS, ProgressionManager.BOSS_ITEMS]
@@ -275,43 +323,69 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 		ws_tab = 0
 		ws_row = 0
 		ws_col = 0
+		ws_hover_preset = -1
+		ws_hover_respec = false
 		queue_redraw()
 		return &"tab"
 	if Rect2(280, 122, 134, 32).has_point(local):
 		ws_tab = 1
 		ws_row = 0
 		ws_col = 0
+		ws_hover_preset = -1
+		ws_hover_respec = false
 		queue_redraw()
 		return &"tab"
 	if Rect2(422, 122, 134, 32).has_point(local):
 		ws_tab = 2
 		ws_row = 0
 		ws_col = 0
+		ws_hover_preset = -1
+		ws_hover_respec = false
 		queue_redraw()
 		return &"tab"
 	if ws_tab == 0:
-		if Rect2(136, 198, 496, 54).has_point(local):
+		if _ws_item_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 0
+			ws_hover_preset = -1
+			ws_hover_respec = false
 			ProgressionManager.cycle_item(-1 if right_btn else 1)
 			queue_redraw()
 			return &"item"
-		if Rect2(648, 198, 496, 54).has_point(local):
+		if _ws_ult_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 1
+			ws_hover_preset = -1
+			ws_hover_respec = false
 			ProgressionManager.cycle_ultimate(-1 if right_btn else 1)
 			queue_redraw()
 			return &"ultimate"
+		for pi in range(ProgressionManager.PRESET_ORDER.size()):
+			if _ws_preset_rect(pi).has_point(local):
+				ws_hover_preset = pi
+				ws_hover_respec = false
+				if not right_btn:
+					ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[pi])
+				queue_redraw()
+				return &"build_preset"
+		if _ws_respec_rect().has_point(local):
+			ws_hover_preset = -1
+			ws_hover_respec = true
+			if not right_btn:
+				ProgressionManager.respec_tree()
+			queue_redraw()
+			return &"respec"
 		for bi in range(4):
 			var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
 			var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
-			var ry := 268.0 + float(bi) * 63.0
-			for ti in range(3):
-				var r := Rect2(292.0 + float(ti) * 288.0, ry, 252.0, 50.0)
-				if r.has_point(local):
+			for ti in range(nodes.size()):
+				if _ws_tree_node_rect(bi, ti).has_point(local):
 					ws_row = 1 + bi
 					ws_col = ti
-					ProgressionManager.unlock_node(nodes[ti])
+					ws_hover_preset = -1
+					ws_hover_respec = false
+					if not right_btn:
+						ProgressionManager.activate_tree_node(nodes[ti])
 					queue_redraw()
 					return &"tree"
 		return &""
@@ -709,7 +783,7 @@ func _draw_workshop(pad: bool) -> void:
 		var tcol: Color = tabs[ti][1]
 		UiAssets.draw_nine_slice(self, &"panel_scroll", tr, 5.0, tcol.lightened(0.18) if ws_tab == ti else Color(0.96, 0.92, 0.84, 0.94))
 		if ws_tab == ti:
-			UiAssets.draw_frame_tex(self, &"select_bracket", tr.grow(1.5), tcol)
+			UiAssets.draw_nine_slice(self, &"select_bracket", tr.grow(1.5), 5.0, tcol)
 		UiAssets.draw_icon(self, tabs[ti][2], Vector2(tr.position.x + 19.0, tr.get_center().y), 20.0, Color.WHITE)
 		_text(String(tabs[ti][0]), tr.get_center().x + 9.0, 143, 14, IVORY if ws_tab == ti else ink, _title, true)
 
@@ -733,54 +807,91 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 	var xp_cur := ProgressionManager.xp
 	var xp_req := ProgressionManager.xp_needed_for_next_level()
 	var pts := ProgressionManager.skill_points
-	UiAssets.draw_nine_slice(self, &"panel_scroll", Rect2(136, 160, 1008, 30), 5.0, Color(0.95, 0.90, 0.80, 0.95))
-	UiAssets.draw_icon(self, &"star", Vector2(154.0, 175.0), 19.0, Color.WHITE)
-	_text("悟剑 Lv.%d  （零数值膨胀 · 升级仅获招式点）" % lv, 168, 181, 14, ink, _title)
-	var xp_bar := Rect2(502, 168, 190, 14)
+	var enforce_tree := ProgressionManager.enforce_skill_tree
+	var gold_ink := Color("9a5d08")
+	var gold_rim := Color("c78618")
+
+	# Status Bar (y=158..186)
+	UiAssets.draw_nine_slice(self, &"panel_scroll", Rect2(136, 158, 1008, 28), 5.0, Color(0.95, 0.90, 0.80, 0.95))
+	UiAssets.draw_icon(self, &"star", Vector2(152.0, 172.0), 18.0, Color.WHITE)
+	var mode_txt := "悟剑 Lv.%d · 零数值膨胀" % lv if enforce_tree else "悟剑 Lv.%d · 自由演武可直接点亮宗师流派" % lv
+	_text(mode_txt, 166, 177, 13, ink, _title)
+	var xp_bar := Rect2(456, 166, 150, 12)
 	var xp_ratio := 1.0 if xp_req <= 0 else clampf(float(xp_cur) / float(xp_req), 0.0, 1.0)
 	UiAssets.draw_pixel_bar(self, &"bar_gold", &"bar_fill_gold", xp_bar, xp_ratio, Color(0.96, 0.88, 0.70), Color.WHITE)
-	var xp_lbl := "已满级" if xp_req <= 0 else "%d / %d XP" % [xp_cur, xp_req]
-	_text(xp_lbl, 702, 181, 12, muted)
+	var xp_lbl := "已满级" if xp_req <= 0 else "%d/%d XP" % [xp_cur, xp_req]
+	_text(xp_lbl, 614, 177, 12, muted)
 	var pt_col := red if pts > 0 else muted
-	UiAssets.draw_icon(self, &"tree", Vector2(822.0, 175.0), 19.0, Color.WHITE if pts > 0 else Color(0.75, 0.72, 0.68, 0.75))
-	_text("可用招式点: %d    (已习得 %d/12)" % [pts, ProgressionManager.get_unlocked_node_count()], 838, 181, 14, pt_col, _title)
+	UiAssets.draw_icon(self, &"tree", Vector2(740.0, 172.0), 18.0, Color.WHITE if pts > 0 else Color(0.75, 0.72, 0.68, 0.75))
+	var pts_txt := "可用招式点: %d   (已习得 %d/16)" % [pts, ProgressionManager.get_unlocked_node_count()]
+	if not enforce_tree:
+		pts_txt = "可用招式点: %d  (已习得 %d/16 · 宗师 %d/4)" % [pts, ProgressionManager.get_unlocked_node_count(), ProgressionManager.get_active_keystones().size()]
+	_text(pts_txt, 754, 177, 13, pt_col, _title)
 
-	# Row 0: I (Quick Item) & O (Replaceable Boss Ultimate) with real pixel slots & item/ult icons
-	var r0_focus := ws_row == 0
+	# Row 0: I (Quick Item) & O (Replaceable Boss Ultimate) (y=190..236)
+	var r0_focus := ws_row == 0 and ws_hover_preset < 0 and not ws_hover_respec
 	var item_id := ProgressionManager.equipped_item_id
 	var item_meta := ProgressionManager.get_item_meta(item_id)
 	var item_col: Color = item_meta.get("color", Color("54f0a8"))
-	var i_card := Rect2(136, 196, 496, 56)
+	var i_card := _ws_item_card_rect()
 	var i_sel := r0_focus and ws_col == 0
 	UiAssets.draw_nine_slice(self, &"panel_scroll", i_card, 6.0, Color(1.0, 0.88, 0.80, 0.96) if i_sel else Color(0.98, 0.94, 0.86, 0.95))
 	if i_sel:
-		UiAssets.draw_frame_tex(self, &"select_bracket", i_card.grow(2.0), red)
-	var i_cap := Rect2(144, 202, 44, 44)
+		UiAssets.draw_nine_slice(self, &"select_bracket", i_card.grow(2.0), 5.0, red)
+	var i_cap := Rect2(i_card.position.x + 7.0, i_card.position.y + 4.0, 38.0, 38.0)
 	UiAssets.draw_frame_tex(self, &"slot_dark", i_cap, Color.WHITE)
-	UiAssets.draw_icon(self, item_id, i_cap.get_center(), 32.0, Color.WHITE)
-	UiAssets.draw_frame_tex(self, &"select_round", i_cap, item_col)
-	_text("LB" if pad else "I", i_cap.position.x + 7.0, i_cap.position.y + 13.0, 11, item_col, _title)
-	_text("道具 · %s  (×%d)" % [String(item_meta["name"]), ProgressionManager.get_item_charges(item_id)], 198, 220, 16, red if i_sel else ink, _title)
-	_text(String(item_meta["tag"]) + "   ◀ 按 I / 切行囊 ▶", 198, 241, 12, jade_ink)
+	UiAssets.draw_icon(self, item_id, i_cap.get_center(), 28.0, Color.WHITE)
+	UiAssets.draw_nine_slice(self, &"select_round", i_cap, 5.0, item_col)
+	_text("LB" if pad else "I", i_cap.position.x + 6.0, i_cap.position.y + 12.0, 10, item_col, _title)
+	_text("道具 · %s  (×%d)" % [String(item_meta["name"]), ProgressionManager.get_item_charges(item_id)], 190, 210, 15, red if i_sel else ink, _title)
+	_text(String(item_meta["tag"]) + "   ◀ 按 I / 切行囊 ▶", 190, 228, 11, jade_ink)
 
 	var ult_id := ProgressionManager.equipped_ultimate_id
 	var ult_meta := ProgressionManager.get_ultimate_meta(ult_id)
 	var ult_col: Color = ult_meta.get("color", Color("ff4d6d"))
 	var unlocked_ults := ProgressionManager.get_unlocked_ultimates_list()
-	var o_card := Rect2(648, 196, 496, 56)
+	var o_card := _ws_ult_card_rect()
 	var o_sel := r0_focus and ws_col == 1
 	UiAssets.draw_nine_slice(self, &"panel_scroll", o_card, 6.0, Color(1.0, 0.88, 0.80, 0.96) if o_sel else Color(0.98, 0.94, 0.86, 0.95))
 	if o_sel:
-		UiAssets.draw_frame_tex(self, &"select_bracket", o_card.grow(2.0), red)
-	var o_cap := Rect2(656, 202, 44, 44)
+		UiAssets.draw_nine_slice(self, &"select_bracket", o_card.grow(2.0), 5.0, red)
+	var o_cap := Rect2(o_card.position.x + 7.0, o_card.position.y + 4.0, 38.0, 38.0)
 	UiAssets.draw_frame_tex(self, &"slot_dark", o_cap, Color.WHITE)
-	UiAssets.draw_icon(self, ult_id, o_cap.get_center(), 32.0, Color(1.0, 0.56, 0.64) if ult_id == &"ult_boss_swordmaster" else Color.WHITE)
-	UiAssets.draw_frame_tex(self, &"select_round", o_cap, ult_col)
-	_text("RB" if pad else "O", o_cap.position.x + 7.0, o_cap.position.y + 13.0, 11, ult_col, _title)
-	_text("必杀 · %s" % String(ult_meta["name"]), 710, 220, 16, red if o_sel else ink, _title)
-	_text("已解锁 %d/4 首领必杀   ◀ 按 O / 点击替换 ▶" % unlocked_ults.size(), 710, 241, 12, red if unlocked_ults.size() > 1 else muted)
+	UiAssets.draw_icon(self, ult_id, o_cap.get_center(), 28.0, Color(1.0, 0.56, 0.64) if ult_id == &"ult_boss_swordmaster" else Color.WHITE)
+	UiAssets.draw_nine_slice(self, &"select_round", o_cap, 5.0, ult_col)
+	_text("RB" if pad else "O", o_cap.position.x + 6.0, o_cap.position.y + 12.0, 10, ult_col, _title)
+	_text("必杀 · %s" % String(ult_meta["name"]), 702, 210, 15, red if o_sel else ink, _title)
+	_text("已解锁 %d/4 首领必杀   ◀ 按 O / 点击替换 ▶" % unlocked_ults.size(), 702, 228, 11, red if unlocked_ults.size() > 1 else muted)
 
-	# Rows 1..4: 4 Branches x 3 Tiers Visual Skill Tree (every branch & all 12 nodes have unique pixel-art icons!)
+	# Quick Build Preset Bar & [R] Respec Button (y=242..268)
+	_text("快切流派", 140, 260, 13, muted, _title)
+	for pi in range(ProgressionManager.PRESET_ORDER.size()):
+		var pid: StringName = ProgressionManager.PRESET_ORDER[pi]
+		var pmeta: Dictionary = ProgressionManager.BUILD_PRESETS[pid]
+		var pcol: Color = pmeta.get("color", gold_rim)
+		var pr := _ws_preset_rect(pi)
+		var is_active := ProgressionManager.active_preset_id == pid
+		var is_hov := ws_hover_preset == pi
+		var pill_tint := pcol.lerp(Color(1.0, 0.96, 0.86, 0.98), 0.70) if is_active else (Color(1.0, 0.93, 0.82, 0.98) if is_hov else Color(0.95, 0.90, 0.80, 0.92))
+		UiAssets.draw_nine_slice(self, &"panel_scroll", pr, 4.0, pill_tint)
+		if is_active:
+			UiAssets.draw_nine_slice(self, &"select_bracket", pr.grow(1.5), 5.0, pcol.darkened(0.20))
+		elif is_hov:
+			UiAssets.draw_nine_slice(self, &"select_round", pr, 5.0, pcol.darkened(0.15))
+		UiAssets.draw_icon(self, pmeta.get("icon", &"star"), Vector2(pr.position.x + 15.0, pr.get_center().y), 17.0, Color.WHITE)
+		var title_str := "[%d] %s" % [pi + 1, String(pmeta["name"])]
+		var title_w := _title.get_string_size(title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_text(title_str, pr.position.x + 27.0, pr.position.y + 18.0, 12, ink, _title)
+		_text(String(pmeta["tag"]), pr.position.x + 33.0 + title_w, pr.position.y + 18.0, 10, pcol.darkened(0.45) if is_active else muted)
+
+	var respec_r := _ws_respec_rect()
+	UiAssets.draw_nine_slice(self, &"button_key", respec_r, 4.0, Color(1.0, 0.86, 0.78, 0.96) if ws_hover_respec else Color(0.96, 0.89, 0.79, 0.92))
+	if ws_hover_respec:
+		UiAssets.draw_nine_slice(self, &"select_round", respec_r, 5.0, red)
+	UiAssets.draw_icon(self, &"reset", Vector2(respec_r.position.x + 17.0, respec_r.get_center().y), 15.0, Color.WHITE)
+	_text("[R] 洗点", respec_r.get_center().x + 8.0, respec_r.position.y + 18.0, 12, red, _title, true)
+
+	# Rows 1..4: 4 Branches x 4 Tiers Visual Skill Tree (y=274..520)
 	var detail_title := ""
 	var detail_desc := ""
 	var detail_extra := ""
@@ -788,63 +899,112 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 		var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
 		var b_meta: Dictionary = ProgressionManager.BRANCH_META[branch_id]
 		var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
-		var ry := 266.0 + float(bi) * 63.0
-		var row_focus := ws_row == 1 + bi
+		var ry := _ws_tree_row_y(bi)
+		var row_focus := ws_row == 1 + bi and ws_hover_preset < 0 and not ws_hover_respec
 		if row_focus:
-			UiAssets.draw_nine_slice(self, &"panel_scroll", Rect2(132, ry - 4.0, 1016, 58.0), 5.0, Color(1.0, 0.94, 0.82, 0.65))
-		var b_slot := Rect2(138.0, ry + 6.0, 38.0, 38.0)
+			UiAssets.draw_nine_slice(self, &"panel_scroll", Rect2(132, ry - 4.0, 1016, 56.0), 5.0, Color(1.0, 0.94, 0.82, 0.65))
+		var b_slot := Rect2(138.0, ry + 6.0, 36.0, 36.0)
 		UiAssets.draw_frame_tex(self, &"slot_dark", b_slot, Color.WHITE)
-		UiAssets.draw_icon(self, StringName("branch_" + String(branch_id)), b_slot.get_center(), 26.0, Color.WHITE)
-		UiAssets.draw_frame_tex(self, &"select_round", b_slot, b_meta.get("color", red))
-		_text(String(b_meta["name"]), 184, ry + 22, 15, red if row_focus else ink, _title)
-		_text(String(b_meta["tag"]), 184, ry + 42, 12, muted)
+		UiAssets.draw_icon(self, StringName("branch_" + String(branch_id)), b_slot.get_center(), 24.0, Color.WHITE)
+		UiAssets.draw_nine_slice(self, &"select_round", b_slot, 5.0, b_meta.get("color", red))
+		_text(String(b_meta.get("short", b_meta["name"])), 180, ry + 21, 14, red if row_focus else ink, _title)
+		_text(String(b_meta["tag"]), 180, ry + 40, 12, muted)
 
-		for ti in range(3):
+		for ti in range(nodes.size()):
 			var nid: StringName = nodes[ti]
 			var cfg: Dictionary = ProgressionManager.TREE_NODES[nid]
+			var is_keystone := bool(cfg.get("is_keystone", false))
 			var learned := ProgressionManager.is_node_unlocked(nid)
 			var can_learn := ProgressionManager.can_unlock_node(nid)
-			var card := Rect2(292.0 + float(ti) * 288.0, ry, 254.0, 50.0)
+			var keystone_active := is_keystone and ProgressionManager.has_keystone(nid)
+			var card := _ws_tree_node_rect(bi, ti)
 			var is_sel := row_focus and ws_col == ti
 
-			if ti < 2:
-				var line_col := jade_ink if learned else Color("8a786088")
-				var ly := ry + 25.0
-				draw_line(Vector2(card.end.x, ly), Vector2(card.end.x + 24.0, ly), line_col, 2.5 if learned else 1.5)
-				UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(card.end.x + 15.0, ly - 7.0, 16.0, 14.0), line_col)
+			if ti < nodes.size() - 1:
+				var next_id: StringName = nodes[ti + 1]
+				var gold_link := ti == 2 and (learned or (not enforce_tree and ProgressionManager.has_keystone(next_id)))
+				var line_col := gold_rim if gold_link else (jade_ink if learned else Color("8a786088"))
+				var ly := ry + 24.0
+				if gold_link:
+					draw_line(Vector2(card.end.x, ly), Vector2(card.end.x + 24.0, ly), Color(1.0, 0.84, 0.28, 0.45), 5.5)
+				draw_line(Vector2(card.end.x, ly), Vector2(card.end.x + 24.0, ly), line_col, 2.5 if (learned or gold_link) else 1.5)
+				UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(card.end.x + 10.0, ly - 7.0, 14.0, 14.0), line_col)
 
-			var card_mod := Color(0.84, 0.96, 0.86, 0.96) if learned else (Color(0.84, 0.96, 1.0, 0.96) if can_learn else Color(0.92, 0.88, 0.78, 0.88))
+			var card_mod := Color(0.92, 0.88, 0.78, 0.88)
+			if is_keystone:
+				if keystone_active:
+					card_mod = Color(1.0, 0.92, 0.62, 0.98)
+				elif not enforce_tree or can_learn:
+					card_mod = Color(1.0, 0.95, 0.78, 0.96)
+				else:
+					card_mod = Color(0.95, 0.89, 0.74, 0.90)
+			else:
+				card_mod = Color(0.84, 0.96, 0.86, 0.96) if learned else (Color(0.84, 0.96, 1.0, 0.96) if can_learn else Color(0.92, 0.88, 0.78, 0.88))
 			if is_sel:
-				card_mod = Color(1.0, 0.88, 0.78, 0.98)
+				card_mod = Color(1.0, 0.90, 0.74, 0.98) if is_keystone else Color(1.0, 0.88, 0.78, 0.98)
 			UiAssets.draw_nine_slice(self, &"panel_scroll", card, 5.0, card_mod)
+
 			if is_sel:
-				UiAssets.draw_frame_tex(self, &"select_bracket", card.grow(2.0), red)
+				UiAssets.draw_nine_slice(self, &"select_bracket", card.grow(2.0), 5.0, red)
+			elif is_keystone:
+				if keystone_active:
+					UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, gold_rim)
+				elif not enforce_tree or can_learn:
+					UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, Color("b87a1e"))
 			elif learned:
-				UiAssets.draw_frame_tex(self, &"select_round", card, jade_ink)
+				UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, jade_ink)
 			elif can_learn:
-				UiAssets.draw_frame_tex(self, &"select_round", card, cyan_ink)
+				UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, cyan_ink)
 
-			# Pixel Skill Icon Slot inside each Skill Tree node card!
-			var n_slot := Rect2(card.position.x + 6.0, card.position.y + 6.0, 38.0, 38.0)
-			UiAssets.draw_frame_tex(self, &"slot_dark", n_slot, Color.WHITE if (learned or can_learn) else Color(0.65, 0.65, 0.70, 0.82))
-			UiAssets.draw_icon(self, nid, n_slot.get_center(), 28.0, Color.WHITE if (learned or can_learn) else Color(0.62, 0.62, 0.68, 0.65))
-			if learned:
-				UiAssets.draw_frame_tex(self, &"ui_check", Rect2(n_slot.end.x - 12.0, n_slot.position.y - 2.0, 14.0, 12.0), Color.WHITE)
+			var n_slot := Rect2(card.position.x + 5.0, card.position.y + 6.0, 36.0, 36.0)
+			var slot_lit := keystone_active or learned or can_learn or (is_keystone and not enforce_tree)
+			UiAssets.draw_frame_tex(self, &"slot_dark", n_slot, Color.WHITE if slot_lit else Color(0.65, 0.65, 0.70, 0.82))
+			UiAssets.draw_icon(self, nid, n_slot.get_center(), 26.0, Color.WHITE if slot_lit else Color(0.62, 0.62, 0.68, 0.65))
+			if keystone_active or (not is_keystone and learned):
+				UiAssets.draw_frame_tex(self, &"ui_check", Rect2(n_slot.end.x - 11.0, n_slot.position.y - 2.0, 13.0, 11.0), Color.WHITE)
+			if is_keystone:
+				UiAssets.draw_icon(self, &"star", Vector2(card.end.x - 11.0, card.position.y + 11.0), 14.0, Color.WHITE if keystone_active else Color(0.92, 0.78, 0.44, 0.78))
 
-			var status_txt := "已习得" if learned else ("可学 %d点" % int(cfg["cost"]) if can_learn else ("前置·%d点" % int(cfg["cost"]) if cfg["parent"] != &"" and not ProgressionManager.is_node_unlocked(cfg["parent"]) else "需 %d点" % int(cfg["cost"])))
-			var st_col := jade_ink if learned else (red if can_learn else muted)
-			_text(String(cfg["name"]), card.position.x + 50, card.position.y + 20, 14, ink if (learned or can_learn or is_sel) else muted, _title)
-			_text(String(cfg["input"]), card.position.x + 50, card.position.y + 40, 12, red if (learned or can_learn) else muted)
-			var sw := _body.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			_text(status_txt, card.end.x - sw - 7.0, card.position.y + 40, 11, st_col)
+			var status_txt := ""
+			var st_col := muted
+			if is_keystone and not enforce_tree:
+				status_txt = "已激活" if keystone_active else "宗师·点击启用"
+				st_col = jade_ink if keystone_active else gold_ink
+			else:
+				status_txt = "已习得" if learned else ("可学 %d点" % int(cfg["cost"]) if can_learn else ("前置·%d点" % int(cfg["cost"]) if cfg["parent"] != &"" and not ProgressionManager.is_node_unlocked(cfg["parent"]) else "需 %d点" % int(cfg["cost"])))
+				st_col = jade_ink if learned else (red if can_learn else muted)
+
+			_text(String(cfg["name"]), card.position.x + 46.0, card.position.y + 19.0, 13, (gold_ink if is_keystone and keystone_active else ink) if (slot_lit or is_sel) else muted, _title)
+			_text(String(cfg["input"]), card.position.x + 46.0, card.position.y + 39.0, 10, (gold_ink if is_keystone else red) if slot_lit else muted)
+			var sw := _body.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			_text(status_txt, card.end.x - sw - 5.0, card.position.y + 39.0, 10, st_col)
 
 			if is_sel:
-				detail_title = "%s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
-				detail_desc = String(cfg["desc"])
-				detail_extra = "已习得" if learned else ("按 Enter / 左键消耗 %d 点习得" % int(cfg["cost"]) if can_learn else "需先习得前置节点或升级获取招式点")
+				if is_keystone:
+					detail_title = "★ 宗师核心 · %s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
+					detail_desc = String(cfg["desc"])
+					if not enforce_tree:
+						detail_extra = "自由演武已激活 · 按 Enter / 左键关闭该宗师流派" if keystone_active else "自由演武免点直启 · 按 Enter / 左键点亮宗师流派"
+					else:
+						detail_extra = "已习得 · 宗师核心生效中" if learned else ("按 Enter / 左键消耗 %d 点习得宗师核心" % int(cfg["cost"]) if can_learn else "需先习得本支三阶招式并持有 %d 招式点" % int(cfg["cost"]))
+				else:
+					detail_title = "%s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
+					detail_desc = String(cfg["desc"])
+					detail_extra = "已习得" if learned else ("按 Enter / 左键消耗 %d 点习得" % int(cfg["cost"]) if can_learn else "需先习得前置节点或升级获取招式点")
 
-	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
-	if r0_focus:
+	# Bottom Detail Panel (y=528..602)
+	draw_line(Vector2(138, 522), Vector2(1142, 522), Color("976f45"))
+	if ws_hover_preset >= 0 and ws_hover_preset < ProgressionManager.PRESET_ORDER.size():
+		var hpid: StringName = ProgressionManager.PRESET_ORDER[ws_hover_preset]
+		var hpmeta: Dictionary = ProgressionManager.BUILD_PRESETS[hpid]
+		detail_title = "快切流派 [%d] · %s" % [ws_hover_preset + 1, String(hpmeta["name"])]
+		detail_desc = String(hpmeta["tag"])
+		detail_extra = "按 %d 或左键一键套用（自由演武点亮双宗师核心，首章按顺序自动配点）" % (ws_hover_preset + 1)
+	elif ws_hover_respec:
+		detail_title = "重置洗点 [R]"
+		detail_desc = "退还全部招式点并重置当前构筑树（自由演武同时清空宗师核心）"
+		detail_extra = "随时零损耗洗点 · 按 R 或左键执行"
+	elif r0_focus:
 		if ws_col == 0:
 			detail_title = "I 键道具 · %s" % String(item_meta["name"])
 			detail_desc = String(item_meta["desc"])
@@ -859,13 +1019,13 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 					break
 			detail_extra = "剑意满 100% 释放" + ("" if next_locked.is_empty() else " · 下一个解锁：" + next_locked)
 	if detail_title.is_empty():
-		detail_title = "基础招式天生自带：J·J·J / J·K 挑空 / K 重斩 / 空 J·J / 瞬步刺 / 极限一闪"
-		detail_desc = "选择树节点按 Enter 研习高段数招式 · 升级不膨胀数值"
-	_text("%s   |   %s" % [detail_title, detail_desc], 640, 550, 15, ink, _body, true)
+		detail_title = "四支四阶武学构筑（16 节点含 4 宗师核心）"
+		detail_desc = "基础招式天生自带 · 按 1/2/3 快切流派 · 升级绝不膨胀数值"
+	_text("%s   |   %s" % [detail_title, detail_desc], 640, 548, 14, ink, _body, true)
 	if not detail_extra.is_empty():
-		_text(detail_extra, 640, 571, 13, red, _body, true)
-	var ws_hint := "↑↓←→ 选节点   A 研习/切换   Start/B 返回" if pad else "↑↓←→ 选节点   Enter/J 研习   I/O 快切   R 洗点   Tab 切行囊/连段   Esc/C 返回"
-	_text(ws_hint, 640, 593, 13, muted, _body, true)
+		_text(detail_extra, 640, 570, 13, red, _body, true)
+	var ws_hint := "↑↓←→ 选节点   A 研习/启用   Start/B 返回" if pad else "↑↓←→ 选节点   Enter/J 研习/启用   1/2/3 快切流派   I/O 切技   R 洗点   Tab 切页   Esc/C 返回"
+	_text(ws_hint, 640, 594, 12, muted, _body, true)
 
 
 func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color, jade_ink: Color) -> void:
