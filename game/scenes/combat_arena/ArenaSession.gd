@@ -24,6 +24,8 @@ var _boss_rush_checkpoint := {}
 var _retry_boss_rush := false
 var _ink: InkRecorder
 var _sealed_scroll: InkScrollDoc = null
+var _maps_origin_page: int = Page.TITLE
+var _maps_origin_index: int = 4
 
 
 func _ready() -> void:
@@ -382,6 +384,32 @@ func _settings() -> void:
 	_open(Page.SETTINGS)
 
 
+func _open_map_select() -> void:
+	if menu.page in [Page.TITLE, Page.PAUSE]:
+		_maps_origin_page = menu.page
+		_maps_origin_index = 4 if menu.page == Page.TITLE else 0
+	_open(Page.MAP_SELECT, ArenaMapLibrary.map_index(ArenaMapLibrary.get_selected_id()))
+
+
+func _confirm_map_selection() -> void:
+	if menu.page != Page.MAP_SELECT or menu.selected < 0 or menu.selected >= menu.options.size():
+		return
+	var map_id := StringName(String(menu.options[menu.selected][1]))
+	if ArenaMapLibrary.select_map(map_id):
+		arena.apply_selected_battlefield_map()
+	_open(_maps_origin_page, _maps_origin_index)
+
+
+func _handle_map_select_key(key: Key) -> void:
+	if key in [KEY_ESCAPE, KEY_BACKSPACE]:
+		_back()
+	elif key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D, KEY_UP, KEY_W, KEY_DOWN, KEY_S, KEY_M]:
+		menu.navigate_map(key)
+		menu.queue_redraw()
+	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_J]:
+		_confirm_map_selection()
+
+
 func _back() -> void:
 	match menu.page:
 		Page.SCROLL, Page.WORKSHOP, Page.SETTINGS:
@@ -396,6 +424,8 @@ func _back() -> void:
 			_change(Page.TITLE)
 		Page.QUIT:
 			_open(Page.TITLE, 7)
+		Page.MAP_SELECT:
+			_open(_maps_origin_page, _maps_origin_index)
 
 
 func _accept() -> void:
@@ -414,6 +444,8 @@ func _accept() -> void:
 			_change(Page.BATTLE, 9)
 		"boss_select":
 			_open(Page.BOSS_RUSH)
+		"map_select":
+			_open_map_select()
 		"boss_rush":
 			_change(Page.BATTLE, 10)
 		"boss_solo_0":
@@ -555,12 +587,21 @@ func _input(event: InputEvent) -> void:
 		return
 	if menu.page == Page.SETTINGS:
 		_handle_settings_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if menu.page == Page.MAP_SELECT:
+		_handle_map_select_key(key)
+		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_P and menu.page == Page.RESULT:
 		_export_ink_scroll()
 		return
 	var combat_bound := is_fighting() and SettingsManager.find_action_for_key(key) != &""
-	if key == SettingsManager.get_bound_key(&"cycle_item") and is_fighting():
+	if key == KEY_M and menu.page in [Page.TITLE, Page.PAUSE]:
+		_open_map_select()
+	elif key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+		_workshop()
+	elif key == SettingsManager.get_bound_key(&"cycle_item") and is_fighting():
 		var next_item := ProgressionManager.cycle_item(1, true)
 		var imeta := ProgressionManager.get_item_meta(next_item)
 		var cat_lbl := "一次性场景奇物" if imeta.get("category", &"core") == &"drop" else ("首领专属道具" if imeta.get("category", &"core") == &"boss" else "常备道具")

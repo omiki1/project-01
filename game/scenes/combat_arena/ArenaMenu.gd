@@ -1,7 +1,7 @@
 class_name ArenaMenu
 extends Control
 
-enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS }
+enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT }
 const TITLE_ART := preload("res://assets/arena/title.png")
 const SCROLL_ART := preload("res://assets/arena/scroll.png")
 const INK := Color("080e1c")
@@ -9,7 +9,8 @@ const IVORY := Color("fff1d1")
 const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
 const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭", "三圣连战", "焚灯守·铁岳", "巡天鸦·归羽", "浪人剑圣·绯月"]
-const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["退出游戏", "quit"]]
+const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["战场舆图", "map_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["退出游戏", "quit"]]
+const MAP_CARD_SIZE := Vector2(326.0, 196.0)
 const HEAVY := {"name": "重斩三连", "kb": "K·K·K", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 const BOSS_RUSH_INFO := [
 	{
@@ -74,6 +75,7 @@ var _clock := 0.0
 var _title := SystemFont.new()
 var _body := SystemFont.new()
 var _numbers := SystemFont.new()
+var _map_previews: Dictionary = {}
 
 
 func _ready() -> void:
@@ -85,6 +87,12 @@ func _ready() -> void:
 	_body.font_names = ["Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Microsoft YaHei UI", "PingFang SC"]
 	_body.font_weight = 600
 	_numbers.font_names = ["Georgia", "Times New Roman", "DejaVu Serif"]
+	for map_id: StringName in ArenaMapLibrary.MAP_ORDER:
+		var preview_path := String(ArenaMapLibrary.get_map(map_id).get("preview", ""))
+		if ResourceLoader.exists(preview_path):
+			var preview: Resource = load(preview_path)
+			if preview is Texture2D:
+				_map_previews[map_id] = preview as Texture2D
 	scroll_preview = InkScrollView.new()
 	scroll_preview.visible = false
 	add_child(scroll_preview)
@@ -148,6 +156,10 @@ func open(next: Page, index: int, mode: int) -> void:
 			pass
 		Page.QUIT:
 			options = [["留在演武场", "back"], ["确认退出", "exit"]]
+		Page.MAP_SELECT:
+			for map_id: StringName in ArenaMapLibrary.MAP_ORDER:
+				var map_def := ArenaMapLibrary.get_map(map_id)
+				options.append([String(map_def["title"]), String(map_id)])
 		Page.RESULT:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
 			if mode == 9:
@@ -186,9 +198,10 @@ func _origin() -> Vector2:
 
 func _option_rect(i: int) -> Rect2:
 	match page:
-		Page.TITLE: return Rect2(94, 266 + i * 44, 360, 40)
+		Page.TITLE: return Rect2(94, 260 + i * 40, 360, 37)
 		Page.MODES: return Rect2(94, 206 + i * 54, 320, 46)
 		Page.BOSS_RUSH: return Rect2(94, 244 + i * 57, 430, 50)
+		Page.MAP_SELECT: return _map_card_rect(i)
 		Page.RESULT: return Rect2(72 + i * 177, 494, 164, 50)
 		Page.QUIT: return Rect2(480, 325 + i * 70, 320, 56)
 		_: return Rect2(480, 212 + i * 50, 320, 44)
@@ -196,6 +209,12 @@ func _option_rect(i: int) -> Rect2:
 
 func hover(pos: Vector2) -> bool:
 	var local := pos - _origin()
+	if page == Page.MAP_SELECT:
+		for i in range(options.size()):
+			if _map_card_rect(i).has_point(local):
+				selected = i
+				return true
+		return false
 	if page == Page.SCROLL:
 		return Rect2(1050, 115, 105, 52).has_point(local)
 	if page == Page.WORKSHOP:
@@ -236,6 +255,35 @@ func _ws_tree_node_rect(bi: int, ti: int) -> Rect2:
 func clear_workshop_hover() -> void:
 	ws_hover_preset = -1
 	ws_hover_respec = false
+
+
+func _map_card_rect(i: int) -> Rect2:
+	var col := i % 2
+	var row := i / 2
+	return Rect2(82.0 + float(col) * 340.0, 232.0 + float(row) * 208.0, MAP_CARD_SIZE.x, MAP_CARD_SIZE.y)
+
+
+func navigate_map(key: Key) -> void:
+	if page != Page.MAP_SELECT or options.is_empty():
+		return
+	var count := options.size()
+	var col := selected % 2
+	var row := selected / 2
+	match key:
+		KEY_LEFT, KEY_A:
+			col = posmod(col - 1, 2)
+		KEY_RIGHT, KEY_D:
+			col = posmod(col + 1, 2)
+		KEY_UP, KEY_W:
+			row = posmod(row - 1, 2)
+		KEY_DOWN, KEY_S:
+			row = posmod(row + 1, 2)
+		KEY_M:
+			selected = posmod(selected + 1, count)
+			return
+		_:
+			return
+	selected = clampi(row * 2 + col, 0, count - 1)
 
 
 func _hover_workshop(local: Vector2) -> bool:
@@ -456,10 +504,147 @@ func _rule(center: Vector2, width: float) -> void:
 	_diamond(center, 3, INK)
 
 
+func _draw_title_map_badge() -> void:
+	var cur := ArenaMapLibrary.get_selected_map()
+	var accent: Color = cur.get("accent", GOLD)
+	var x := 116.0
+	var y := 640.0
+	_diamond(Vector2(x, y - 5.0), 3.2, accent)
+	var badge := "当前舆图 · %s" % String(cur["title"])
+	_text(badge, x + 12.0, y, 14, Color("c3d4dc"), _body)
+	var bw := _body.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_text("M", x + bw + 68.0, y, 12, accent, _numbers)
+	_text("切换", x + bw + 84.0, y, 13, Color("93a9b8"), _body)
+
+
+func _draw_map_select_header() -> void:
+	_text("B A T T L E F I E L D   A T L A S", 97, 95, 13, GOLD, _numbers)
+	_text("战场舆图", 90, 154, 62, IVORY, _title)
+	_text("四境天候实时流转  ·  择一境而战", 97, 190, 17, GOLD, _body)
+	_rule(Vector2(300, 213), 418)
+	var summary := "4 境可选  ·  3 境新增动态天候"
+	var sw := _body.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_text(summary, 1198.0 - sw, 191, 14, Color("a9c2cb"), _body)
+
+
+func _draw_map_select_content(_pad: bool) -> void:
+	for i in range(options.size()):
+		_draw_map_card(i)
+	_draw_map_detail()
+
+
+func _draw_map_card(i: int) -> void:
+	var card := _map_card_rect(i)
+	if i < 0 or i >= options.size():
+		return
+	var map_id := StringName(String(options[i][1]))
+	var def := ArenaMapLibrary.get_map(map_id)
+	var accent: Color = def.get("accent", GOLD)
+	var focused := selected == i
+	var active := ArenaMapLibrary.get_selected_id() == map_id
+
+	draw_rect(Rect2(card.position + Vector2(3.0, 4.0), card.size), Color(0.0, 0.0, 0.0, 0.34))
+	draw_rect(card, Color("091522f2") if focused else Color("091421e6"))
+	draw_rect(card, Color(accent, 0.50 if focused else 0.24), false, 1.2)
+	var preview_rect := Rect2(card.position.x + 4.0, card.position.y + 4.0, card.size.x - 8.0, 156.0)
+	var tex: Texture2D = _map_previews.get(map_id, TITLE_ART) as Texture2D
+	var mod := Color.WHITE if focused or active else Color(0.80, 0.84, 0.90, 0.92)
+	draw_texture_rect(tex, preview_rect, false, mod)
+	draw_rect(preview_rect, Color(accent, 0.62 if focused else 0.25), false, 1.0)
+	# Index seal in the preview's top-left corner.
+	var chip := Rect2(preview_rect.position + Vector2(8.0, 8.0), Vector2(36.0, 23.0))
+	draw_rect(chip, Color("050a13d9"))
+	draw_rect(chip, Color(accent, 0.76), false, 1.0)
+	_text("%02d" % (i + 1), chip.position.x + 7.0, chip.position.y + 16.0, 13, accent, _numbers)
+	if active:
+		var stamp := Rect2(preview_rect.end.x - 76.0, preview_rect.position.y + 8.0, 68.0, 23.0)
+		draw_rect(stamp, Color(accent.r * 0.24, accent.g * 0.24, accent.b * 0.26, 0.96))
+		draw_rect(stamp, Color(accent, 0.88), false, 1.0)
+		_text("当前使用" if not focused else "● 当前使用", stamp.get_center().x, stamp.position.y + 16.0, 12, Color(accent.lightened(0.24), 0.98), _body, true)
+	_text(String(def["title"]), card.position.x + 13.0, card.position.y + 183.0, 23, IVORY if focused or active else Color("d4dce5"), _title)
+	var tag := String(def["tag"])
+	var tw := _body.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	_text(tag, card.end.x - tw - 11.0, card.position.y + 182.0, 12, accent if focused or active else Color("8fa5b8"), _body)
+	draw_line(Vector2(card.position.x + 10.0, card.end.y - 5.0), Vector2(card.end.x - 10.0, card.end.y - 5.0), Color(accent, 0.82 if focused else 0.26), 1.5)
+	if focused:
+		_draw_map_corner_frame(card.grow(2.0), GOLD, 13.0, 2.0)
+	elif active:
+		_draw_map_corner_frame(card.grow(1.0), Color(accent, 0.68), 8.0, 1.3)
+
+
+func _draw_map_corner_frame(rect: Rect2, color: Color, arm: float, thick: float) -> void:
+	# Crisp map-atlas framing drawn in vector: readable at any window size, unlike
+	# stretching a 32px bracket sprite across a whole preview card.
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var x1 := rect.end.x
+	var y1 := rect.end.y
+	draw_line(Vector2(x0 + arm, y0), Vector2(x1 - arm, y0), Color(color, color.a * 0.30), 1.0)
+	draw_line(Vector2(x0 + arm, y1), Vector2(x1 - arm, y1), Color(color, color.a * 0.30), 1.0)
+	draw_line(Vector2(x0, y0 + arm), Vector2(x0, y1 - arm), Color(color, color.a * 0.30), 1.0)
+	draw_line(Vector2(x1, y0 + arm), Vector2(x1, y1 - arm), Color(color, color.a * 0.30), 1.0)
+	var corners: Array = [[x0, y0, 1.0, 1.0], [x1, y0, -1.0, 1.0], [x0, y1, 1.0, -1.0], [x1, y1, -1.0, -1.0]]
+	for c: Array in corners:
+		var p := Vector2(float(c[0]), float(c[1]))
+		var hx := float(c[2])
+		var hy := float(c[3])
+		draw_line(p, p + Vector2(arm * hx, 0.0), color, thick, true)
+		draw_line(p, p + Vector2(0.0, arm * hy), color, thick, true)
+		draw_rect(Rect2(p + Vector2(2.5 * hx, 2.5 * hy), Vector2(2.5, 2.5)), color)
+
+
+func _draw_map_detail() -> void:
+	if selected < 0 or selected >= options.size():
+		return
+	var map_id := StringName(String(options[selected][1]))
+	var def := ArenaMapLibrary.get_map(map_id)
+	var accent: Color = def.get("accent", GOLD)
+	var active := ArenaMapLibrary.get_selected_id() == map_id
+	var panel := Rect2(756.0, 224.0, 442.0, 424.0)
+	draw_rect(Rect2(panel.position + Vector2(4.0, 5.0), panel.size), Color(0.0, 0.0, 0.0, 0.34))
+	draw_rect(panel, Color("091522f2"))
+	draw_rect(panel, Color(accent, 0.34), false, 1.2)
+	_draw_map_corner_frame(panel.grow(1.5), Color(accent, 0.88), 15.0, 1.8)
+	draw_line(Vector2(panel.position.x + 20.0, panel.position.y + 9.0), Vector2(panel.position.x + 20.0, panel.end.y - 9.0), Color(accent, 0.74), 2.0)
+
+	var x := panel.position.x + 34.0
+	var right := panel.end.x - 22.0
+	# Tag pill and live-use state.
+	var tag := String(def["tag"])
+	var tw := _body.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	draw_rect(Rect2(x, panel.position.y + 16.0, tw + 22.0, 25.0), Color(accent.r * 0.16, accent.g * 0.16, accent.b * 0.19, 0.86))
+	draw_rect(Rect2(x, panel.position.y + 16.0, tw + 22.0, 25.0), Color(accent, 0.72), false, 1.0)
+	_text(tag, x + 11.0, panel.position.y + 34.0, 13, accent.lightened(0.22), _body)
+	if active:
+		var live := "● 当前战场"
+		var lw := _body.get_string_size(live, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		_text(live, right - lw, panel.position.y + 34.0, 13, accent.lightened(0.22), _body)
+
+	_text(String(def["title"]), x - 2.0, panel.position.y + 78.0, 43, accent.lightened(0.20), _title)
+	_text(String(def["subtitle"]), x, panel.position.y + 106.0, 16, Color("d7e1e8"), _body)
+	draw_line(Vector2(x, panel.position.y + 120.0), Vector2(right, panel.position.y + 120.0), Color(accent, 0.44), 1.5)
+
+	var next_y := _wrap_map_text(String(def["desc"]), x, panel.position.y + 146.0, 14, Color("e1e7ec"), 25)
+	var feature_title_y := maxf(panel.position.y + 207.0, next_y + 8.0)
+	_diamond(Vector2(x - 9.0, feature_title_y - 5.0), 3.1, accent)
+	_text("天 候 动 态", x, feature_title_y, 15, accent.lightened(0.12), _title)
+	var list_y := feature_title_y + 25.0
+	for raw_feature: Variant in def["features"]:
+		_diamond(Vector2(x + 4.0, list_y - 5.0), 2.8, accent)
+		_text(String(raw_feature), x + 17.0, list_y, 14, Color("d6e0e8"), _body)
+		list_y += 25.0
+
+	var src_y := panel.end.y - 58.0
+	draw_line(Vector2(x, src_y - 17.0), Vector2(right, src_y - 17.0), Color(accent, 0.22), 1.0)
+	_wrap_map_text("来源 · " + String(def["source"]), x, src_y, 12, Color("91a7b8"), 32)
+	if not bool(def.get("is_custom", false)):
+		_text("→ 其它三境：竹雾灵萤 / 赤金余烬 / 苍雷骤雨", x, panel.end.y - 14.0, 11, Color("91a7b8"), _body)
+
+
 func _draw() -> void:
 	var pad := CombatDirector.last_input_device == &"gamepad"
 	var screen := Rect2(Vector2.ZERO, size)
-	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT]:
+	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT]:
 		_draw_title_art()
 	elif page not in [Page.BATTLE, Page.FINISH]:
 		if page in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
@@ -467,6 +652,8 @@ func _draw() -> void:
 		draw_rect(screen, Color("040917bb"))
 	if page == Page.BOSS_RUSH:
 		draw_rect(screen, Color("04091766"))
+	elif page == Page.MAP_SELECT:
+		draw_rect(screen, Color("040916cc"))
 	if page == Page.QUIT:
 		draw_rect(screen, Color("040917aa"))
 	draw_set_transform(_origin())
@@ -476,6 +663,7 @@ func _draw() -> void:
 			_text("月夜演武", 89, 228, 98, IVORY, _title)
 			_stamp(Vector2(492, 159))
 			_rule(Vector2(308, 250), 397)
+			_draw_title_map_badge()
 		Page.MODES:
 			_text("自由演武", 99, 153, 62, IVORY, _title)
 			_rule(Vector2(254, 185), 300)
@@ -488,6 +676,8 @@ func _draw() -> void:
 			_text("暂 停", 640, 146, 58, IVORY, _title, true)
 			_text(MODES[_mode] + "    ·    " + _duration(), 640, 178, 18, GOLD, _body, true)
 			_rule(Vector2(640, 198), 356)
+			var pause_map := ArenaMapLibrary.get_selected_map()
+			_text("M  切换战场舆图   ·   当前：%s" % String(pause_map["title"]), 640, 602, 15, Color("a9c5c9"), _body, true)
 		Page.QUIT:
 			_text("退出游戏？", 640, 251, 45, IVORY, _title, true)
 			_rule(Vector2(640, 284), 340)
@@ -499,6 +689,8 @@ func _draw() -> void:
 			_draw_workshop(pad)
 		Page.SETTINGS:
 			_draw_settings(pad)
+		Page.MAP_SELECT:
+			_draw_map_select_header()
 		Page.BATTLE:
 			if room_banner_time > 0.0 and not room_banner_title.is_empty():
 				var ba := minf(1.0, minf(room_banner_time * 2.2, (2.4 - room_banner_time) * 4.5))
@@ -509,8 +701,11 @@ func _draw() -> void:
 				_text(message, 640, 145, 32, Color(GOLD, minf(wave_time * 5, 1)), _title, true)
 		Page.FINISH:
 			_draw_cinema(pad)
-	for i in range(options.size()):
-		_draw_option(i)
+	if page == Page.MAP_SELECT:
+		_draw_map_select_content(pad)
+	else:
+		for i in range(options.size()):
+			_draw_option(i)
 	if not options.is_empty():
 		var hint := "方向键  选择       A  确认       B  返回" if pad else "↑  ↓   选择       Enter   确认       Esc   返回"
 		if page == Page.TITLE:
@@ -519,13 +714,21 @@ func _draw() -> void:
 			hint = "方向键  选择   A 确认   B 返回" if pad else "↑  ↓   选择       Enter   确认       Esc   返回"
 		elif page == Page.RESULT:
 			hint = "←  →   选择       A   确认       B   返回" if pad else "←  →   选择       Enter   确认       Esc   返回"
+		elif page == Page.MAP_SELECT:
+			hint = "方向键  浏览      A  选用      B  返回      仅换景，不改判定与数值" if pad else "← → ↑ ↓  浏览      Enter / 左键  选用      Esc / 右键  返回      仅换景，不改判定与数值"
+			_text(hint, 640, 666, 15, Color("c3cfe2"), _body, true)
+			draw_set_transform(Vector2.ZERO)
+			if wipe > 0:
+				_draw_wipe()
+			return
 		var centered := page not in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
-		_text(hint, 640 if centered else 109, 655, 16, Color("c3cfe2"), _body, centered)
+		var hint_y := 662.0 if page == Page.TITLE else 655.0
+		_text(hint, 640 if centered else 109, hint_y, 16, Color("c3cfe2"), _body, centered)
 	if bgm_ref != null and page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.PAUSE, Page.RESULT]:
 		var bgm_caption := "♪ 配乐静音   [F7 恢复]" if bgm_ref.is_muted else ("♪ %s   [F6 切歌 · F7 静音]" % bgm_ref.get_track_label())
 		var bw := _body.get_string_size(bgm_caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var bx := 1184.0 - bw
-		var by := 690.0 if page in [Page.PAUSE, Page.RESULT] else 655.0
+		var by := 690.0 if page in [Page.TITLE, Page.PAUSE, Page.RESULT] else 655.0
 		_text(bgm_caption, bx, by, 14, Color("8ea2b8") if bgm_ref.is_muted else GOLD, _body, false)
 	draw_set_transform(Vector2.ZERO)
 	if wipe > 0:
@@ -566,6 +769,31 @@ func _wrap_text(value: String, x: float, y: float, px: int, tint: Color, max_cha
 		while end < value.length() and punct.find(value.substr(end, 1)) >= 0:
 			end += 1
 		_text(value.substr(cursor, end - cursor), x, yy, px, tint, font)
+		cursor = end
+		yy += float(px) + 7.0
+	return yy
+
+
+func _wrap_map_text(value: String, x: float, y: float, px: int, tint: Color, max_chars: int) -> float:
+	# Word-aware wrap for bilingual atlas prose: CJK breaks by glyph, Latin by
+	# word/hyphen so source titles never split in the middle of an English word.
+	var soft_breaks := " \t-–—/·，。；：、！？）》"
+	var cursor := 0
+	var yy := y
+	var length := value.length()
+	while cursor < length:
+		var end := mini(cursor + max_chars, length)
+		if end < length:
+			var floor_idx := maxi(cursor + 4, end - 12)
+			for probe in range(end, floor_idx - 1, -1):
+				if soft_breaks.find(value.substr(probe - 1, 1)) >= 0:
+					end = probe
+					break
+		while end < length and value.substr(end, 1) == " ":
+			end += 1
+		var line := value.substr(cursor, end - cursor).strip_edges()
+		if not line.is_empty():
+			_text(line, x, yy, px, tint)
 		cursor = end
 		yy += float(px) + 7.0
 	return yy
@@ -645,7 +873,7 @@ func _draw_option(i: int) -> void:
 	else:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.75, 0.78, 0.88, 0.62))
 	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
-	var font_size := 20 if page == Page.RESULT else (26 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if title_option else 24)))
+	var font_size := 20 if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if title_option else 24)))
 	var x := left + 54 if title_option else center.x
 	_text(options[i][0], x, y + 9, font_size, IVORY if focus else Color("d8dde4"), _title, not title_option)
 

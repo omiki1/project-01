@@ -1206,3 +1206,11 @@ func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 		player.ultimate_gauge = 100.0
 		camera_rig.snap_to_target()
 		spawn_wave(_current_wave, update_bgm)
+	apply_selected_battlefield_map()
+
+
+func apply_selected_battlefield_map() -> void:
+	## Switches only the environment presentation. Combatants, room geometry,
+	## time scale, hazards and progression are intentionally left untouched.
+	if arena_grid != null:
+		arena_grid.refresh_battlefield_map()

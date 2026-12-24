@@ -1,0 +1,763 @@
+class_name ArenaMapBackdrop
+extends Node2D
+
+## World-space renderer for the selectable dynamic battlefields.
+## The default moonlit arena stays owned by ArenaGridOverlay. Custom maps draw
+## palette-matched deck / props plus animated weather in this layer, while the
+## painted sky and its shader live on an ArenaGridOverlay CanvasLayer behind it.
+
+const FLOOR_Y := 560.0
+const PLATFORM_Y := 442.0
+const PLATFORM_WIDTH := 210.0
+const GLOW := preload("res://assets/arena/glow.tres")
+const RAIN_SLANT := 0.32
+
+const THEME_STYLE: Dictionary = {
+	&"mistveil": {
+		"base": Color("04151d"), "gap_mist": Color(0.65, 0.92, 0.90, 0.32), "gap_mist2": Color(0.42, 0.78, 0.80, 0.20),
+		"edge": Color("a9e6dd"), "lamp": Color("8ce6d8"), "plank": Color("182b31"), "plank_edge": Color("6c988f"),
+		"ambient": Color(0.34, 0.72, 0.72),
+	},
+	&"emberfall": {
+		"base": Color("0b0407"), "gap_mist": Color(1.0, 0.55, 0.23, 0.28), "gap_mist2": Color(0.90, 0.24, 0.08, 0.23),
+		"edge": Color("ffad66"), "lamp": Color("ff8d43"), "plank": Color("24100e"), "plank_edge": Color("733520"),
+		"ambient": Color(0.90, 0.35, 0.12),
+	},
+	&"stormspire": {
+		"base": Color("020812"), "gap_mist": Color(0.58, 0.80, 0.96, 0.26), "gap_mist2": Color(0.36, 0.58, 0.80, 0.18),
+		"edge": Color("92cae9"), "lamp": Color("91cdf2"), "plank": Color("0b2035"), "plank_edge": Color("426b88"),
+		"ambient": Color(0.34, 0.60, 0.86),
+	},
+}
+
+var owner_grid: Node2D = null
+var map_id: StringName = &""
+var theme_id: StringName = &""
+var _sky_material: ShaderMaterial = null
+
+var _def: Dictionary = {}
+var _style: Dictionary = {}
+var _deck_tex: Texture2D = null
+var _pavilion_tex: Texture2D = null
+var _lantern_tex: Texture2D = null
+var _view_x: float = 0.0
+var _view_y: float = 358.0
+var _time: float = 0.0
+var _rng := RandomNumberGenerator.new()
+
+# Mistveil
+var _fireflies: Array[Dictionary] = []
+var _drizzle: Array[Dictionary] = []
+# Emberfall
+var _embers: Array[Dictionary] = []
+var _ash: Array[Dictionary] = []
+var _leaves: Array[Dictionary] = []
+# Stormspire
+var _rain: Array[Dictionary] = []
+var _bolts: Array[Dictionary] = []
+var _bolt_age: float = 99.0
+var _next_strike: float = 1.55
+var _strike_count: int = 0
+var _flash: float = 0.0
+
+
+func _ready() -> void:
+	z_index = 0
+	texture_filter = TEXTURE_FILTER_NEAREST
+	visible = false
+	set_process(false)
+
+
+func set_view(view_x: float, view_y: float) -> void:
+	_view_x = view_x
+	_view_y = view_y
+
+
+func configure(new_map_id: StringName, sky_rect: TextureRect = null, sky_material: ShaderMaterial = null) -> void:
+	map_id = new_map_id
+	_def = ArenaMapLibrary.get_map(map_id)
+	if sky_material != null:
+		_sky_material = sky_material
+	var custom := bool(_def.get("is_custom", false))
+	visible = custom
+	set_process(custom)
+	if not custom:
+		theme_id = &""
+		_style = {}
+		if sky_material != null:
+			sky_material.set_shader_parameter("weather_mode", 0)
+			sky_material.set_shader_parameter("anim_time", 0.0)
+			sky_material.set_shader_parameter("lightning_flash", 0.0)
+		_flash = 0.0
+		queue_redraw()
+		return
+	theme_id = map_id
+	_style = THEME_STYLE.get(theme_id, {}) as Dictionary
+	_deck_tex = _load_tex(ArenaMapLibrary.theme_asset(theme_id, "deck"))
+	_pavilion_tex = _load_tex(ArenaMapLibrary.theme_asset(theme_id, "pavilion"))
+	_lantern_tex = _load_tex(ArenaMapLibrary.theme_asset(theme_id, "lantern"))
+	var sky_tex := _load_tex(ArenaMapLibrary.theme_asset(theme_id, "sky"))
+	if sky_rect != null:
+		sky_rect.texture = sky_tex
+	if sky_material != null:
+		sky_material.set_shader_parameter("weather_mode", int(_def.get("weather_mode", 1)))
+		sky_material.set_shader_parameter("anim_time", 0.0)
+		sky_material.set_shader_parameter("lightning_flash", 0.0)
+	_time = 0.0
+	_flash = 0.0
+	_bolt_age = 99.0
+	_next_strike = 1.55
+	_strike_count = 0
+	_bolts.clear()
+	_init_weather()
+	queue_redraw()
+
+
+func _load_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is Texture2D:
+			return res as Texture2D
+	return null
+
+
+func get_lightning_flash() -> float:
+	return _flash if theme_id == &"stormspire" else 0.0
+
+
+func _wrap(value: float, lo: float, hi: float) -> float:
+	return lo + fposmod(value - lo, hi - lo)
+
+
+func _init_weather() -> void:
+	_fireflies.clear()
+	_drizzle.clear()
+	_embers.clear()
+	_ash.clear()
+	_leaves.clear()
+	_rain.clear()
+	_rng.seed = 20261223
+	match theme_id:
+		&"mistveil":
+			for i in range(30):
+				_fireflies.append({
+					"x": _rng.randf_range(0.02, 0.98), "y": _rng.randf_range(0.32, 0.95),
+					"phase": _rng.randf_range(0.0, TAU), "sway": _rng.randf_range(0.18, 0.55),
+					"speed": _rng.randf_range(0.010, 0.028), "rise": _rng.randf_range(0.007, 0.020),
+					"radius": _rng.randf_range(1.35, 3.05), "warm": _rng.randf() < 0.23,
+					"pulse": _rng.randf_range(1.2, 2.8),
+				})
+			for i in range(32):
+				_drizzle.append({
+					"x": _rng.randf_range(-0.02, 1.04), "y": _rng.randf_range(-0.05, 1.02),
+					"speed": _rng.randf_range(0.16, 0.33), "length": _rng.randf_range(8.0, 21.0),
+					"alpha": _rng.randf_range(0.07, 0.19),
+				})
+		&"emberfall":
+			for i in range(68):
+				_embers.append({
+					"x": _rng.randf_range(-0.02, 1.02), "y": _rng.randf_range(-0.05, 1.03),
+					"speed": _rng.randf_range(0.035, 0.115), "sway": _rng.randf_range(0.10, 0.36),
+					"phase": _rng.randf_range(0.0, TAU), "radius": _rng.randf_range(0.9, 3.0),
+					"hot": _rng.randf_range(0.0, 1.0), "pulse": _rng.randf_range(2.0, 6.0),
+				})
+			for i in range(30):
+				_ash.append({
+					"x": _rng.randf_range(-0.02, 1.02), "y": _rng.randf_range(-0.05, 1.03),
+					"speed": _rng.randf_range(0.018, 0.048), "drift": _rng.randf_range(0.008, 0.030),
+					"sway": _rng.randf_range(0.05, 0.18), "phase": _rng.randf_range(0.0, TAU),
+					"radius": _rng.randf_range(0.9, 2.3), "alpha": _rng.randf_range(0.16, 0.42),
+				})
+			for i in range(16):
+				_leaves.append({
+					"x": _rng.randf_range(-0.05, 1.05), "y": _rng.randf_range(-0.08, 1.02),
+					"speed": _rng.randf_range(0.045, 0.095), "drift": _rng.randf_range(-0.035, 0.020),
+					"sway": _rng.randf_range(0.35, 1.45), "phase": _rng.randf_range(0.0, TAU),
+					"size": _rng.randf_range(5.5, 12.0), "spin": _rng.randf_range(-2.8, 2.8),
+					"tint": _rng.randf(), "front": i < 6, "rot": _rng.randf_range(0.0, TAU),
+				})
+		&"stormspire":
+			for i in range(126):
+				var front := i >= 96
+				_rain.append({
+					"x": _rng.randf_range(-0.06, 1.12), "y": _rng.randf_range(-0.12, 1.04),
+					"speed": _rng.randf_range(0.78, 1.08) if front else _rng.randf_range(0.56, 0.94),
+					"length": _rng.randf_range(24.0, 48.0) if front else _rng.randf_range(11.0, 27.0),
+					"alpha": _rng.randf_range(0.16, 0.32) if front else _rng.randf_range(0.08, 0.21),
+					"width": 1.65 if front else 1.05, "front": front,
+				})
+
+
+func _process(delta: float) -> void:
+	if not visible or theme_id == &"":
+		return
+	_time += delta
+	match theme_id:
+		&"mistveil":
+			_tick_mist(delta)
+		&"emberfall":
+			_tick_ember(delta)
+		&"stormspire":
+			_tick_storm(delta)
+	if _sky_material != null:
+		_sky_material.set_shader_parameter("anim_time", _time)
+		_sky_material.set_shader_parameter("lightning_flash", _flash)
+	queue_redraw()
+
+
+func _tick_mist(delta: float) -> void:
+	for p: Dictionary in _fireflies:
+		var phase: float = float(p["phase"])
+		p["x"] = _wrap(float(p["x"]) + (float(p["speed"]) + 0.007 * sin(_time * 0.7 + phase)) * delta, -0.03, 1.03)
+		p["y"] = _wrap(float(p["y"]) - float(p["rise"]) * delta + 0.006 * sin(_time * 0.9 + phase * 1.7) * delta, 0.24, 1.03)
+	for d: Dictionary in _drizzle:
+		d["y"] = float(d["y"]) + float(d["speed"]) * delta
+		d["x"] = float(d["x"]) - float(d["speed"]) * delta * 0.075
+		if float(d["y"]) > 1.05 or float(d["x"]) < -0.06:
+			d["y"] = -0.04
+			d["x"] = _rng.randf_range(0.0, 1.08)
+
+
+func _tick_ember(delta: float) -> void:
+	for e: Dictionary in _embers:
+		var ph: float = float(e["phase"])
+		e["y"] = float(e["y"]) - float(e["speed"]) * delta
+		e["x"] = float(e["x"]) + (sin(_time * 1.25 + ph) * float(e["sway"]) + 0.018) * delta
+		if float(e["y"]) < -0.045:
+			e["y"] = 1.035
+			e["x"] = _rng.randf_range(-0.02, 1.02)
+	for a: Dictionary in _ash:
+		a["y"] = float(a["y"]) + float(a["speed"]) * delta
+		a["x"] = float(a["x"]) + (float(a["drift"]) + sin(_time * 0.8 + float(a["phase"])) * float(a["sway"]) * 0.3) * delta
+		if float(a["y"]) > 1.05:
+			a["y"] = -0.05
+			a["x"] = _rng.randf_range(-0.03, 0.98)
+		if float(a["x"]) > 1.06:
+			a["x"] = -0.04
+	for l: Dictionary in _leaves:
+		l["phase"] = float(l["phase"]) + delta * float(l["spin"])
+		var ph: float = float(l["phase"])
+		l["y"] = float(l["y"]) + float(l["speed"]) * delta
+		l["x"] = float(l["x"]) + (float(l["drift"]) + sin(ph * 0.8) * float(l["sway"]) * 0.035) * delta
+		l["rot"] = float(l["rot"]) + float(l["spin"]) * delta
+		if float(l["y"]) > 1.08:
+			l["y"] = -0.08
+			l["x"] = _rng.randf_range(-0.05, 0.95)
+
+
+func _tick_storm(delta: float) -> void:
+	_next_strike -= delta
+	if _next_strike <= 0.0:
+		_trigger_lightning()
+	_bolt_age += delta
+	if _bolt_age < 0.36:
+		var second_pulse := exp(-pow((_bolt_age - 0.135) / 0.040, 2.0)) * 0.62
+		_flash = clampf(exp(-_bolt_age * 12.5) + second_pulse, 0.0, 1.0)
+	else:
+		_flash = 0.0
+	for d: Dictionary in _rain:
+		var speed: float = float(d["speed"])
+		d["y"] = float(d["y"]) + speed * delta
+		d["x"] = float(d["x"]) - speed * delta * 0.30
+		if float(d["y"]) > 1.08 or float(d["x"]) < -0.10:
+			d["y"] = _rng.randf_range(-0.16, -0.04)
+			d["x"] = _rng.randf_range(0.0, 1.22)
+
+
+func _trigger_lightning() -> void:
+	_bolt_age = 0.0
+	_strike_count += 1
+	_next_strike = 2.6 + _rng.randf_range(0.0, 2.8)
+	_bolts.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7907 + _strike_count * 7919
+	var bolt_total := 1 if _strike_count % 3 != 0 else 2
+	for b in range(bolt_total):
+		var sx := rng.randf_range(0.13, 0.66) if b == 0 else rng.randf_range(0.08, 0.52)
+		var ex := clampf(sx + rng.randf_range(-0.07, 0.22), 0.08, 0.84)
+		var ey := rng.randf_range(0.60, 0.81)
+		var segments := 15
+		var pts := PackedVector2Array()
+		var drift_step := (ex - sx) / float(segments)
+		for i in range(segments + 1):
+			var t := float(i) / float(segments)
+			var jitter := 0.0
+			if i > 0 and i < segments:
+				jitter = rng.randf_range(-1.0, 1.0) * 0.042 * (1.0 - t * 0.42)
+			var bx := sx + drift_step * float(i) + jitter
+			var by := 0.025 + (ey - 0.025) * t
+			pts.append(Vector2(clampf(bx, 0.025, 0.94), by))
+		_bolts.append({"points": pts, "glow_x": sx, "glow_y": 0.08, "branch": false, "weight": 1.0})
+		var branches := rng.randi_range(2, 3)
+		for k in range(branches):
+			var origin_idx := rng.randi_range(3, segments - 4)
+			var origin: Vector2 = pts[origin_idx] as Vector2
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			var bpts := PackedVector2Array([origin])
+			var bseg := rng.randi_range(4, 7)
+			var angle := side * rng.randf_range(0.45, 1.05)
+			var step_len := rng.randf_range(0.032, 0.068)
+			var cur := origin
+			for j in range(bseg):
+				angle += rng.randf_range(-0.30, 0.30)
+				cur += Vector2(sin(angle), cos(angle) * 0.92) * step_len
+				bpts.append(Vector2(clampf(cur.x, 0.02, 0.94), clampf(cur.y, 0.03, 0.84)))
+			_bolts.append({"points": bpts, "glow_x": origin.x, "glow_y": origin.y, "branch": true, "weight": 0.56})
+
+
+# ---------------------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------------------
+func _view_rect() -> Rect2:
+	var view := get_viewport_rect().size
+	return Rect2(_view_x - view.x * 0.5, _view_y - view.y * 0.5, view.x, view.y)
+
+
+func _norm_to_world(rect: Rect2, nx: float, ny: float) -> Vector2:
+	return rect.position + Vector2(nx * rect.size.x, ny * rect.size.y)
+
+
+func _draw() -> void:
+	if owner_grid == null or theme_id == &"":
+		return
+	var view_rect := _view_rect()
+	_draw_atmosphere_back(view_rect)
+	if theme_id == &"stormspire":
+		_draw_lightning(view_rect)
+	_draw_floor_and_deck(view_rect)
+	_draw_platforms()
+	_draw_boundary_posts()
+	_draw_weather_back(view_rect)
+	_draw_surface_finish(view_rect)
+	_draw_actor_shadows()
+
+
+func _draw_atmosphere_back(view_rect: Rect2) -> void:
+	match theme_id:
+		&"mistveil":
+			# Cold mist rises below the painting and hides the meeting point of art and deck.
+			var pulse := 0.88 + 0.12 * sin(_time * 0.35)
+			draw_texture_rect(GLOW, Rect2(view_rect.position.x - 260.0, FLOOR_Y - 176.0, view_rect.size.x + 520.0, 330.0), false, Color(0.27, 0.55, 0.57, 0.19 * pulse))
+		&"emberfall":
+			var breathe := 0.72 + 0.28 * sin(_time * 1.7)
+			draw_texture_rect(GLOW, Rect2(view_rect.position.x - 240.0, FLOOR_Y - 220.0, view_rect.size.x + 480.0, 410.0), false, Color(0.84, 0.22, 0.05, 0.22 * breathe))
+		&"stormspire":
+			draw_texture_rect(GLOW, Rect2(view_rect.position.x - 260.0, FLOOR_Y - 172.0, view_rect.size.x + 520.0, 310.0), false, Color(0.16, 0.31, 0.48, 0.18))
+
+
+func _draw_floor_and_deck(view_rect: Rect2) -> void:
+	var base: Color = _style.get("base", Color("05091a"))
+	var half_w: float = owner_grid.current_half_width
+	if owner_grid.has_bridge_gap:
+		var gap_s: float = owner_grid.gap_start_x
+		var gap_e: float = owner_grid.gap_end_x
+		draw_rect(Rect2(view_rect.position.x - 140.0, FLOOR_Y, gap_s - (view_rect.position.x - 140.0), 450.0), base)
+		draw_rect(Rect2(gap_e, FLOOR_Y, view_rect.end.x + 140.0 - gap_e, 450.0), base)
+		# Leave the chasm transparent so the live themed sky shows through; add floating fog.
+		draw_texture_rect(GLOW, Rect2(gap_s - 72.0, FLOOR_Y - 62.0, (gap_e - gap_s) + 144.0, 170.0), false, _style.get("gap_mist", Color(0.6, 0.86, 0.9, 0.25)))
+		draw_texture_rect(GLOW, Rect2(gap_s - 34.0, FLOOR_Y + 22.0, (gap_e - gap_s) + 68.0, 112.0), false, _style.get("gap_mist2", Color(0.4, 0.7, 0.8, 0.2)))
+		_draw_deck_span(-half_w - 120.0, gap_s)
+		_draw_deck_span(gap_e, half_w + 120.0)
+		var edge_xs: Array[float] = [gap_s, gap_e]
+		for edge_x: float in edge_xs:
+			var inward := -1.0 if is_equal_approx(edge_x, gap_s) else 1.0
+			draw_rect(Rect2(edge_x + (inward * 18.0 if inward < 0.0 else 0.0), FLOOR_Y + 6.0, 18.0, 170.0), _style.get("plank", Color("161322")))
+			draw_rect(Rect2(edge_x + (inward * 14.0 if inward < 0.0 else 2.0), FLOOR_Y + 6.0, 6.0, 170.0), _style.get("plank_edge", Color("2e2230")))
+			var splinters := PackedVector2Array([
+				Vector2(edge_x + inward * 14.0, FLOOR_Y - 4.0), Vector2(edge_x - inward * 18.0, FLOOR_Y - 2.0),
+				Vector2(edge_x - inward * 6.0, FLOOR_Y + 4.0), Vector2(edge_x - inward * 24.0, FLOOR_Y + 10.0),
+				Vector2(edge_x - inward * 8.0, FLOOR_Y + 16.0), Vector2(edge_x - inward * 14.0, FLOOR_Y + 22.0),
+				Vector2(edge_x + inward * 14.0, FLOOR_Y + 24.0),
+			])
+			draw_colored_polygon(splinters, _style.get("plank", Color("241a28")))
+			draw_polyline(splinters, _style.get("plank_edge", Color("6c5560")), 1.6, true)
+	else:
+		if _deck_tex == null:
+			return
+		draw_rect(Rect2(view_rect.position.x - 260.0, FLOOR_Y, view_rect.size.x + 520.0, 450.0), base)
+		for i in range(-3, 4):
+			draw_texture(_deck_tex, Vector2(i * 900 - 450, FLOOR_Y - 25))
+
+
+func _draw_deck_span(x_min: float, x_max: float) -> void:
+	if _deck_tex == null:
+		return
+	var cursor := x_min
+	var deck_w := float(_deck_tex.get_width())
+	var deck_h := float(_deck_tex.get_height())
+	while cursor < x_max:
+		var seg_w := minf(deck_w, x_max - cursor)
+		draw_texture_rect_region(_deck_tex, Rect2(cursor, FLOOR_Y - 25.0, seg_w, deck_h), Rect2(0.0, 0.0, seg_w, deck_h))
+		cursor += seg_w
+
+
+func _draw_platforms() -> void:
+	if _deck_tex == null or _lantern_tex == null:
+		return
+	var lamp_col: Color = _style.get("lamp", Color("ff9844"))
+	for raw_plat: Dictionary in owner_grid.current_platforms:
+		var plat := raw_plat
+		var cx := float(plat.get("x", 0.0))
+		var py := float(plat.get("y", PLATFORM_Y))
+		var width := float(plat.get("width", PLATFORM_WIDTH))
+		var tier := int(plat.get("tier", 1))
+		draw_set_transform(Vector2(cx, py))
+		var half := width * 0.5
+		if tier <= 1:
+			var leg_h := FLOOR_Y - py
+			var post_span := minf(64.0, half - 32.0)
+			for side: int in [-1, 1]:
+				var x := float(side) * post_span
+				draw_line(Vector2(x, 46), Vector2(x + side * 28, 12), _style.get("plank", Color("231929")), 9.0)
+				draw_line(Vector2(x, 46), Vector2(x + side * 28, 12), _style.get("plank_edge", Color("66313a")), 3.0)
+				draw_texture_rect_region(_deck_tex, Rect2(x - 9, 14, 18, leg_h - 20.0), Rect2(441, 107, 18, 97))
+				draw_rect(Rect2(x - 11, leg_h - 26.0, 22, 17), _style.get("plank", Color("15192a")))
+				draw_rect(Rect2(x - 11, leg_h - 26.0, 22, 2), _style.get("plank_edge", Color("947153")))
+		else:
+			for side: int in [-1, 1]:
+				var sx := float(side) * (half - 24.0)
+				draw_line(Vector2(sx, -560.0), Vector2(sx, 2.0), _style.get("plank", Color("161a2a")), 5.0)
+				draw_line(Vector2(sx, -560.0), Vector2(sx, 2.0), _style.get("plank_edge", Color("746276")), 1.6)
+		draw_texture_rect_region(_deck_tex, Rect2(-half, -4, width, 23), Rect2(345, 54, minf(width, 260.0), 23))
+		draw_rect(Rect2(-half, 0, width, 1), _style.get("edge", Color("bfddff")))
+		draw_rect(Rect2(-half + 5, 18, width - 10, 3), _style.get("base", Color("110e20")))
+		draw_rect(Rect2(-half, 1, width, 2), Color(_style.get("edge", Color("bfddff")), 0.30))
+		var lamp_side := -signf(cx) if absf(cx) > 10.0 else 1.0
+		var hook := Vector2(lamp_side * (half - 13.0), 18.0)
+		var lamp := hook + Vector2(3.0 * sin(_time * 1.7 + cx), 21.0)
+		draw_line(hook, lamp, Color(_style.get("plank", Color("351923"))), 2.0)
+		draw_texture_rect_region(_lantern_tex, Rect2(lamp.round() - Vector2(11, 10), Vector2(22, 20)), Rect2(12, 22, 22, 20))
+		draw_texture_rect(GLOW, Rect2(lamp - Vector2(42, 42), Vector2(84, 84)), false, Color(lamp_col, 0.38 + 0.05 * sin(_time * 2.1 + cx)))
+		draw_set_transform(Vector2.ZERO)
+
+
+func _draw_boundary_posts() -> void:
+	if _pavilion_tex == null:
+		return
+	var half_w: float = owner_grid.current_half_width
+	var deck_mod: Color = _style.get("edge", Color.WHITE)
+	for side: int in [-1, 1]:
+		draw_set_transform(Vector2(half_w * float(side), FLOOR_Y), 0.0, Vector2(float(side), 1.0))
+		for j in range(10):
+			draw_texture_rect_region(_pavilion_tex, Rect2(0, -115 * (j + 1), 30, 115), Rect2(18, 221, 30, 115))
+		draw_texture_rect_region(_pavilion_tex, Rect2(-2, -78, 36, 78), Rect2(16, 380, 36, 78))
+		# A thin wet/ember-lit inner edge reads as a playable boundary without changing collision.
+		var pulse := 0.24 + 0.08 * sin(_time * 2.3 + float(side))
+		draw_rect(Rect2(29, -900.0, 2.0, 900.0), Color(deck_mod, pulse))
+		draw_set_transform(Vector2.ZERO)
+
+
+func _draw_weather_back(view_rect: Rect2) -> void:
+	match theme_id:
+		&"mistveil":
+			_draw_mist_back(view_rect)
+		&"emberfall":
+			_draw_ember_back(view_rect)
+		&"stormspire":
+			_draw_rain(self, view_rect, false)
+
+
+func _draw_mist_back(view_rect: Rect2) -> void:
+	# Drifting layered fog bands.
+	var band_specs := [[0.018, 0.17, 520.0, 450.0, 0.11, 0.0], [0.031, 0.23, 690.0, 420.0, 0.13, 270.0], [-0.024, 0.29, 780.0, 440.0, 0.11, 560.0], [0.040, 0.22, 640.0, 470.0, 0.085, 880.0]]
+	for spec: Array in band_specs:
+		var speed: float = float(spec[0])
+		var ypos: float = float(spec[1])
+		var ww: float = float(spec[2])
+		var hh: float = float(spec[3])
+		var alpha: float = float(spec[4])
+		var offset: float = float(spec[5])
+		var span := view_rect.size.x + ww * 1.4
+		var px := view_rect.position.x - ww * 0.7 + fposmod(_time * speed * 60.0 + offset, span)
+		var py := FLOOR_Y - 640.0 + ypos * 820.0 + sin(_time * 0.34 + offset) * 15.0
+		draw_texture_rect(GLOW, Rect2(px, py, ww, hh), false, Color(0.58, 0.84, 0.86, alpha * (0.82 + 0.18 * sin(_time * 0.42 + offset))))
+	# Soft drizzle and dew tail-lines.
+	for d: Dictionary in _drizzle:
+		var from := _norm_to_world(view_rect, float(d["x"]), float(d["y"]))
+		var length: float = float(d["length"])
+		draw_line(from, from + Vector2(-length * 0.076, length), Color(0.72, 0.93, 0.92, float(d["alpha"])), 1.0, true)
+	# Spirit fireflies with wide cold halos and pin-point cores.
+	for p: Dictionary in _fireflies:
+		var pos := _norm_to_world(view_rect, float(p["x"]), float(p["y"]))
+		var radius: float = float(p["radius"])
+		var pulse := 0.50 + 0.5 * sin(_time * float(p["pulse"]) + float(p["phase"]))
+		var col := Color(1.0, 0.79, 0.41) if bool(p["warm"]) else Color(0.49, 0.94, 0.86)
+		var dir := Vector2(-0.40, 0.30) * radius
+		draw_line(pos.round(), (pos - dir).round(), Color(0.54, 0.86, 0.82, 0.12 + 0.10 * pulse), maxf(1.0, radius * 0.75), true)
+		draw_texture_rect(GLOW, Rect2(pos - Vector2(radius * 5.3, radius * 5.3), Vector2(radius * 10.6, radius * 10.6)), false, Color(col, 0.25 + 0.29 * pulse))
+		draw_circle(pos.round(), radius * (0.70 + 0.22 * pulse), Color(col.lightened(0.32), 0.92))
+
+
+func _draw_ember_back(view_rect: Rect2) -> void:
+	# Pulsing furnace light on the far deck edges.
+	for i in range(6):
+		var nx := 0.08 + float(i) * 0.168 + 0.032 * sin(_time * 0.45 + i * 1.7)
+		var pos := _norm_to_world(view_rect, nx, 0.92 + 0.02 * sin(_time * 0.7 + i))
+		var breathe := 0.5 + 0.5 * sin(_time * (1.05 + float(i % 3) * 0.24) + float(i) * 1.9)
+		draw_texture_rect(GLOW, Rect2(pos.x - 122.0, pos.y - 56.0, 244.0, 146.0), false, Color(1.0, 0.40, 0.085, 0.10 + 0.10 * breathe))
+	# Drifting ash motes.
+	for a: Dictionary in _ash:
+		var apos := _norm_to_world(view_rect, float(a["x"]), float(a["y"]))
+		var ar: float = float(a["radius"])
+		draw_circle(apos.round(), ar, Color(0.63, 0.51, 0.43, float(a["alpha"]) * (0.7 + 0.3 * sin(_time * 1.1 + float(a["phase"])))))
+	# Rising sparks: tiny deep-orange specks up to bright gold cinders.
+	for e: Dictionary in _embers:
+		var pos := _norm_to_world(view_rect, float(e["x"]), float(e["y"]))
+		var radius: float = float(e["radius"])
+		var hot: float = float(e["hot"])
+		var flick := 0.38 + 0.62 * pow(0.5 + 0.5 * sin(_time * float(e["pulse"]) + float(e["phase"])), 0.7)
+		var col := Color(1.0, 0.37, 0.075).lerp(Color(1.0, 0.82, 0.40), hot)
+		if radius > 2.0:
+			draw_texture_rect(GLOW, Rect2(pos - Vector2(radius * 5.2, radius * 5.2), Vector2(radius * 10.4, radius * 10.4)), false, Color(col, 0.28 + 0.28 * flick))
+			draw_line(pos.round(), (pos + Vector2(1.8 + 1.6 * hot, -radius * 2.7 * (0.5 + 0.5 * hot))).round(), Color(1.0, 0.65, 0.27, 0.25 + 0.35 * flick), maxf(1.0, radius * 0.78), true)
+		draw_circle(pos.round(), maxf(0.75, radius * (0.68 + 0.25 * flick)), Color(col.lightened(0.14), minf(1.0, 0.46 + 0.52 * flick)))
+
+
+func _draw_rain(canvas: CanvasItem, view_rect: Rect2, front: bool) -> void:
+	for d: Dictionary in _rain:
+		if bool(d["front"]) != front:
+			continue
+		var from := _norm_to_world(view_rect, float(d["x"]), float(d["y"]))
+		var length: float = float(d["length"])
+		var vector := Vector2(-length * RAIN_SLANT, length)
+		var alpha: float = float(d["alpha"])
+		var col := Color(0.68, 0.84, 0.97, alpha * (0.74 + 0.32 * _flash))
+		canvas.draw_line(from, from + vector, col, float(d["width"]), true)
+
+
+func _draw_lightning(view_rect: Rect2) -> void:
+	if _bolt_age > 0.30 or _bolts.is_empty():
+		return
+	var fade := clampf(1.0 - _bolt_age / 0.30, 0.0, 1.0)
+	# Visible afterglow flicker as the ionised channel clears.
+	fade *= 0.80 + 0.20 * sin(_bolt_age * 93.0 + 0.4)
+	var rect := view_rect.grow(40.0)
+	for bolt: Dictionary in _bolts:
+		var normalized_pts: PackedVector2Array = bolt["points"] as PackedVector2Array
+		var pts := PackedVector2Array()
+		for p: Vector2 in normalized_pts:
+			pts.append(_norm_to_world(view_rect, p.x, p.y))
+		var is_branch: bool = bool(bolt["branch"])
+		var weight: float = float(bolt["weight"])
+		var core_w := (1.4 if is_branch else 3.3) * weight + 0.3
+		draw_polyline(pts, Color(0.20, 0.48, 0.92, fade * 0.19), core_w * 8.5, true)
+		draw_polyline(pts, Color(0.43, 0.73, 1.0, fade * 0.48), core_w * 3.4, true)
+		draw_polyline(pts, Color(0.92, 0.98, 1.0, fade * 0.98), core_w, true)
+		if not is_branch:
+			var glow_center := _norm_to_world(view_rect, float(bolt["glow_x"]), float(bolt["glow_y"]))
+			draw_texture_rect(GLOW, Rect2(glow_center.x - 220.0, glow_center.y - 155.0, 440.0, 310.0), false, Color(0.46, 0.70, 1.0, fade * 0.48))
+	draw_rect(rect, Color(0.50, 0.74, 1.0, fade * 0.045))
+
+
+func _draw_surface_finish(view_rect: Rect2) -> void:
+	# Modest, readable surface treatment that keeps player/enemy silhouettes dominant.
+	match theme_id:
+		&"mistveil":
+			# Thin wet glints sliding across the deck.
+			for i in range(4):
+				var gx := view_rect.position.x + _wrap(_time * (10.0 + i * 3.4) + i * 311.0, 0.0, view_rect.size.x + 260.0) - 130.0
+				var gy := FLOOR_Y - 11.0 + float(i % 2) * 2.0
+				draw_texture_rect(GLOW, Rect2(gx - 88.0, gy - 6.0, 176.0, 12.0), false, Color(0.52, 0.92, 0.88, 0.17 + 0.06 * sin(_time * 1.3 + i)))
+			# Low, slow mist curling over the combat belt floor.
+			for i in range(3):
+				var mx := view_rect.position.x - 150.0 + fposmod(_time * (7.0 + i * 2.0) + i * 470.0, view_rect.size.x + 420.0)
+				draw_texture_rect(GLOW, Rect2(mx - 260.0, FLOOR_Y - 34.0, 520.0, 74.0), false, Color(0.56, 0.86, 0.86, 0.09))
+		&"emberfall":
+			# Warm breathing bands at the edges of the deck, like heat-scorched lacquer.
+			var breath := 0.72 + 0.28 * sin(_time * 1.95)
+			draw_texture_rect(GLOW, Rect2(view_rect.position.x - 220.0, FLOOR_Y - 24.0, 510.0, 130.0), false, Color(1.0, 0.32, 0.055, 0.18 * breath))
+			draw_texture_rect(GLOW, Rect2(view_rect.end.x - 290.0, FLOOR_Y - 24.0, 510.0, 130.0), false, Color(1.0, 0.32, 0.055, 0.18 * breath))
+			for i in range(4):
+				var lx := view_rect.position.x + _wrap(_time * (11.0 + i * 2.6) + i * 290.0, 0.0, view_rect.size.x)
+				var pulse := 0.5 + 0.5 * sin(_time * (2.1 + i * 0.37) + float(i) * 1.8)
+				draw_texture_rect(GLOW, Rect2(lx - 92.0, FLOOR_Y - 22.0, 184.0, 32.0), false, Color(1.0, 0.58, 0.19, 0.08 + 0.09 * pulse))
+		&"stormspire":
+			# Rain impacts: rapidly expanding elliptical rings and tiny crowns on wet stone.
+			for i in range(20):
+				var seed_hash := fposmod(float(i) * 0.6180339 + 0.127, 1.0)
+				var speed := 1.45 + fposmod(float(i) * 0.371, 1.0) * 1.25
+				var phase := fposmod(_time * speed + float(i) * 0.273, 1.0)
+				var nx := 0.035 + seed_hash * 0.93
+				var center := _norm_to_world(view_rect, nx, 0.0)
+				center.y = FLOOR_Y - 12.0 + (float(i % 4) * 2.0)
+				var radius := 3.0 + phase * (10.0 + 10.0 * seed_hash)
+				var alpha := (1.0 - phase) * (1.0 - phase) * (0.22 + 0.18 * _flash)
+				draw_set_transform(center, 0.0, Vector2(1.0, 0.34))
+				draw_arc(Vector2.ZERO, radius, 0.0, TAU, 18, Color(0.64, 0.84, 1.0, alpha), 1.2, true)
+				draw_set_transform(Vector2.ZERO)
+				if phase < 0.34:
+					var crown := (1.0 - phase / 0.34)
+					var px := center.x
+					draw_line(Vector2(px - 2.0, center.y - 1.0), Vector2(px - 4.5, center.y - 5.0 - 4.0 * crown), Color(0.74, 0.90, 1.0, 0.25 * crown), 1.1, true)
+					draw_line(Vector2(px + 1.7, center.y - 1.0), Vector2(px + 4.2, center.y - 4.0 - 3.5 * crown), Color(0.74, 0.90, 1.0, 0.23 * crown), 1.1, true)
+			# Lightning sheen rolling across the wet deck.
+			if _flash > 0.01:
+				draw_texture_rect(GLOW, Rect2(view_rect.position.x - 150.0, FLOOR_Y - 44.0, view_rect.size.x + 300.0, 145.0), false, Color(0.52, 0.73, 1.0, 0.20 * _flash))
+				draw_rect(Rect2(view_rect.position.x, FLOOR_Y - 7.0, view_rect.size.x, 2.2), Color(0.70, 0.86, 1.0, 0.16 * _flash))
+
+
+func _draw_actor_shadows() -> void:
+	if owner_grid == null:
+		return
+	if is_instance_valid(owner_grid.player_ref):
+		_draw_ground_shadow(owner_grid.player_ref.global_position, 35.0)
+	if is_instance_valid(owner_grid.enemy_container_ref):
+		for actor: Node in owner_grid.enemy_container_ref.get_children():
+			if actor is Node2D:
+				_draw_ground_shadow((actor as Node2D).global_position, 39.0)
+
+
+func _draw_ground_shadow(pos: Vector2, radius: float) -> void:
+	if owner_grid.has_bridge_gap and pos.x > owner_grid.gap_start_x + 8.0 and pos.x < owner_grid.gap_end_x - 8.0 and pos.y >= FLOOR_Y - 12.0:
+		return
+	var surface := FLOOR_Y
+	for plat: Dictionary in owner_grid.current_platforms:
+		var px := float(plat.get("x", 0.0))
+		var py := float(plat.get("y", PLATFORM_Y))
+		var hw := float(plat.get("width", PLATFORM_WIDTH)) * 0.5
+		if pos.y <= py + 6.0 and absf(pos.x - px) <= hw:
+			surface = minf(surface, py)
+	var factor := clampf(1.0 - (surface - pos.y) / 360.0, 0.25, 1.0)
+	var extent := Vector2(radius * 1.5, 10.0) * factor
+	draw_texture_rect(GLOW, Rect2(Vector2(pos.x, surface + 2.0) - extent, extent * 2.0), false, Color(0.01, 0.01, 0.05, factor))
+
+
+# ---------------------------------------------------------------------------
+# Foreground framing, near-camera weather & sprites drawn by ArenaGridOverlay's
+# existing high-z ForegroundFramingLayer.
+# ---------------------------------------------------------------------------
+func draw_foreground(canvas: CanvasItem) -> void:
+	if theme_id == &"" or canvas == null:
+		return
+	var view_rect := _view_rect()
+	match theme_id:
+		&"mistveil":
+			_draw_mist_foreground(canvas, view_rect)
+		&"emberfall":
+			_draw_ember_foreground(canvas, view_rect)
+		&"stormspire":
+			_draw_storm_foreground(canvas, view_rect)
+
+
+func _draw_mist_foreground(canvas: CanvasItem, view_rect: Rect2) -> void:
+	# Swaying bamboo sprays frame the top corners only: never cover the duelling belt.
+	var left_sway := sin(_time * 0.85) * 6.0
+	var right_sway := sin(_time * 0.72 + 1.4) * 5.0
+	_draw_bamboo_spray(canvas, Vector2(view_rect.position.x + 58.0, view_rect.position.y - 20.0), 1.0, _time * 0.70, 1.0, 190.0)
+	_draw_bamboo_spray(canvas, Vector2(view_rect.end.x - 52.0, view_rect.position.y - 24.0), -1.0, _time * 0.62 + 1.3, 0.92, 168.0)
+	# Near-camera fireflies drift above the fight, larger and warmer than the distant specks.
+	for i in range(7):
+		var nx := 0.05 + 0.9 * fposmod(float(i) * 0.391 + 0.12 + 0.025 * sin(_time * 0.31 + i), 1.0)
+		var ny := 0.38 + 0.42 * fposmod(float(i) * 0.237 + 0.16 + 0.018 * _time * (0.2 + 0.03 * float(i)), 1.0)
+		var pos := _norm_to_world(view_rect, nx, ny)
+		var pulse := 0.5 + 0.5 * sin(_time * (1.05 + float(i) * 0.22) + float(i) * 1.7 + left_sway * 0.1)
+		var warm := i == 2 or i == 5
+		var col := Color(1.0, 0.84, 0.48) if warm else Color(0.57, 0.95, 0.86)
+		canvas.draw_texture_rect(GLOW, Rect2(pos - Vector2(24.0, 24.0), Vector2(48.0, 48.0)), false, Color(col, 0.20 + 0.20 * pulse))
+		canvas.draw_circle(pos.round(), 2.0 + pulse * 1.1, Color(col, 0.84))
+	# Light veils of water colour at the extreme edges.
+	canvas.draw_texture_rect(GLOW, Rect2(view_rect.position.x - 160.0, view_rect.end.y - 190.0, 360.0, 250.0), false, Color(0.45, 0.78, 0.82, 0.11 + 0.03 * sin(_time * 0.45)))
+	canvas.draw_texture_rect(GLOW, Rect2(view_rect.end.x - 220.0, view_rect.position.y + 90.0, 360.0, 250.0), false, Color(0.45, 0.78, 0.82, 0.075 + 0.025 * sin(_time * 0.38 + 1.0)))
+	# Delicate twig shadow shapes in the margins.
+	for k in range(3):
+		var by := view_rect.position.y + 86.0 + float(k) * 47.0
+		var bx := view_rect.position.x + (58.0 + left_sway * 0.8 + float(k) * 18.0)
+		canvas.draw_line(Vector2(bx, by), Vector2(bx + 70.0 + float(k) * 18.0, by + 18.0 + 8.0 * right_sway * 0.1), Color(0.035, 0.12, 0.15, 0.64), 2.0, true)
+		_draw_leaf(canvas, Vector2(bx + 74.0 + float(k) * 18.0, by + 20.0), 24.0, -0.45 + 0.15 * k + right_sway * 0.015, Color(0.04, 0.14, 0.17, 0.77))
+
+
+func _draw_bamboo_spray(canvas: CanvasItem, root: Vector2, dir: float, phase: float, scale_mul: float, reach: float) -> void:
+	# A procedural ink-bamboo corner spray, anchored in screen-world space.
+	var c_stalk := Color(0.025, 0.10, 0.13, 0.88)
+	var c_leaf := Color(0.035, 0.135, 0.16, 0.84)
+	var c_edge := Color(0.34, 0.62, 0.61, 0.30)
+	for s in range(2):
+		var base_pt := root + Vector2(dir * (float(s) * 28.0 + 12.0), 24.0 + float(s) * 34.0)
+		var p1 := base_pt + Vector2(dir * 22.0, 50.0 * scale_mul)
+		var p2 := p1 + Vector2(dir * (60.0 - float(s) * 20.0) + sin(phase + float(s)) * 8.0, 78.0 * scale_mul)
+		var p3 := p2 + Vector2(dir * (84.0 - float(s) * 14.0) + sin(phase + 0.8 + float(s)) * 10.0, 64.0 * scale_mul)
+		canvas.draw_line(base_pt, p1, c_stalk, 6.0 - float(s) * 1.5, true)
+		canvas.draw_line(p1, p2, c_stalk, 5.2 - float(s) * 1.5, true)
+		canvas.draw_line(p2, p3, c_stalk, 3.7 - float(s) * 1.0, true)
+		canvas.draw_line(base_pt + Vector2(2.0, 0.0), p1 + Vector2(2.0, 0.0), c_edge, 1.0, true)
+		canvas.draw_line(p1, Vector2(p3.x, p3.y), Color(0.025, 0.10, 0.13, 0.0), 1.0)
+		var tips: Array[Vector2] = [p1, p2, p3, p2 + Vector2(dir * 46.0, -22.0)]
+		for ti in range(tips.size()):
+			var base_tip: Vector2 = tips[ti]
+			for li in range(4):
+				var angle := dir * (PI * 0.5) + dir * (-0.92 + float(li) * 0.46 + ti * 0.12) + sin(phase + float(ti + li) * 1.3) * 0.08
+				var length := (float(reach) * 0.34) * (0.68 + 0.25 * sin(float(li) * 1.9 + float(ti)))
+				var start := base_tip + Vector2(dir * float(li - 1) * 5.0, -4.0 + float(li) * 3.0)
+				_draw_leaf(canvas, start, length * scale_mul, angle, c_leaf)
+				_draw_leaf(canvas, start + Vector2(dir * 3.0, -5.0), length * scale_mul * 0.56, angle + dir * 0.27, Color(0.07, 0.23, 0.24, 0.72))
+
+
+func _draw_leaf(canvas: CanvasItem, origin: Vector2, length: float, angle: float, color: Color) -> void:
+	var dir := Vector2(cos(angle), sin(angle))
+	var side := Vector2(-dir.y, dir.x)
+	var tip := origin + dir * length
+	var mid := origin + dir * (length * 0.42)
+	var bend := side * (length * 0.10)
+	canvas.draw_colored_polygon(PackedVector2Array([origin, mid + bend + side * length * 0.14, tip, mid + bend - side * length * 0.12]), color)
+	canvas.draw_line(origin, tip, Color(color.r * 1.4, color.g * 1.4, color.b * 1.4, color.a * 0.34), 0.8, true)
+
+
+func _draw_ember_foreground(canvas: CanvasItem, view_rect: Rect2) -> void:
+	# A handful of larger red maple leaves spin through the foreground margins.
+	for leaf: Dictionary in _leaves:
+		if not bool(leaf["front"]):
+			continue
+		var pos := _norm_to_world(view_rect, float(leaf["x"]), float(leaf["y"]))
+		# Avoid the dead-centre combat corridor for most of each leaf's fall.
+		if leaf["x"] > 0.34 and leaf["x"] < 0.68:
+			pos.x += (0.32 if leaf["x"] < 0.51 else -0.32) * 0.22 * view_rect.size.x
+		var size: float = float(leaf["size"])
+		var tint: float = float(leaf["tint"])
+		var color := Color("ff6b28").lerp(Color("b6221e"), tint)
+		color.a = 0.86
+		_draw_maple_leaf(canvas, pos, size, float(leaf["rot"]), color, float(leaf["phase"]))
+	# Full-screen bake-heat wash is negligible for readability but sells the fire.
+	canvas.draw_texture_rect(GLOW, Rect2(view_rect.position.x - 200.0, view_rect.end.y - 250.0, 470.0, 280.0), false, Color(1.0, 0.29, 0.055, 0.09 + 0.035 * sin(_time * 1.6)))
+	canvas.draw_texture_rect(GLOW, Rect2(view_rect.end.x - 270.0, view_rect.end.y - 260.0, 470.0, 290.0), false, Color(1.0, 0.29, 0.055, 0.085 + 0.035 * sin(_time * 1.32 + 1.4)))
+	# Close embers (only edge-biased) for depth.
+	for i in range(10):
+		var nx := 0.07 + 0.86 * fposmod(float(i) * 0.419 + 0.07 + 0.022 * sin(_time * 0.41 + i), 1.0)
+		if nx > 0.34 and nx < 0.67:
+			nx = 0.12 + fposmod(nx * 1.71, 0.22) if i % 2 == 0 else 0.77 + fposmod(nx * 1.39, 0.19)
+		var ny := 0.58 + 0.42 * fposmod(float(i) * 0.267 + _time * (0.036 + float(i % 3) * 0.009), 1.0)
+		var pos := _norm_to_world(view_rect, nx, ny)
+		var flick := 0.45 + 0.55 * sin(_time * (3.1 + float(i) * 0.31) + float(i) * 1.8)
+		flick = 0.35 + 0.65 * absf(flick)
+		canvas.draw_texture_rect(GLOW, Rect2(pos - Vector2(22.0, 22.0), Vector2(44.0, 44.0)), false, Color(1.0, 0.42, 0.10, 0.18 * flick))
+		canvas.draw_circle(pos.round(), 1.6 + 1.3 * flick, Color(1.0, 0.67, 0.30, 0.70 + 0.25 * flick))
+
+
+func _draw_maple_leaf(canvas: CanvasItem, pos: Vector2, size: float, rot: float, color: Color, phase: float) -> void:
+	# Five-lobed silhouette; flipping uses the leaf's spin phase to suggest tumbling in air.
+	var pts := PackedVector2Array()
+	var radii: Array[float] = [0.36, 0.92, 0.44, 0.82, 0.42, 1.0, 0.16, 0.86, 0.42, 0.62, 0.27, 0.30, 0.15, 0.14, 0.11]
+	var angles_deg: Array[float] = [-158.0, -134.0, -110.0, -78.0, -46.0, -14.0, 28.0, 64.0, 104.0, 132.0, 160.0, 198.0, 246.0, 272.0, 304.0]
+	var flip := 0.42 + 0.58 * absf(cos(phase))
+	for i in range(radii.size()):
+		var ang := deg_to_rad(angles_deg[i]) + rot
+		var r := radii[i] * size
+		pts.append(pos + Vector2(cos(ang) * r * flip, sin(ang) * r))
+	canvas.draw_colored_polygon(pts, color)
+	# Midrib and side veins.
+	canvas.draw_line(pos, pos + Vector2(cos(rot - 0.46) * size * flip, sin(rot - 0.46) * size), Color(1.0, 0.63, 0.32, 0.42), maxf(1.0, size * 0.055), true)
+	var stem_end := pos + Vector2(cos(rot + 0.52) * size * flip, sin(rot + 0.52) * size)
+	canvas.draw_line(pos, stem_end, Color(0.22, 0.08, 0.06, 0.82), maxf(1.0, size * 0.085), true)
+
+
+func _draw_storm_foreground(canvas: CanvasItem, view_rect: Rect2) -> void:
+	_draw_rain(canvas, view_rect, true)
+	# Lightning turns near raindrops silver and briefly rim-lights the frame corners.
+	if _flash > 0.015:
+		canvas.draw_rect(view_rect, Color(0.50, 0.72, 1.0, 0.055 * _flash))
+		canvas.draw_texture_rect(GLOW, Rect2(view_rect.position.x - 210.0, view_rect.position.y - 190.0, 560.0, 460.0), false, Color(0.53, 0.78, 1.0, 0.20 * _flash))
+		canvas.draw_texture_rect(GLOW, Rect2(view_rect.end.x - 350.0, view_rect.position.y - 210.0, 580.0, 480.0), false, Color(0.53, 0.78, 1.0, 0.16 * _flash))
+	else:
+		# Rolling low rain bloom, just enough to add foreground depth.
+		var drift := 0.5 + 0.5 * sin(_time * 0.42)
+		canvas.draw_texture_rect(GLOW, Rect2(view_rect.position.x - 230.0, view_rect.end.y - 190.0, 540.0, 240.0), false, Color(0.30, 0.48, 0.67, 0.065 + 0.025 * drift))
+		canvas.draw_texture_rect(GLOW, Rect2(view_rect.end.x - 330.0, view_rect.end.y - 200.0, 550.0, 260.0), false, Color(0.30, 0.48, 0.67, 0.06 + 0.02 * (1.0 - drift)))

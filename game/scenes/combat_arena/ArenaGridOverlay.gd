@@ -15,6 +15,7 @@ const DECK := preload("res://assets/arena/deck.png")
 const LANTERN := preload("res://assets/arena/lantern.png")
 const GLOW := preload("res://assets/arena/glow.tres")
 const LAKE_SHADER := preload("res://assets/shaders/moonlake.gdshader")
+const BATTLEFIELD_SKY_SHADER := preload("res://assets/shaders/battlefield_sky.gdshader")
 
 
 class ForegroundFramingLayer:
@@ -42,9 +43,14 @@ var biome_tint: Color = Color.WHITE
 var has_bamboo_mid: bool = false
 var has_fg_eaves: bool = false
 var has_torii_landmark: bool = false
+var _biome_crimson_mood: float = 0.0
 
 var _lake := Sprite2D.new()
 var _fg_layer := ForegroundFramingLayer.new()
+var _sky_layer: CanvasLayer = null
+var _sky_rect: TextureRect = null
+var _sky_material: ShaderMaterial = null
+var map_backdrop: ArenaMapBackdrop = null
 var _bamboo_tex: Texture2D = null
 var _torii_tex: Texture2D = null
 var _eaves_tex: Texture2D = null
@@ -70,6 +76,29 @@ func _ready() -> void:
 	_fg_layer.texture_filter = TEXTURE_FILTER_NEAREST
 	add_child(_fg_layer)
 
+	# Screen-space painted sky + weather shader for selectable dynamic maps.
+	_sky_layer = CanvasLayer.new()
+	_sky_layer.name = "BattlefieldSky"
+	_sky_layer.layer = -2
+	add_child(_sky_layer)
+	_sky_rect = TextureRect.new()
+	_sky_rect.name = "SkyArt"
+	_sky_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sky_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sky_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_sky_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_sky_material = ShaderMaterial.new()
+	_sky_material.shader = BATTLEFIELD_SKY_SHADER
+	_sky_rect.material = _sky_material
+	_sky_layer.add_child(_sky_rect)
+	_sky_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sky_layer.visible = false
+
+	map_backdrop = ArenaMapBackdrop.new()
+	map_backdrop.name = "MapBackdrop"
+	map_backdrop.owner_grid = self
+	add_child(map_backdrop)
+
 	_bamboo_tex = _load_optional_tex("res://assets/arena/bamboo_mid.png")
 	_torii_tex = _load_optional_tex("res://assets/arena/torii_landmark.png")
 	_eaves_tex = _load_optional_tex("res://assets/arena/eaves_fg.png")
@@ -80,6 +109,7 @@ func _ready() -> void:
 		# Origin, drift speed and depth. Keep visual randomness out of combat RNG.
 		_motes.append(Vector4(rng.randf_range(-1080, 1080), rng.randf_range(-480, FLOOR_Y),
 			rng.randf_range(14, 45), rng.randf_range(0.4, 1.0)))
+	_sync_battlefield_rendering()
 
 
 func _load_optional_tex(path: String) -> Texture2D:
@@ -103,11 +133,8 @@ func apply_room_visuals(room: CombatRoomData) -> void:
 	has_bamboo_mid = room.has_bamboo_mid
 	has_fg_eaves = room.has_fg_eaves
 	has_torii_landmark = room.has_torii_landmark
-	_lake.modulate = biome_tint
-	if _lake.material is ShaderMaterial:
-		(_lake.material as ShaderMaterial).set_shader_parameter("crimson_mood", 0.92 if room.is_boss_room else 0.0)
-	queue_redraw()
-	_fg_layer.queue_redraw()
+	_biome_crimson_mood = 0.92 if room.is_boss_room else 0.0
+	_sync_battlefield_rendering()
 
 
 func reset_to_default_arena() -> void:
@@ -121,9 +148,29 @@ func reset_to_default_arena() -> void:
 	has_bamboo_mid = false
 	has_fg_eaves = false
 	has_torii_landmark = false
-	_lake.modulate = Color.WHITE
+	_biome_crimson_mood = 0.0
+	_sync_battlefield_rendering()
+
+
+func refresh_battlefield_map() -> void:
+	## Re-applies the selected environment without touching room geometry, combat
+	## state or progression. Safe to call mid-room, e.g. from the Pause map tab.
+	_sync_battlefield_rendering()
+
+
+func _sync_battlefield_rendering() -> void:
+	if map_backdrop == null or _sky_layer == null:
+		return
+	# Ensure persisted selection is consulted even when this overlay is built
+	# directly in a headless test before any menu opens.
+	var map_id := ArenaMapLibrary.get_selected_id()
+	var custom := ArenaMapLibrary.uses_custom_backdrop(map_id)
+	_sky_layer.visible = custom
+	_lake.visible = not custom
+	_lake.modulate = biome_tint
 	if _lake.material is ShaderMaterial:
-		(_lake.material as ShaderMaterial).set_shader_parameter("crimson_mood", 0.0)
+		(_lake.material as ShaderMaterial).set_shader_parameter("crimson_mood", _biome_crimson_mood if not custom else 0.0)
+	map_backdrop.configure(map_id, _sky_rect, _sky_material)
 	queue_redraw()
 	_fg_layer.queue_redraw()
 
@@ -144,11 +191,15 @@ func sync_camera() -> void:
 		_lake.scale = Vector2(scale_factor, 1.5 * scale_factor)
 		var top := center.y - view.y * 0.5
 		_lake.position = Vector2(center.x * 0.82 - width * 0.5, minf(top, top * 0.77 - 38.0)).round()
+	if map_backdrop != null:
+		map_backdrop.set_view(_view_x, _view_y)
 	queue_redraw()
 	_fg_layer.queue_redraw()
 
 
 func _draw() -> void:
+	if map_backdrop != null and map_backdrop.visible:
+		return
 	# Distant landmark silhouette (Torii + 5-story pagoda on left-center ridge, clear of right bg pagoda!)
 	if has_torii_landmark and _torii_tex != null:
 		var lx := _view_x * 0.82 - 420.0
@@ -241,6 +292,9 @@ func _draw_deck_span(x_min: float, x_max: float) -> void:
 
 
 func _draw_foreground_framing(canvas: Node2D) -> void:
+	if map_backdrop != null and map_backdrop.visible:
+		map_backdrop.draw_foreground(canvas)
+		return
 	if not has_fg_eaves or _eaves_tex == null or camera_ref == null:
 		return
 	var view := get_viewport_rect().size
