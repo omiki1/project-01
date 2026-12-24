@@ -553,10 +553,9 @@ func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
 		return
 	var spawned := 0
 	var b_col: Color = ChapterBoss.COLORS[b.kind]
-	for spec_raw in specs:
+	for spec: Dictionary in specs:
 		if spawned >= capacity:
 			break
-		var spec: Dictionary = spec_raw
 		var kind := int(spec.get("kind", EnemyController.Archetype.STRIKER_GRUNT)) as EnemyController.Archetype
 		var px := clampf(float(spec.get("x", 220.0)), -_current_half_width + 72.0, _current_half_width - 72.0)
 		var py := float(spec.get("y", FLOOR_Y))
@@ -576,7 +575,7 @@ func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
 		var scaled_hp := maxi(65, int(round(float(m.runtime.max_hp) * 0.72)))
 		m.runtime.max_hp = scaled_hp
 		m.runtime.hp = scaled_hp
-		m._attack_cooldown_frames = 44
+		m._attack_cooldown_frames = 22
 		if slash_vfx != null:
 			slash_vfx.spawn_summon_portal(pos, b_col)
 		spawned += 1
@@ -594,8 +593,7 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 		return
 	var b := boss as ChapterBoss
 	if kind == &"hammer_scorch" or kind == &"charge_trail":
-		for p_raw in positions:
-			var p: Vector2 = p_raw
+		for p: Vector2 in positions:
 			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0))
 			if slash_vfx != null:
 				slash_vfx.spawn_slam_pillar(p)
@@ -608,16 +606,16 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0))
 	else:
 		CombatDirector.camera_impulse_requested.emit(0.52, 0.05, 0.0, Vector2(float(b.runtime.facing) * 10.0, 0.0))
-	var player_hit_rect := player.hurtbox.get_world_rect() if (player != null and player.hurtbox != null) else Rect2()
+	var player_vulnerable := player != null and player.state != PlayerController.State.DEAD and player.hurtbox != null and player.hurtbox.monitorable
+	var player_hit_rect := player.hurtbox.get_world_rect() if player_vulnerable else Rect2()
 	var hit_triggered := false
-	for p_raw in positions:
-		var p: Vector2 = p_raw
+	for p: Vector2 in positions:
 		if slash_vfx != null:
 			if is_magma:
 				slash_vfx.spawn_magma_pillar(p)
 			else:
 				slash_vfx.spawn_judgement_burst(p, b.runtime.facing)
-		if hit_triggered or player == null or player.state == PlayerController.State.DEAD:
+		if hit_triggered or not player_vulnerable:
 			continue
 		var zone_rect := Rect2(p.x - 56.0, FLOOR_Y - 220.0, 112.0, 220.0) if is_magma else Rect2(p.x - 68.0, p.y - 68.0, 136.0, 136.0)
 		if zone_rect.intersects(player_hit_rect):
@@ -642,9 +640,8 @@ func _shatter_boss_minions(boss_col: Color) -> void:
 		var m := child as EnemyController
 		if not m.is_boss_minion or m.state == EnemyController.State.DEAD:
 			continue
-		m.state = EnemyController.State.DEAD
-		CombatDirector.release_attack_token(m.get_instance_id())
-		CombatDirector.release_ranged_token(m.get_instance_id())
+		m._enter_state(EnemyController.State.DEAD)
+		m.set_physics_process(false)
 		if slash_vfx != null:
 			slash_vfx.spawn_summon_portal(m.global_position, boss_col)
 		m.queue_free()

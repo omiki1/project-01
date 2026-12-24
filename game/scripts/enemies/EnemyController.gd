@@ -237,22 +237,22 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			tint = Color(0.84, 0.90, 0.96, 1.0)
 		Archetype.STRIKER_GRUNT:
 			runtime.reset(180, 50, -1)
-			move_speed = 255.0
-			attack_range = 92.0
-			telegraph_frames = 22
+			move_speed = 305.0
+			attack_range = 104.0
+			telegraph_frames = 20
 			active_frames = 4
-			recovery_frames = 20
+			recovery_frames = 15
 			attack_damage = 12
 			attack_box_size = Vector2(98.0, 60.0)
 			attack_box_offset = Vector2(60.0, -52.0)
 			tint = Color(1.0, 0.80, 0.80, 1.0)
 		Archetype.ARMORED_GUARD:
 			runtime.reset(360, 80, -1)
-			move_speed = 155.0
-			attack_range = 114.0
-			telegraph_frames = 32
+			move_speed = 195.0
+			attack_range = 126.0
+			telegraph_frames = 30
 			active_frames = 5
-			recovery_frames = 28
+			recovery_frames = 22
 			attack_damage = 22
 			attack_box_size = Vector2(126.0, 82.0)
 			attack_box_offset = Vector2(72.0, -56.0)
@@ -260,11 +260,11 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			tint = Color(1.0, 0.88, 0.65, 1.0)
 		Archetype.SHADOW_RONIN:
 			runtime.reset(300, 60, -1)
-			move_speed = 295.0
-			attack_range = 128.0
-			telegraph_frames = 20
+			move_speed = 345.0
+			attack_range = 140.0
+			telegraph_frames = 19
 			active_frames = 5
-			recovery_frames = 18
+			recovery_frames = 13
 			attack_damage = 16
 			attack_box_size = Vector2(124.0, 66.0)
 			attack_box_offset = Vector2(72.0, -52.0)
@@ -272,11 +272,11 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			tint = Color(0.88, 0.56, 0.72, 1.0)
 		Archetype.SKY_TENGU:
 			runtime.reset(160, 35, -1)
-			move_speed = 240.0
-			attack_range = 250.0
-			telegraph_frames = 24
+			move_speed = 285.0
+			attack_range = 285.0
+			telegraph_frames = 22
 			active_frames = 12
-			recovery_frames = 22
+			recovery_frames = 16
 			attack_damage = 14
 			attack_box_size = Vector2(96.0, 74.0)
 			attack_box_offset = Vector2(28.0, -44.0)
@@ -284,11 +284,11 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			tint = Color(0.56, 0.44, 0.66, 1.0)
 		Archetype.BOW_ASHIGARU:
 			runtime.reset(150, 40, -1)
-			move_speed = 165.0
-			attack_range = 520.0
-			telegraph_frames = 36
+			move_speed = 205.0
+			attack_range = 580.0
+			telegraph_frames = 30
 			active_frames = 4
-			recovery_frames = 24
+			recovery_frames = 18
 			attack_damage = 14
 			attack_box_size = Vector2(72.0, 56.0)
 			attack_box_offset = Vector2(46.0, -52.0)
@@ -608,8 +608,9 @@ func _tick_approach(delta: float) -> void:
 			if CombatDirector.request_attack_token(get_instance_id(), is_elite):
 				_start_enemy_attack()
 				return
-			# Denied token: maintain subtle peripheral circling pressure instead of freezing
-			velocity.x = move_toward(velocity.x, -float(runtime.facing) * 52.0, 1100.0 * delta)
+			# Denied token: stay aggressively close and press in instead of drifting back passively
+			var press_vx := float(runtime.facing) * 65.0 if absf(dx) > 68.0 else -float(runtime.facing) * 24.0
+			velocity.x = move_toward(velocity.x, press_vx, 1400.0 * delta)
 			animator.play(&"Run")
 		else:
 			velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
@@ -658,11 +659,11 @@ func _tick_sky_tengu_approach(delta: float, dx: float, _dy: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
 	animator.play(&"Jump")
 
-	if _attack_cooldown_frames <= 0 and absf(global_position.y - hover_target_y) < 55.0:
-		if adx <= 265.0 and CombatDirector.request_attack_token(get_instance_id(), false):
+	if _attack_cooldown_frames <= 0 and absf(global_position.y - hover_target_y) < 65.0:
+		if adx <= 300.0 and CombatDirector.request_attack_token(get_instance_id(), false):
 			_ranged_shot_queued = false
 			_start_enemy_attack()
-		elif adx > 210.0 and adx <= 480.0 and CombatDirector.request_ranged_token(get_instance_id()):
+		elif adx > 180.0 and adx <= 540.0 and CombatDirector.request_ranged_token(get_instance_id()):
 			_ranged_shot_queued = true
 			_start_enemy_attack()
 
@@ -674,7 +675,7 @@ func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
 		var away := -runtime.facing
 		var margin := arena_half_width - 96.0
 		if not ((away < 0 and global_position.x < -margin) or (away > 0 and global_position.x > margin)):
-			_bow_backhop_cooldown = 95
+			_bow_backhop_cooldown = 68
 			velocity = Vector2(float(away) * 380.0, -240.0)
 			runtime.is_grounded = false
 			_enter_state(State.LEAPING)
@@ -743,7 +744,7 @@ func _tick_jump_telegraph(delta: float) -> void:
 			animator.set_facing(runtime.facing)
 		velocity = Vector2(float(runtime.facing) * 265.0, -685.0)
 		runtime.is_grounded = false
-		_jump_cooldown_frames = 75
+		_jump_cooldown_frames = 45
 		if slash_vfx != null:
 			slash_vfx.spawn_dust_ring(global_position, 0.65)
 		_enter_state(State.LEAPING)
@@ -915,7 +916,17 @@ func _tick_attack_recovery(delta: float) -> void:
 		velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.set_normalized_frame(0.95)
 	if _state_frame >= recovery_frames:
-		_attack_cooldown_frames = 42 if archetype == Archetype.STRIKER_GRUNT else (58 if archetype == Archetype.BOW_ASHIGARU else 65)
+		match archetype:
+			Archetype.STRIKER_GRUNT:
+				_attack_cooldown_frames = 18
+			Archetype.SHADOW_RONIN:
+				_attack_cooldown_frames = 20
+			Archetype.SKY_TENGU:
+				_attack_cooldown_frames = 24
+			Archetype.BOW_ASHIGARU:
+				_attack_cooldown_frames = 30
+			_:
+				_attack_cooldown_frames = 32
 		_enter_state(State.IDLE)
 
 
@@ -1402,7 +1413,7 @@ func _draw() -> void:
 			draw_texture_rect_region(FX_SLASH_RED_TEX, Rect2(-scw * 0.5, -sch * 0.5, scw, sch), Rect2(float(sf) * scw, 0.0, scw, sch), Color(1.0, 0.24, 0.30, 0.22 + 0.42 * ct))
 			draw_set_transform(Vector2.ZERO)
 			if ct >= 0.52:
-				var gc_f := (CombatDirector.physics_frame / 3) % 4
+				var gc_f := floori(float(CombatDirector.physics_frame) / 3.0) % 4
 				var gc_w := float(FX_GLINT_TEX.get_width()) / 4.0
 				var gc_h := float(FX_GLINT_TEX.get_height())
 				draw_texture_rect_region(FX_GLINT_TEX, Rect2(rc.x - 24.0, rc.y - 24.0, 48.0, 48.0), Rect2(float(gc_f) * gc_w, 0.0, gc_w, gc_h), Color(1.0, 0.88, 0.48, 0.92))

@@ -497,18 +497,19 @@ static func can_unlock_node(node_id: StringName) -> bool:
 	return skill_points >= int(cfg.get("cost", 1))
 
 
-static func unlock_node(node_id: StringName) -> bool:
+static func unlock_node(node_id: StringName, persist: bool = true) -> bool:
 	if not can_unlock_node(node_id):
 		return false
 	var cost := int(TREE_NODES[node_id].get("cost", 1))
 	skill_points -= cost
 	unlocked_nodes[node_id] = true
 	active_preset_id = &"custom"
-	save_to_disk()
+	if persist:
+		save_to_disk()
 	return true
 
 
-static func respec_tree() -> int:
+static func respec_tree(persist: bool = true) -> int:
 	ensure_loaded()
 	var refunded := 0
 	for nid: StringName in unlocked_nodes.keys():
@@ -522,7 +523,7 @@ static func respec_tree() -> int:
 		cleared_free = true
 	var reset_preset := active_preset_id != &"custom"
 	active_preset_id = &"custom"
-	if refunded > 0 or cleared_free or reset_preset:
+	if persist and (refunded > 0 or cleared_free or reset_preset):
 		save_to_disk()
 	return refunded
 
@@ -540,9 +541,7 @@ static func has_keystone(node_id: StringName) -> bool:
 	ensure_loaded()
 	if not (node_id in KEYSTONE_NODES):
 		return false
-	if enforce_skill_tree:
-		return unlocked_nodes.has(node_id)
-	return unlocked_nodes.has(node_id) or free_keystones.has(node_id)
+	return unlocked_nodes.has(node_id) if enforce_skill_tree else free_keystones.has(node_id)
 
 
 static func get_active_keystones() -> Array[StringName]:
@@ -587,12 +586,12 @@ static func apply_build_preset(preset_id: StringName) -> Dictionary:
 		}
 	var preset: Dictionary = BUILD_PRESETS[preset_id]
 	if enforce_skill_tree:
-		respec_tree()
+		respec_tree(false)
 		var preset_nodes: Array = preset.get("nodes", [])
 		for nid: StringName in preset_nodes:
 			if skill_points <= 0:
 				break
-			unlock_node(nid)
+			unlock_node(nid, false)
 	else:
 		free_keystones.clear()
 		var fk_arr: Array = preset.get("free_keystones", [])

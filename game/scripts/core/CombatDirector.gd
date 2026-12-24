@@ -48,9 +48,9 @@ const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const REWARD_BULLET_TIME_DURATION := 1.2
 const REWARD_BULLET_TIME_SCALE := 0.26
 const MAX_MELEE_TOKENS := 2
-const MIN_ATTACK_STAGGER_FRAMES := 14
+const MIN_ATTACK_STAGGER_FRAMES := 8
 const MAX_RANGED_TOKENS := 1
-const MIN_RANGED_STAGGER_FRAMES := 36
+const MIN_RANGED_STAGGER_FRAMES := 20
 
 var physics_frame: int = 0
 var hit_registry: HitRegistry = HitRegistry.new()

@@ -259,11 +259,19 @@ func _draw() -> void:
 		draw_rect(Rect2(0.0, rw, rw, vp.y - rw * 2.0), r_col, true)
 		draw_rect(Rect2(vp.x - rw, rw, rw, vp.y - rw * 2.0), r_col, true)
 
-	# Unmistakable crimson damage perimeter pulse when player gets struck
+	# Feathered crimson damage perimeter vignette when player gets struck (4 smooth inset bands, zero hard edge)
 	if _hurt_vignette_alpha > 0.01:
-		var hw := 34.0
-		var h_col := Color(0.95, 0.10, 0.16, _hurt_vignette_alpha * 0.62 * maxf(0.5, fs))
-		draw_rect(Rect2(0.0, 0.0, vp.x, hw), h_col, true)
-		draw_rect(Rect2(0.0, vp.y - hw, vp.x, hw), h_col, true)
-		draw_rect(Rect2(0.0, hw, hw, vp.y - hw * 2.0), h_col, true)
-		draw_rect(Rect2(vp.x - hw, hw, hw, vp.y - hw * 2.0), h_col, true)
+		var base_a := _hurt_vignette_alpha * maxf(0.5, fs)
+		var band_weights: Array[float] = [0.46, 0.28, 0.14, 0.06]
+		var band_thick := 14.0
+		for bi in range(band_weights.size()):
+			var inset := float(bi) * band_thick
+			var span_x := vp.x - inset * 2.0
+			var span_y := vp.y - inset * 2.0 - band_thick * 2.0
+			if span_x <= 0.0 or span_y <= 0.0:
+				break
+			var h_col := Color(0.92, 0.10, 0.16, base_a * band_weights[bi])
+			draw_rect(Rect2(inset, inset, span_x, band_thick), h_col, true)
+			draw_rect(Rect2(inset, vp.y - inset - band_thick, span_x, band_thick), h_col, true)
+			draw_rect(Rect2(inset, inset + band_thick, band_thick, span_y), h_col, true)
+			draw_rect(Rect2(vp.x - inset - band_thick, inset + band_thick, band_thick, span_y), h_col, true)

@@ -889,6 +889,10 @@ func _run_all() -> void:
 	# Open lane west of the Wave 8 Shoji Screen (x=40) so arrow flies cleanly onto the player's katana!
 	_player.global_position = Vector2(-260.0, CombatArena.FLOOR_Y)
 	bow_e.global_position = Vector2(-40.0, CombatArena.FLOOR_Y)
+	for other_e: Node in _arena.enemy_container.get_children():
+		if other_e != bow_e and other_e is EnemyController:
+			(other_e as EnemyController).global_position = Vector2(460.0, CombatArena.FLOOR_Y)
+			(other_e as EnemyController).reset_physics_interpolation()
 	_player.reset_physics_interpolation()
 	bow_e.reset_physics_interpolation()
 	var bow_hp0 := bow_e.runtime.hp
@@ -1222,7 +1226,7 @@ func _run_all() -> void:
 		ChapterBoss.Kind.WARDEN, ChapterBoss.Kind.KITE, ChapterBoss.Kind.SWORDMASTER
 	]
 	var warden_h := rush_warden.get_rendered_height_px() if rush_warden != null else 0.0
-	var warden_profile_ok := rush_warden != null and rush_warden.runtime.max_hp == 640 and rush_warden.runtime.max_poise == 128 \
+	var warden_profile_ok := rush_warden != null and rush_warden.runtime.max_hp == 960 and rush_warden.runtime.max_poise == 185 \
 		and rush_warden.sprite_folder_used == "res://assets/sprites/boss_warden" and warden_h >= 180.0 \
 		and rush_warden.animator.sprite.texture != null
 	var warden_combo_ok := false
@@ -1247,7 +1251,7 @@ func _run_all() -> void:
 	if rush_kite != null:
 		kite_template_ok = rush_kite.sprite_folder_used == "res://assets/sprites/boss_kite" \
 			and rush_kite.get_rendered_height_px() > warden_h \
-			and rush_kite.runtime.max_hp == 840 and rush_kite.runtime.max_poise == 148 \
+			and rush_kite.runtime.max_hp == 1240 and rush_kite.runtime.max_poise == 215 \
 			and rush_kite.animator.sprite.texture != null
 		rush_kite.runtime.hp = rush_kite.runtime.max_hp / 2
 		rush_kite._sequence = 1
@@ -1270,7 +1274,7 @@ func _run_all() -> void:
 	if rush_sword != null:
 		sword_template_ok = rush_sword.sprite_folder_used == "res://assets/sprites/boss_swordmaster" \
 			and rush_sword.get_rendered_height_px() >= 205.0 \
-			and rush_sword.runtime.max_hp == 1040 and rush_sword.runtime.max_poise == 172 \
+			and rush_sword.runtime.max_hp == 1560 and rush_sword.runtime.max_poise == 250 \
 			and rush_sword.animator.sprite.texture != null
 		rush_sword.phase = 2
 		rush_sword._sequence = 2
@@ -1287,7 +1291,7 @@ func _run_all() -> void:
 	_assert(
 		rush_ok and warden_profile_ok and kite_template_ok and sword_template_ok and linear_escalation_ok
 		and giant_hurtboxes_ok and warden_combo_ok and kite_fan_ok and kite_dive_ok and sword_combo_ok,
-		"Boss Rush New CC0 Templates & Linear Scaling: Warden(640/128)->Kite(840/148)->Swordmaster(1040/172) Rush(%d->%d->%d), models=186/196/212px" % [
+		"Boss Rush New CC0 Templates & Linear Scaling: Warden(960/185)->Kite(1240/215)->Swordmaster(1560/250) Rush(%d->%d->%d), models=186/196/212px" % [
 			ChapterBoss.get_rush_hp(0, 0), ChapterBoss.get_rush_hp(1, 1), ChapterBoss.get_rush_hp(2, 2)
 		]
 	)
@@ -1805,7 +1809,7 @@ func _run_all() -> void:
 
 	# T71 (Unit D All 4 Tier-4 Skill Tree Capstone Keystones wired mechanically into live combat):
 	ProgressionManager.reset_for_tests()
-	# 1. Flurry Capstone (node_flurry_4): +25% Resolve gain & 4th-hit Phantom Echo Slash
+	# 1. Flurry Capstone (node_flurry_4): +25% Resolve gain & 4th-hit Phantom Echo Slash preserving launcher state!
 	ProgressionManager.toggle_free_keystone(&"node_flurry_4")
 	_arena.reset_arena(1)
 	await _step_frames(2)
@@ -1818,10 +1822,9 @@ func _run_all() -> void:
 	CombatDirector.combo_count = 3
 	CombatDirector.combo_decay_frames = 120
 	var hp_before_echo := fk_dummy.runtime.hp
-	_player.inject_test_input(&"attack_light")
+	_player.inject_test_input(&"attack_heavy", Vector2i(0, -1)) # W+K launcher on 4th hit!
 	await _step_frames(12)
-	# Normal ground_x1 deals 10 dmg; 4th combo hit triggers Phantom Echo (+12 dmg = 22 total!)
-	var flurry_echo_ok := (hp_before_echo - fk_dummy.runtime.hp) >= 22
+	var flurry_echo_ok := (hp_before_echo - fk_dummy.runtime.hp) >= 24 and fk_dummy.state == EnemyController.State.LAUNCHED
 
 	# 2. Breaker Capstone (node_breaker_4): 35% faster Iaido charge (12f) & 180px AoE Poise-Break Shockwave (+25 poise)
 	ProgressionManager.reset_for_tests()
@@ -1841,19 +1844,23 @@ func _run_all() -> void:
 	await _step_frames(14)
 	var breaker_shock_ok := g_main.runtime.poise == 0 and g_side.runtime.poise == 55
 
-	# 3. Aerial Capstone (node_aerial_4): 2 air jumps + 2 air dashes & Air Slam twin flame shockwaves
+	# 3. Aerial Capstone (node_aerial_4): 2 air jumps + 2 air dashes & REAL airborne air_slam_y landing twin flame shockwaves!
 	ProgressionManager.reset_for_tests()
 	ProgressionManager.toggle_free_keystone(&"node_aerial_4")
 	_arena.reset_arena(1)
 	await _step_frames(2)
 	var air_quota_ok := _player.get_max_air_actions() == 2 and _player.runtime.air_jumps_remaining == 2 and _player.runtime.air_dash_remaining == 2
 	var af_dummy := _arena.enemy_container.get_child(0) as EnemyController
-	af_dummy.global_position = Vector2(_player.global_position.x + 150.0, CombatArena.FLOOR_Y)
+	af_dummy.global_position = Vector2(_player.global_position.x - 160.0, CombatArena.FLOOR_Y) # behind player: only landing twin flames can hit!
 	af_dummy.reset_physics_interpolation()
 	var af_hp_before := af_dummy.runtime.hp
-	_player.current_move = loaded_moves[&"air_slam_y"]
-	_player._enter_attack_recovery_after_land()
-	var aerial_flames_ok := af_dummy.runtime.hp == af_hp_before - 18
+	_player.global_position = Vector2(_player.global_position.x, CombatArena.FLOOR_Y - 120.0)
+	_player.runtime.is_grounded = false
+	_player.velocity = Vector2(0.0, 260.0)
+	_player._start_move(&"air_slam_y")
+	_player.reset_physics_interpolation()
+	await _step_frames(26)
+	var aerial_flames_ok := _player.runtime.is_grounded and af_dummy.runtime.hp == af_hp_before - 18
 
 	# 4. Shadow Capstone (node_shadow_4): 3 Dodge Charges, 75f Dash-Through Back Exposure & Perfect Dodge refund + Shadow Clone slash
 	ProgressionManager.reset_for_tests()

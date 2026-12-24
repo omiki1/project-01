@@ -130,8 +130,8 @@ func _on_player_damaged(player_node: Node, damage: int) -> void:
 	if not (player_node is Node2D):
 		return
 	var base := (player_node as Node2D).global_position + Vector2(0.0, -96.0)
-	spawn_text("-%d" % damage, base + Vector2(16.0, 0.0), Vector2(22.0, -88.0), Color(1.0, 0.24, 0.30), 24, 0.78)
-	_spawn_unique_icon(&"warn", base + Vector2(-18.0, -4.0), Vector2(-12.0, -76.0), Color(1.0, 0.34, 0.36), 22.0, 0.68)
+	spawn_text("-%d" % damage, base + Vector2(20.0, 0.0), Vector2(22.0, -88.0), Color(1.0, 0.24, 0.30), 24, 0.78)
+	_spawn_unique_icon(&"warn", base + Vector2(-24.0, -4.0), Vector2(-12.0, -76.0), Color(1.0, 0.34, 0.36), 22.0, 0.68)
 
 
 func _on_player_healed(amount: int, world_pos: Vector2) -> void:

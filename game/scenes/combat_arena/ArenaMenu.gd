@@ -233,49 +233,40 @@ func _ws_tree_node_rect(bi: int, ti: int) -> Rect2:
 	return Rect2(264.0 + float(ti) * 226.0, _ws_tree_row_y(bi), 202.0, 48.0)
 
 
-func _hover_workshop(local: Vector2) -> bool:
-	var prev_preset := ws_hover_preset
-	var prev_respec := ws_hover_respec
+func clear_workshop_hover() -> void:
 	ws_hover_preset = -1
 	ws_hover_respec = false
+
+
+func _hover_workshop(local: Vector2) -> bool:
+	clear_workshop_hover()
 	if Rect2(1044, 116, 116, 42).has_point(local):
 		ws_row = -1
-		if prev_preset != -1 or prev_respec:
-			queue_redraw()
 		return true
 	if Rect2(138, 122, 134, 32).has_point(local) or Rect2(280, 122, 134, 32).has_point(local) or Rect2(422, 122, 134, 32).has_point(local):
-		if prev_preset != -1 or prev_respec:
-			queue_redraw()
 		return true
 	if ws_tab == 0:
 		if _ws_item_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 0
-			queue_redraw()
 			return true
 		if _ws_ult_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 1
-			queue_redraw()
 			return true
 		for pi in range(ProgressionManager.PRESET_ORDER.size()):
 			if _ws_preset_rect(pi).has_point(local):
 				ws_hover_preset = pi
-				queue_redraw()
 				return true
 		if _ws_respec_rect().has_point(local):
 			ws_hover_respec = true
-			queue_redraw()
 			return true
 		for bi in range(4):
 			for ti in range(4):
 				if _ws_tree_node_rect(bi, ti).has_point(local):
 					ws_row = 1 + bi
 					ws_col = ti
-					queue_redraw()
 					return true
-		if prev_preset != -1 or prev_respec:
-			queue_redraw()
 		return false
 	if ws_tab == 1:
 		var lists := [ProgressionManager.CORE_ITEMS, ProgressionManager.DROP_ITEMS, ProgressionManager.BOSS_ITEMS]
@@ -323,40 +314,35 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 		ws_tab = 0
 		ws_row = 0
 		ws_col = 0
-		ws_hover_preset = -1
-		ws_hover_respec = false
+		clear_workshop_hover()
 		queue_redraw()
 		return &"tab"
 	if Rect2(280, 122, 134, 32).has_point(local):
 		ws_tab = 1
 		ws_row = 0
 		ws_col = 0
-		ws_hover_preset = -1
-		ws_hover_respec = false
+		clear_workshop_hover()
 		queue_redraw()
 		return &"tab"
 	if Rect2(422, 122, 134, 32).has_point(local):
 		ws_tab = 2
 		ws_row = 0
 		ws_col = 0
-		ws_hover_preset = -1
-		ws_hover_respec = false
+		clear_workshop_hover()
 		queue_redraw()
 		return &"tab"
 	if ws_tab == 0:
 		if _ws_item_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 0
-			ws_hover_preset = -1
-			ws_hover_respec = false
+			clear_workshop_hover()
 			ProgressionManager.cycle_item(-1 if right_btn else 1)
 			queue_redraw()
 			return &"item"
 		if _ws_ult_card_rect().has_point(local):
 			ws_row = 0
 			ws_col = 1
-			ws_hover_preset = -1
-			ws_hover_respec = false
+			clear_workshop_hover()
 			ProgressionManager.cycle_ultimate(-1 if right_btn else 1)
 			queue_redraw()
 			return &"ultimate"
@@ -382,10 +368,9 @@ func workshop_click(pos: Vector2, right_btn: bool = false) -> StringName:
 				if _ws_tree_node_rect(bi, ti).has_point(local):
 					ws_row = 1 + bi
 					ws_col = ti
-					ws_hover_preset = -1
-					ws_hover_respec = false
+					clear_workshop_hover()
 					if not right_btn:
-						ProgressionManager.activate_tree_node(nodes[ti])
+						ProgressionManager.activate_tree_node(nodes[ti] as StringName)
 					queue_redraw()
 					return &"tree"
 		return &""
@@ -683,7 +668,7 @@ func _draw_record() -> void:
 	_text(outcome, 68, 190, 82, Color("ff8d77") if outcome == "败北" else IVORY, _title)
 	_rule(Vector2(324, 215), 502)
 	var kill_label := "击破首领" if _mode >= 10 and _mode <= 13 else "击败对手"
-	var kill_value := ("%d / 3" % bosses if _mode == 10 else str(kills)) if _mode >= 10 and _mode <= 13 else str(kills)
+	var kill_value := ("%d / 3" % bosses if _mode == 10 else str(bosses)) if _mode >= 10 and _mode <= 13 else str(kills)
 	var stats := [["战斗用时", _duration()], [kill_label, kill_value], ["最高连击", str(best_combo)], ["极限闪避", str(dodges)]]
 	for i in range(stats.size()):
 		var x := 88.0 + float(i % 2) * 258.0
@@ -872,22 +857,22 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 		var pr := _ws_preset_rect(pi)
 		var is_active := ProgressionManager.active_preset_id == pid
 		var is_hov := ws_hover_preset == pi
-		var pill_tint := pcol.lerp(Color(1.0, 0.96, 0.86, 0.98), 0.70) if is_active else (Color(1.0, 0.93, 0.82, 0.98) if is_hov else Color(0.95, 0.90, 0.80, 0.92))
+		var pill_tint := pcol.lerp(Color(1.0, 0.96, 0.86, 0.98), 0.72) if is_active else (Color(1.0, 0.93, 0.82, 0.98) if is_hov else Color(0.95, 0.90, 0.80, 0.92))
 		UiAssets.draw_nine_slice(self, &"panel_scroll", pr, 4.0, pill_tint)
 		if is_active:
-			UiAssets.draw_nine_slice(self, &"select_bracket", pr.grow(1.5), 5.0, pcol.darkened(0.20))
+			draw_rect(pr.grow(0.5), pcol.darkened(0.26), false, 2.2)
 		elif is_hov:
-			UiAssets.draw_nine_slice(self, &"select_round", pr, 5.0, pcol.darkened(0.15))
-		UiAssets.draw_icon(self, pmeta.get("icon", &"star"), Vector2(pr.position.x + 15.0, pr.get_center().y), 17.0, Color.WHITE)
+			draw_rect(pr, pcol.darkened(0.18), false, 1.8)
+		UiAssets.draw_icon(self, StringName(pmeta.get("icon", &"star")), Vector2(pr.position.x + 15.0, pr.get_center().y), 17.0, Color.WHITE)
 		var title_str := "[%d] %s" % [pi + 1, String(pmeta["name"])]
 		var title_w := _title.get_string_size(title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_text(title_str, pr.position.x + 27.0, pr.position.y + 18.0, 12, ink, _title)
-		_text(String(pmeta["tag"]), pr.position.x + 33.0 + title_w, pr.position.y + 18.0, 10, pcol.darkened(0.45) if is_active else muted)
+		_text(String(pmeta["tag"]), pr.position.x + 33.0 + title_w, pr.position.y + 18.0, 10, Color("2e2638") if is_active else muted)
 
 	var respec_r := _ws_respec_rect()
 	UiAssets.draw_nine_slice(self, &"button_key", respec_r, 4.0, Color(1.0, 0.86, 0.78, 0.96) if ws_hover_respec else Color(0.96, 0.89, 0.79, 0.92))
 	if ws_hover_respec:
-		UiAssets.draw_nine_slice(self, &"select_round", respec_r, 5.0, red)
+		draw_rect(respec_r, red, false, 1.8)
 	UiAssets.draw_icon(self, &"reset", Vector2(respec_r.position.x + 17.0, respec_r.get_center().y), 15.0, Color.WHITE)
 	_text("[R] 洗点", respec_r.get_center().x + 8.0, respec_r.position.y + 18.0, 12, red, _title, true)
 
@@ -945,16 +930,17 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 			UiAssets.draw_nine_slice(self, &"panel_scroll", card, 5.0, card_mod)
 
 			if is_sel:
-				UiAssets.draw_nine_slice(self, &"select_bracket", card.grow(2.0), 5.0, red)
+				draw_rect(card.grow(1.5), red, false, 2.5)
 			elif is_keystone:
 				if keystone_active:
-					UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, gold_rim)
+					draw_rect(card, gold_rim, false, 2.4)
+					draw_rect(card.grow(-2.0), Color(1.0, 0.90, 0.45, 0.72), false, 1.0)
 				elif not enforce_tree or can_learn:
-					UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, Color("b87a1e"))
+					draw_rect(card, Color("b87a1e"), false, 1.8)
 			elif learned:
-				UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, jade_ink)
+				draw_rect(card, jade_ink, false, 2.0)
 			elif can_learn:
-				UiAssets.draw_nine_slice(self, &"select_round", card, 5.0, cyan_ink)
+				draw_rect(card, cyan_ink, false, 1.8)
 
 			var n_slot := Rect2(card.position.x + 5.0, card.position.y + 6.0, 36.0, 36.0)
 			var slot_lit := keystone_active or learned or can_learn or (is_keystone and not enforce_tree)
@@ -968,20 +954,20 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 			var status_txt := ""
 			var st_col := muted
 			if is_keystone and not enforce_tree:
-				status_txt = "已激活" if keystone_active else "宗师·点击启用"
+				status_txt = "已激活" if keystone_active else "可启用"
 				st_col = jade_ink if keystone_active else gold_ink
 			else:
 				status_txt = "已习得" if learned else ("可学 %d点" % int(cfg["cost"]) if can_learn else ("前置·%d点" % int(cfg["cost"]) if cfg["parent"] != &"" and not ProgressionManager.is_node_unlocked(cfg["parent"]) else "需 %d点" % int(cfg["cost"])))
 				st_col = jade_ink if learned else (red if can_learn else muted)
 
 			_text(String(cfg["name"]), card.position.x + 46.0, card.position.y + 19.0, 13, (gold_ink if is_keystone and keystone_active else ink) if (slot_lit or is_sel) else muted, _title)
-			_text(String(cfg["input"]), card.position.x + 46.0, card.position.y + 39.0, 10, (gold_ink if is_keystone else red) if slot_lit else muted)
+			_text(String(cfg["input"]), card.position.x + 46.0, card.position.y + 38.0, 10, (gold_ink if is_keystone else red) if slot_lit else muted)
 			var sw := _body.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			_text(status_txt, card.end.x - sw - 5.0, card.position.y + 39.0, 10, st_col)
+			_text(status_txt, card.end.x - sw - 8.0, card.position.y + 38.0, 10, st_col)
 
 			if is_sel:
 				if is_keystone:
-					detail_title = "★ 宗师核心 · %s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
+					detail_title = "★ %s  [%s]" % [String(cfg["name"]), String(cfg["input"])]
 					detail_desc = String(cfg["desc"])
 					if not enforce_tree:
 						detail_extra = "自由演武已激活 · 按 Enter / 左键关闭该宗师流派" if keystone_active else "自由演武免点直启 · 按 Enter / 左键点亮宗师流派"
@@ -992,8 +978,8 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 					detail_desc = String(cfg["desc"])
 					detail_extra = "已习得" if learned else ("按 Enter / 左键消耗 %d 点习得" % int(cfg["cost"]) if can_learn else "需先习得前置节点或升级获取招式点")
 
-	# Bottom Detail Panel (y=528..602)
-	draw_line(Vector2(138, 522), Vector2(1142, 522), Color("976f45"))
+	# Bottom Detail Panel (y=520..588, cleanly above parchment hairline at y=593)
+	draw_line(Vector2(138, 520), Vector2(1142, 520), Color("976f45"))
 	if ws_hover_preset >= 0 and ws_hover_preset < ProgressionManager.PRESET_ORDER.size():
 		var hpid: StringName = ProgressionManager.PRESET_ORDER[ws_hover_preset]
 		var hpmeta: Dictionary = ProgressionManager.BUILD_PRESETS[hpid]
@@ -1021,11 +1007,11 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 	if detail_title.is_empty():
 		detail_title = "四支四阶武学构筑（16 节点含 4 宗师核心）"
 		detail_desc = "基础招式天生自带 · 按 1/2/3 快切流派 · 升级绝不膨胀数值"
-	_text("%s   |   %s" % [detail_title, detail_desc], 640, 548, 14, ink, _body, true)
+	_text("%s   |   %s" % [detail_title, detail_desc], 640, 542, 14, ink, _body, true)
 	if not detail_extra.is_empty():
-		_text(detail_extra, 640, 570, 13, red, _body, true)
+		_text(detail_extra, 640, 563, 13, red, _body, true)
 	var ws_hint := "↑↓←→ 选节点   A 研习/启用   Start/B 返回" if pad else "↑↓←→ 选节点   Enter/J 研习/启用   1/2/3 快切流派   I/O 切技   R 洗点   Tab 切页   Esc/C 返回"
-	_text(ws_hint, 640, 594, 12, muted, _body, true)
+	_text(ws_hint, 640, 584, 12, muted, _body, true)
 
 
 func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color, jade_ink: Color) -> void:

@@ -65,6 +65,7 @@ func _open(page: int, index := 0) -> void:
 	get_tree().paused = page not in [Page.BATTLE, Page.FINISH] or _transition > 0
 	if page == Page.BATTLE:
 		arena.player.ignore_menu_press = true
+		arena.player.sync_keystone_resources()
 	arena.get_node("HUDLayer").visible = page == Page.BATTLE
 	menu.open(page, index, wave)
 	if arena.bgm_player != null:
@@ -629,6 +630,7 @@ func _handle_workshop_key(key: Key) -> void:
 		menu.ws_tab = posmod(menu.ws_tab + 1, 3)
 		menu.ws_row = 0
 		menu.ws_col = 0
+		menu.clear_workshop_hover()
 		menu.queue_redraw()
 		return
 	# Quick-cycle I (Tactical Item) / O (Unlocked Boss Ultimate) from anywhere in Workshop!
@@ -636,6 +638,7 @@ func _handle_workshop_key(key: Key) -> void:
 		menu.ws_tab = 0
 		menu.ws_row = 0
 		menu.ws_col = 0
+		menu.clear_workshop_hover()
 		ProgressionManager.cycle_item(1)
 		menu.queue_redraw()
 		return
@@ -643,6 +646,7 @@ func _handle_workshop_key(key: Key) -> void:
 		menu.ws_tab = 0
 		menu.ws_row = 0
 		menu.ws_col = 1
+		menu.clear_workshop_hover()
 		ProgressionManager.cycle_ultimate(1)
 		menu.queue_redraw()
 		return
@@ -675,36 +679,35 @@ func _handle_workshop_key(key: Key) -> void:
 		if key in [KEY_UP, KEY_W]:
 			menu.ws_row = posmod(menu.ws_row - 1, 5)
 			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 3)
-			menu.ws_hover_preset = -1
-			menu.ws_hover_respec = false
+			menu.clear_workshop_hover()
 			menu.queue_redraw()
 			return
 		if key in [KEY_DOWN, KEY_S]:
 			menu.ws_row = posmod(menu.ws_row + 1, 5)
 			menu.ws_col = clampi(menu.ws_col, 0, 1 if menu.ws_row == 0 else 3)
-			menu.ws_hover_preset = -1
-			menu.ws_hover_respec = false
+			menu.clear_workshop_hover()
 			menu.queue_redraw()
 			return
-		if key in [KEY_1, KEY_KP_1]:
-			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[0])
-			menu.queue_redraw()
-			return
-		if key in [KEY_2, KEY_KP_2]:
-			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[1])
-			menu.queue_redraw()
-			return
-		if key in [KEY_3, KEY_KP_3]:
-			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[2])
+		var preset_idx := -1
+		match key:
+			KEY_1, KEY_KP_1:
+				preset_idx = 0
+			KEY_2, KEY_KP_2:
+				preset_idx = 1
+			KEY_3, KEY_KP_3:
+				preset_idx = 2
+		if preset_idx >= 0:
+			menu.clear_workshop_hover()
+			ProgressionManager.apply_build_preset(ProgressionManager.PRESET_ORDER[preset_idx])
 			menu.queue_redraw()
 			return
 		if key == KEY_R:
+			menu.clear_workshop_hover()
 			ProgressionManager.respec_tree()
 			menu.queue_redraw()
 			return
 		if menu.ws_row == 0:
-			menu.ws_hover_preset = -1
-			menu.ws_hover_respec = false
+			menu.clear_workshop_hover()
 			match key:
 				KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
 					menu.ws_col = 1 - clampi(menu.ws_col, 0, 1)
@@ -724,8 +727,7 @@ func _handle_workshop_key(key: Key) -> void:
 		var bi := clampi(menu.ws_row - 1, 0, 3)
 		var branch_id: StringName = ProgressionManager.BRANCH_ORDER[bi]
 		var nodes: Array = ProgressionManager.BRANCH_NODES[branch_id]
-		menu.ws_hover_preset = -1
-		menu.ws_hover_respec = false
+		menu.clear_workshop_hover()
 		match key:
 			KEY_LEFT, KEY_A:
 				menu.ws_col = posmod(menu.ws_col - 1, 4)

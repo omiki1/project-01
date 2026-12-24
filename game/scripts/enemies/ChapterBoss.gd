@@ -43,13 +43,13 @@ const ENRAGED_MOON_WAVE_ANGLES := [-0.18, 0.0, 0.18]
 const VORTEX_ANGLES := [0.0, 1.0472, 2.0944, 3.1416, -2.0944, -1.0472]
 const ENRAGED_VORTEX_ANGLES := [0.0, 0.7854, 1.5708, 2.3562, 3.1416, -2.3562, -1.5708, -0.7854]
 const BOSS_FIRST_SUMMON_FRAMES := 175
-const BOSS_PERIODIC_SUMMON_FRAMES := 660
+const BOSS_PERIODIC_SUMMON_FRAMES := 480
 
-const MAX_HP_BY_KIND: Array[int] = [640, 840, 1040]
-const MAX_POISE_BY_KIND: Array[int] = [128, 148, 172]
-const MOVE_SPEED_BY_KIND: Array[float] = [235.0, 355.0, 375.0]
-const BASE_COOLDOWN_BY_KIND: Array[int] = [24, 20, 16]
-const ENRAGED_COOLDOWN_BY_KIND: Array[int] = [16, 13, 11]
+const MAX_HP_BY_KIND: Array[int] = [960, 1240, 1560]
+const MAX_POISE_BY_KIND: Array[int] = [185, 215, 250]
+const MOVE_SPEED_BY_KIND: Array[float] = [285.0, 415.0, 440.0]
+const BASE_COOLDOWN_BY_KIND: Array[int] = [14, 11, 8]
+const ENRAGED_COOLDOWN_BY_KIND: Array[int] = [8, 6, 4]
 const BOSS_SPRITE_FOLDERS: Array[String] = [
 	"res://assets/sprites/boss_warden",
 	"res://assets/sprites/boss_kite",
@@ -59,10 +59,10 @@ const BOSS_FOOT_OFFSETS: Array[float] = [42.0, 17.0, 20.0]
 const BOSS_IDLE_PIXEL_HEIGHTS: Array[float] = [95.0, 36.0, 45.0]
 const SPRITE_SCALE_BY_KIND: Array[float] = [1.96, 5.45, 4.72]
 const HURTBOX_BY_KIND: Array[Vector2] = [Vector2(76.0, 140.0), Vector2(78.0, 146.0), Vector2(88.0, 162.0)]
-const RUSH_HP_MULTS: Array[float] = [1.00, 1.12, 1.25]
-const RUSH_POISE_MULTS: Array[float] = [1.00, 1.12, 1.25]
-const RUSH_SPEED_MULTS: Array[float] = [1.00, 1.08, 1.16]
-const RUSH_TEMPO_SCALES: Array[float] = [1.00, 0.92, 0.84]
+const RUSH_HP_MULTS: Array[float] = [1.00, 1.15, 1.30]
+const RUSH_POISE_MULTS: Array[float] = [1.00, 1.15, 1.30]
+const RUSH_SPEED_MULTS: Array[float] = [1.00, 1.10, 1.20]
+const RUSH_TEMPO_SCALES: Array[float] = [1.00, 0.90, 0.82]
 
 const BOSS_WARDEN_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 10.0, "loop": true},
@@ -123,7 +123,6 @@ var _mirage_warped: bool = false
 var _duel_ticks: int = 0
 var _summon_cooldown_frames: int = BOSS_FIRST_SUMMON_FRAMES
 var _enrage_summon_done: bool = false
-var _summon_wave_count: int = 0
 
 
 static func get_rush_hp(id: int, tier: int) -> int:
@@ -159,7 +158,6 @@ func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	_duel_ticks = 0
 	_summon_cooldown_frames = BOSS_FIRST_SUMMON_FRAMES
 	_enrage_summon_done = false
-	_summon_wave_count = 0
 	_attack_cooldown_frames = 55
 	move_speed = MOVE_SPEED_BY_KIND[id] * spd_mult
 	var sprite_scale: float = SPRITE_SCALE_BY_KIND[id]
@@ -231,24 +229,36 @@ func step_combat_tick(delta: float) -> void:
 		_attack_cooldown_frames = 42
 		animator.trigger_aura(COLORS[kind], 0.8)
 		crimson_phase_started.emit()
-	if state != State.DEAD and target_player != null and target_player.state != PlayerController.State.DEAD:
+	if state != State.DEAD and runtime.hitstop_frames <= 0 and target_player != null and target_player.state != PlayerController.State.DEAD:
 		_duel_ticks += 1
 		if _summon_cooldown_frames > 0:
 			_summon_cooldown_frames -= 1
-		if not _enrage_summon_done and is_enraged() and _duel_ticks >= 95:
-			_enrage_summon_done = true
-			trigger_boss_summon(true)
-			_summon_cooldown_frames = BOSS_PERIODIC_SUMMON_FRAMES
-		elif _summon_cooldown_frames <= 0 and state in [State.IDLE, State.APPROACH, State.ATTACK_RECOVERY]:
-			trigger_boss_summon(false)
-			_summon_cooldown_frames = BOSS_PERIODIC_SUMMON_FRAMES
+		var can_summon_now := state in [State.IDLE, State.APPROACH, State.ATTACK_RECOVERY] and runtime.invuln_frames <= 0
+		if can_summon_now:
+			if not _enrage_summon_done and is_enraged() and _duel_ticks >= 95 and _count_alive_boss_minions() < 2:
+				_enrage_summon_done = true
+				trigger_boss_summon(true)
+				_summon_cooldown_frames = BOSS_PERIODIC_SUMMON_FRAMES
+			elif _summon_cooldown_frames <= 0:
+				trigger_boss_summon(false)
+				_summon_cooldown_frames = BOSS_PERIODIC_SUMMON_FRAMES
 	super.step_combat_tick(delta)
+
+
+func _count_alive_boss_minions() -> int:
+	var parent_node := get_parent()
+	if parent_node == null:
+		return 0
+	var count := 0
+	for child: Node in parent_node.get_children():
+		if child is EnemyController and (child as EnemyController).is_boss_minion and (child as EnemyController).state != EnemyController.State.DEAD:
+			count += 1
+	return count
 
 
 func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
 	if state == State.DEAD:
 		return
-	_summon_wave_count += 1
 	var anchor_x := target_player.global_position.x if target_player != null else global_position.x
 	var left_x := clampf(anchor_x - 270.0, -arena_half_width + 78.0, arena_half_width - 78.0)
 	var right_x := clampf(anchor_x + 270.0, -arena_half_width + 78.0, arena_half_width - 78.0)
@@ -351,9 +361,12 @@ func _start_enemy_attack() -> void:
 				move = Move.FLAME_CHARGE
 			else:
 				move = Move.MAGMA_PILLARS
-			if is_enraged():
+			if move == Move.FLAME_CHARGE:
 				_followups = 1
-				if move == Move.SWEEP or move == Move.FLAME_CHARGE:
+				_followup_move = int(Move.HAMMER if is_enraged() else Move.SWEEP)
+			elif is_enraged():
+				_followups = 1
+				if move == Move.SWEEP:
 					_followup_move = int(Move.HAMMER)
 				elif move == Move.HAMMER:
 					_followup_move = int(Move.EMBER_ORB)
@@ -372,9 +385,8 @@ func _start_enemy_attack() -> void:
 				move = Move.GALE_VORTEX
 			else:
 				move = Move.SKY_BARRAGE
-				if is_enraged():
-					_followups = 1
-					_followup_move = int(Move.DIVE)
+				_followups = 1
+				_followup_move = int(Move.DIVE)
 		Kind.SWORDMASTER:
 			if phase == 2:
 				var slot := _sequence % 6
@@ -405,6 +417,8 @@ func _start_enemy_attack() -> void:
 					move = Move.MOON_WAVE
 				elif p1_slot == 2:
 					move = Move.PHANTOM_MIRAGE
+					_followups = 1
+					_followup_move = int(Move.CUT)
 				else:
 					move = Move.JUDGEMENT_CUT
 	_sequence += 1
@@ -427,7 +441,7 @@ func _prepare_strike(chained: bool) -> void:
 	animator.set_facing(runtime.facing)
 	var tempo := _tempo_scale()
 	active_frames = 6
-	recovery_frames = maxi(18, int(round(32.0 * tempo)))
+	recovery_frames = maxi(14, int(round(24.0 * tempo)))
 	var atk_anim := &"Attack1"
 	match move:
 		Move.SWEEP:
@@ -500,7 +514,6 @@ func _prepare_strike(chained: bool) -> void:
 			_aim_dir = Vector2(float(runtime.facing), 0.0)
 			var w := maxi(32, int(round(42.0 * tempo)))
 			_set_strike(w, 14, Vector2.ZERO, Vector2.ZERO)
-			active_frames = 8
 			recovery_frames = maxi(24, int(round(30.0 * tempo)))
 			atk_anim = &"Attack1"
 		Move.SKY_BARRAGE:
@@ -612,9 +625,10 @@ func get_upcoming_attack_rect() -> Rect2:
 	if move in [Move.MAGMA_PILLARS, Move.JUDGEMENT_CUT] and not _zone_positions.is_empty():
 		var best := _zone_positions[0]
 		if target_player != null:
-			var best_d := target_player.global_position.distance_squared_to(best)
+			var probe := target_player.global_position + Vector2(0.0, -55.0)
+			var best_d := probe.distance_squared_to(best)
 			for zp: Vector2 in _zone_positions:
-				var d := target_player.global_position.distance_squared_to(zp)
+				var d := probe.distance_squared_to(zp)
 				if d < best_d:
 					best_d = d
 					best = zp
@@ -711,7 +725,7 @@ func _tick_attack_recovery(delta: float) -> void:
 	if state == State.IDLE:
 		var tempo := _tempo_scale()
 		var base_cd: int = ENRAGED_COOLDOWN_BY_KIND[kind] if is_enraged() else BASE_COOLDOWN_BY_KIND[kind]
-		_attack_cooldown_frames = maxi(9, int(round(float(base_cd) * tempo)))
+		_attack_cooldown_frames = maxi(4, int(round(float(base_cd) * tempo)))
 
 
 func _draw_sheet_frame(tex: Texture2D, frames: int, f_idx: int, pos: Vector2, scale_vec: Vector2, rot: float, tint: Color) -> void:
@@ -795,35 +809,40 @@ func _draw_warning() -> void:
 				var mf := (f_frame / 4 + i) % 4
 				_draw_sheet_frame(FIRE_WALL_TEX, 4, mf, Vector2(mx, xa.y - 42.0), Vector2(3.6, 3.2 * (0.72 + 0.34 * t)), 0.0, Color(accent.r, accent.g, accent.b, 0.32 + 0.52 * t))
 		Move.FLAME_CHARGE:
+			var f3 := floori(float(f_frame) / 3.0)
 			var lane_segs := 6
 			for i in range(lane_segs):
 				var lx := float(runtime.facing) * (62.0 + float(i) * 64.0)
-				var lf := (f_frame / 3 + i) % 4
+				var lf := (f3 + i) % 4
 				_draw_sheet_frame(FIRE_WALL_TEX, 4, lf, Vector2(lx, -38.0), Vector2(2.4, 2.2 + 0.6 * t), 0.0, Color(1.0, 0.56, 0.22, 0.32 + 0.48 * t))
-			_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3) % 4, Vector2(float(runtime.facing) * 44.0, -76.0), Vector2(3.0 + t * 1.4, 3.0 + t * 1.4), 0.0, Color(1.0, 0.88, 0.44, 0.55 + 0.42 * t))
+			_draw_sheet_frame(GLINT_TEX, 4, f3 % 4, Vector2(float(runtime.facing) * 44.0, -76.0), Vector2(3.0 + t * 1.4, 3.0 + t * 1.4), 0.0, Color(1.0, 0.88, 0.44, 0.55 + 0.42 * t))
 		Move.MAGMA_PILLARS:
+			var f3_m := floori(float(f_frame) / 3.0)
+			var f4_m := f_frame >> 2
 			for pi in range(_zone_positions.size()):
 				var lc := to_local(_zone_positions[pi])
-				var hf := (f_frame / 4 + pi) % 4
+				var hf := (f4_m + pi) % 4
 				_draw_sheet_frame(HALO_TEX, 4, hf, lc + Vector2(0.0, -8.0), Vector2(4.4 * (0.76 + 0.28 * t), 2.1), 0.0, Color(1.0, 0.52, 0.18, 0.42 + 0.52 * t))
 				_draw_sheet_frame(FIRE_WALL_TEX, 4, hf, lc + Vector2(0.0, -28.0), Vector2(2.4, 1.4 + 2.6 * t), 0.0, Color(1.0, 0.72, 0.28, 0.30 + 0.58 * t))
-				_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3 + pi) % 4, lc + Vector2(0.0, -56.0), Vector2(2.0 + t * 1.4, 2.0 + t * 1.4), 0.0, Color(1.0, 0.92, 0.56, 0.45 + 0.50 * t))
+				_draw_sheet_frame(GLINT_TEX, 4, (f3_m + pi) % 4, lc + Vector2(0.0, -56.0), Vector2(2.0 + t * 1.4, 2.0 + t * 1.4), 0.0, Color(1.0, 0.92, 0.56, 0.45 + 0.50 * t))
 		Move.GALE_VORTEX:
-			_draw_sheet_frame(VORTEX_TEX, 4, (f_frame / 3) % 4, Vector2(0.0, -84.0), Vector2(5.4 + t * 2.2, 5.4 + t * 2.2), float(f_frame) * 0.14, Color(0.46, 0.96, 1.0, 0.42 + 0.48 * t))
-			_draw_sheet_frame(RING_TEX, 4, (f_frame / 4) % 4, Vector2(0.0, -84.0), Vector2(7.6 * (1.25 - 0.55 * t), 7.6 * (1.25 - 0.55 * t)), 0.0, Color(0.72, 0.98, 1.0, 0.38 + 0.45 * t))
+			var f3_g := floori(float(f_frame) / 3.0)
+			_draw_sheet_frame(VORTEX_TEX, 4, f3_g % 4, Vector2(0.0, -84.0), Vector2(3.8 + t * 1.1, 3.8 + t * 1.1), float(f_frame) * 0.14, Color(0.32, 0.88, 1.0, 0.22 + 0.26 * t))
+			_draw_sheet_frame(RING_TEX, 4, (f_frame >> 2) % 4, Vector2(0.0, -84.0), Vector2(6.8 * (1.22 - 0.52 * t), 6.8 * (1.22 - 0.52 * t)), 0.0, Color(0.58, 0.96, 1.0, 0.28 + 0.36 * t))
 		Move.SKY_BARRAGE:
 			_draw_ranged_forecast(DART_TEX, 5, [-0.18, 0.0, 0.18], _aim_dir, accent, t, active, Vector2(2.1, 1.9))
 		Move.JUDGEMENT_CUT:
+			var f3_j := floori(float(f_frame) / 3.0)
 			for ji in range(_zone_positions.size()):
 				var jc := to_local(_zone_positions[ji])
-				_draw_sheet_frame(RING_TEX, 4, (f_frame / 3 + ji) % 4, jc, Vector2(4.2 * (0.78 + 0.26 * t), 4.2 * (0.78 + 0.26 * t)), float(f_frame) * 0.08, Color(1.0, 0.28, 0.42, 0.45 + 0.50 * t))
+				_draw_sheet_frame(RING_TEX, 4, (f3_j + ji) % 4, jc, Vector2(4.2 * (0.78 + 0.26 * t), 4.2 * (0.78 + 0.26 * t)), float(f_frame) * 0.08, Color(1.0, 0.28, 0.42, 0.45 + 0.50 * t))
 				_draw_sheet_frame(SLASH_RED_TEX, 6, clampi(int(floor(t * 6.0)), 0, 5), jc, Vector2(1.45, 1.45), float(ji) * 0.95, Color(1.0, 0.42, 0.54, 0.32 + 0.55 * t))
-				_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3 + ji) % 4, jc, Vector2(2.2 + t * 1.3, 2.2 + t * 1.3), 0.0, Color(1.0, 0.92, 0.86, 0.45 + 0.50 * t))
+				_draw_sheet_frame(GLINT_TEX, 4, (f3_j + ji) % 4, jc, Vector2(2.2 + t * 1.3, 2.2 + t * 1.3), 0.0, Color(1.0, 0.92, 0.86, 0.45 + 0.50 * t))
 		Move.PHANTOM_MIRAGE:
 			var rect_pm := _local_attack_rect()
 			var pf := clampi(int(floor(t * 6.0)), 0, 5)
 			_draw_sheet_frame(SLASH_RED_TEX, 6, pf, rect_pm.get_center(), Vector2(float(runtime.facing) * 2.4, 1.9), 0.0, Color(1.0, 0.28, 0.44, 0.35 + 0.60 * t))
-			_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3) % 4, Vector2(float(runtime.facing) * 48.0, -76.0), Vector2(2.8, 2.8), 0.0, Color(1.0, 0.88, 0.72, 0.50 + 0.45 * t))
+			_draw_sheet_frame(GLINT_TEX, 4, floori(float(f_frame) / 3.0) % 4, Vector2(float(runtime.facing) * 48.0, -76.0), Vector2(2.8, 2.8), 0.0, Color(1.0, 0.88, 0.72, 0.50 + 0.45 * t))
 
 
 func _draw_ranged_forecast(tex: Texture2D, frames: int, angles: Array, base_dir: Vector2, col: Color, t: float, active: bool, s_vec: Vector2) -> void:
