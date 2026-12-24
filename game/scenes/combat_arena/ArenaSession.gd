@@ -25,7 +25,13 @@ var _retry_boss_rush := false
 var _ink: InkRecorder
 var _sealed_scroll: InkScrollDoc = null
 var _maps_origin_page: int = Page.TITLE
-var _maps_origin_index: int = 4
+var _maps_origin_index: int = 5
+var _trial_active: bool = false
+var _trial_id: StringName = &""
+var _pending_trial_id: StringName = &""
+var _trial_boot_pending: bool = false
+var _trial_snapshot: Dictionary = {}
+var _trial_select_last_index: int = 0
 
 
 func _ready() -> void:
@@ -52,6 +58,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	get_tree().paused = false
+	if _trial_active:
+		_restore_trial_progression()
 	if _ink != null:
 		_ink.dispose()
 	CombatDirector.reset_arena_state()
@@ -70,6 +78,15 @@ func _open(page: int, index := 0) -> void:
 		arena.player.sync_keystone_resources()
 	arena.get_node("HUDLayer").visible = page == Page.BATTLE
 	menu.open(page, index, wave)
+	if _trial_active:
+		if page == Page.PAUSE and menu.options.size() > 3:
+			menu.options[3][0] = "重试此帖"
+		elif page == Page.RESULT:
+			menu.options = [["重试此帖", "trial_retry"], ["返回选帖", "trial_select"], ["返回主菜单", "title"]]
+			menu.selected = clampi(index, 0, 2)
+		menu.trial_id_view = _trial_id
+	else:
+		menu.trial_id_view = &""
 	if arena.bgm_player != null:
 		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP, Page.SETTINGS])
 		# Only route Title BGM when returning to Main Menu (and never hijack a manually selected track,
@@ -92,6 +109,36 @@ func _swap_scene() -> void:
 	if _destination == Page.RESULT:
 		CombatDirector.end_slowmo()
 		_seal_scroll()
+	if _destination == Page.TITLE and _trial_active:
+		_restore_trial_progression()
+	if _destination == Page.BATTLE and _trial_boot_pending:
+		_trial_boot_pending = false
+		_sword.hide()
+		_victory_pending = false
+		_sealed_scroll = null
+		menu.reset_record()
+		if not _trial_active:
+			ProgressionManager.ensure_loaded()
+			_trial_snapshot = ProgressionManager.snapshot_full_state()
+			ProgressionManager.set_persistence_suspended(true)
+			_trial_id = _pending_trial_id
+			_trial_active = true
+			ProgressionManager.apply_trial_loadout(StringName(String(TrialLibrary.get_trial(_trial_id).get("preset", ""))))
+			_retry_checkpoint = false
+			_retry_boss_rush = false
+			_checkpoint = {}
+			_boss_rush_checkpoint = {}
+		arena.start_trial(_trial_id)
+		_ink.begin_new_run()
+		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default
+		CombatDirector.show_debug_hud = false
+		CombatDirector.show_hitboxes = SettingsManager.show_hitboxes_default
+		if arena.player != null and arena.player.input_buffer != null:
+			arena.player.input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
+		arena.camera_rig.force_update_scroll()
+		arena.arena_grid.sync_camera()
+		_open(Page.BATTLE)
+		return
 	if _pending_chapter_room >= 0 and _destination == Page.BATTLE:
 		var target_idx := _pending_chapter_room
 		_pending_chapter_room = -1
@@ -250,10 +297,85 @@ func _seal_scroll() -> void:
 	var sealed: InkScrollDoc = _ink.seal(_scroll_context_for_result())
 	_sealed_scroll = sealed
 	var rank := InkGallery.collect(sealed)
+	menu.trial_earned_seals.clear()
+	menu.trial_new_seals.clear()
+	if _trial_active and sealed.victory:
+		var earned := _evaluate_trial_seals(sealed)
+		menu.trial_earned_seals = earned
+		var info := ChallengeLedger.record_trial_result(_trial_id, sealed, earned)
+		for key: Variant in info.get("new_seals", []):
+			menu.trial_new_seals.append(StringName(key))
 	menu.set_ink_document(sealed, rank)
 
 
+func _evaluate_trial_seals(doc: InkScrollDoc) -> Array[StringName]:
+	var earned: Array[StringName] = []
+	if not _trial_active or doc == null or not doc.victory:
+		return earned
+	earned.append(&"lin")
+	if TrialLibrary.check_insight(_trial_id, arena):
+		earned.append(&"wu")
+	if doc.grade == InkScrollDoc.Grade.DIVINE:
+		earned.append(&"shen")
+	return earned
+
+
+func _restore_trial_progression() -> void:
+	if not _trial_active:
+		return
+	ProgressionManager.set_persistence_suspended(false)
+	if not _trial_snapshot.is_empty():
+		ProgressionManager.restore_full_state(_trial_snapshot)
+	_trial_snapshot = {}
+	_trial_active = false
+	_trial_id = &""
+	_trial_boot_pending = false
+	_pending_trial_id = &""
+	arena.stop_trial()
+	menu.trial_id_view = &""
+	menu.trial_earned_seals.clear()
+	menu.trial_new_seals.clear()
+
+
+func _request_trial_start(index: int) -> void:
+	var tid := TrialLibrary.trial_id_at(index)
+	if tid == &"":
+		return
+	_trial_select_last_index = index
+	_pending_trial_id = tid
+	_trial_boot_pending = true
+	wave = 0
+	_change(Page.BATTLE)
+
+
+func _retry_current_trial() -> void:
+	if not _trial_active:
+		return
+	_trial_boot_pending = true
+	wave = 0
+	_change(Page.BATTLE)
+
+
+func _leave_trial_to_select() -> void:
+	if _trial_active:
+		_restore_trial_progression()
+		_ink.clear()
+	_open(Page.TRIAL_SELECT, _trial_select_last_index)
+
+
 func _scroll_context_for_result() -> Dictionary:
+	if _trial_active:
+		var tdef := TrialLibrary.get_trial(_trial_id)
+		if not tdef.is_empty():
+			return {
+				"title": String(tdef.get("full_title", "临帖")),
+				"subtitle": "%s · %s" % [String(tdef.get("base_label", "")), String(tdef.get("tag", ""))],
+				"outcome": menu.outcome,
+				"victory": menu.outcome == "胜利",
+				"mode_id": 0,
+				"gallery_key": String(tdef.get("gallery_key", "")),
+				"elapsed": menu.elapsed,
+			}
 	var title: String = ArenaMenu.MODES[wave] if wave >= 0 and wave < ArenaMenu.MODES.size() else "月夜演武"
 	var subtitle := "月夜演武 · 自由演武"
 	var gallery_key := ""
@@ -387,7 +509,7 @@ func _settings() -> void:
 func _open_map_select() -> void:
 	if menu.page in [Page.TITLE, Page.PAUSE]:
 		_maps_origin_page = menu.page
-		_maps_origin_index = 4 if menu.page == Page.TITLE else 0
+		_maps_origin_index = 5 if menu.page == Page.TITLE else 0
 	_open(Page.MAP_SELECT, ArenaMapLibrary.map_index(ArenaMapLibrary.get_selected_id()))
 
 
@@ -420,10 +542,12 @@ func _back() -> void:
 			_open(Page.TITLE, 1)
 		Page.BOSS_RUSH:
 			_open(Page.TITLE, 3)
+		Page.TRIAL_SELECT:
+			_open(Page.TITLE, 4)
 		Page.RESULT:
 			_change(Page.TITLE)
 		Page.QUIT:
-			_open(Page.TITLE, 7)
+			_open(Page.TITLE, 9)
 		Page.MAP_SELECT:
 			_open(_maps_origin_page, _maps_origin_index)
 
@@ -431,6 +555,9 @@ func _back() -> void:
 func _accept() -> void:
 	if menu.page == Page.SCROLL:
 		_back()
+		return
+	if menu.page == Page.TRIAL_SELECT:
+		_request_trial_start(menu.selected)
 		return
 	if menu.options.is_empty():
 		return
@@ -446,6 +573,13 @@ func _accept() -> void:
 			_open(Page.BOSS_RUSH)
 		"map_select":
 			_open_map_select()
+		"trial_select":
+			if _trial_active:
+				_leave_trial_to_select()
+			else:
+				_open(Page.TRIAL_SELECT, _trial_select_last_index)
+		"trial_retry":
+			_retry_current_trial()
 		"boss_rush":
 			_change(Page.BATTLE, 10)
 		"boss_solo_0":
@@ -463,7 +597,10 @@ func _accept() -> void:
 		"settings":
 			_settings()
 		"retry":
-			_change(Page.BATTLE)
+			if _trial_active:
+				_retry_current_trial()
+			else:
+				_change(Page.BATTLE)
 		"record":
 			menu.outcome = "演武录"
 			_change(Page.RESULT)
@@ -579,7 +716,10 @@ func _input(event: InputEvent) -> void:
 		if key in [KEY_ENTER, KEY_ESCAPE, KEY_SPACE]:
 			_change(Page.RESULT)
 		elif key in [KEY_R, KEY_F5]:
-			_change(Page.BATTLE)
+			if _trial_active:
+				_retry_current_trial()
+			else:
+				_change(Page.BATTLE)
 		return
 	if menu.page == Page.WORKSHOP:
 		_handle_workshop_key(key)
@@ -599,7 +739,7 @@ func _input(event: InputEvent) -> void:
 	var combat_bound := is_fighting() and SettingsManager.find_action_for_key(key) != &""
 	if key == KEY_M and menu.page in [Page.TITLE, Page.PAUSE]:
 		_open_map_select()
-	elif key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+	elif key in [KEY_C, KEY_T] and not _trial_active and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
 		_workshop()
 	elif key == SettingsManager.get_bound_key(&"cycle_item") and is_fighting():
 		var next_item := ProgressionManager.cycle_item(1, true)
@@ -612,7 +752,7 @@ func _input(event: InputEvent) -> void:
 		)
 	elif combat_bound:
 		return
-	elif key in [KEY_C, KEY_T] and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
+	elif key in [KEY_C, KEY_T] and not _trial_active and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
 		_workshop()
 	elif key == KEY_V and is_fighting():
 		var next_pack := CustomComboManager.cycle_hero_pack(1)
@@ -642,10 +782,13 @@ func _input(event: InputEvent) -> void:
 				"按 F7 随时开关 · 按 F6 / [ ] 切换 7 首配乐",
 				Color(0.75, 0.84, 0.94) if muted else Color(0.95, 0.84, 0.50)
 			)
-	elif key >= KEY_1 and key <= KEY_9 and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
+	elif key >= KEY_1 and key <= KEY_9 and not _trial_active and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
 		_change(Page.BATTLE, key - KEY_1 + 1)
 	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:
-		_change(Page.BATTLE)
+		if _trial_active:
+			_retry_current_trial()
+		else:
+			_change(Page.BATTLE)
 	elif key == KEY_TAB and menu.page in [Page.TITLE, Page.PAUSE, Page.BATTLE, Page.SCROLL]:
 		_scroll()
 	elif is_fighting():

@@ -42,6 +42,15 @@ var enemy_container: Node2D
 var combat_hud: CombatHUD
 var debug_hud: DebugHUD
 var session: ArenaSession
+var arrow_rain: ArrowRainController
+var trial_active: bool = false
+var current_trial_id: StringName = &""
+var _seal_stats: Dictionary = {}
+var _room_neutral_fire_ticks: int = 0
+var _current_wave_player_damage: int = 0
+var _room_items_used: int = 0
+var _room_damage_events: int = 0
+var _shrine_hint_shown: bool = false
 
 var left_gate: RoomGate
 var right_gate: RoomGate
@@ -136,6 +145,16 @@ func _ready() -> void:
 	player.projectile_container = projectile_container
 	player.reset_to_spawn(PLAYER_SPAWN)
 
+	arrow_rain = ArrowRainController.new()
+	arrow_rain.name = "ArrowRainController"
+	arrow_rain.player = player
+	arrow_rain.enemy_container = enemy_container
+	arrow_rain.projectile_container = projectile_container
+	arrow_rain.slash_vfx = slash_vfx
+	arrow_rain.floating_text = floating_text
+	add_child(arrow_rain)
+	move_child(arrow_rain, projectile_container.get_index() + 1)
+
 	arena_grid.player_ref = player
 	arena_grid.enemy_container_ref = enemy_container
 
@@ -187,6 +206,13 @@ func _ready() -> void:
 	CombatDirector.boss_ult_hazard_requested.connect(_on_boss_ult_hazard_requested)
 	CombatDirector.boss_summon_requested.connect(_on_boss_summon_requested)
 	CombatDirector.boss_hazard_pillar_requested.connect(_on_boss_hazard_pillar_requested)
+	CombatDirector.hazard_poise_broken.connect(_on_hazard_poise_broken)
+	CombatDirector.player_projectile_hit.connect(_on_player_projectile_hit)
+	CombatDirector.player_burn_damaged.connect(_on_player_burn_damaged)
+	CombatDirector.player_damaged.connect(_on_player_damaged)
+	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.hit_resolved.connect(_on_hit_resolved)
+	CombatDirector.item_used.connect(_on_item_used)
 
 	if get_tree().current_scene == self:
 		spawn_wave(1, false)
@@ -426,6 +452,7 @@ func _tick_chapter_room() -> void:
 		player.reset_physics_interpolation()
 		if floating_text != null:
 			floating_text.spawn_text("-10", player.global_position + Vector2(0.0, -96.0), Vector2(0.0, -56.0), Color(0.58, 0.84, 1.0), 18, 0.72)
+	_tick_shrine_hint()
 
 	# Lock-in trigger when player advances past room threshold
 	if not room_locked and not room_cleared and not current_room.waves.is_empty():
@@ -435,9 +462,16 @@ func _tick_chapter_room() -> void:
 			_spawn_chapter_wave(0)
 
 	# Unlocked exit gate transition to next room in Chapter 1
-	if room_cleared and not _room_transition_sent and chapter_room_index < chapter_rooms.size() - 1:
+	if not trial_active and room_cleared and not _room_transition_sent and chapter_room_index < chapter_rooms.size() - 1:
 		if player.global_position.x >= current_room.exit_x:
 			_room_transition_sent = true
+			if chapter_active and not trial_active:
+				if current_room.seal_kind == &"keep_shrine":
+					_evaluate_room_seal()
+				if chapter_room_index == 0:
+					_grant_chapter_xp(80)
+					if floating_text != null:
+						floating_text.spawn_text("首课修成 · 经验 +80", player.global_position + Vector2(0.0, -130.0), Vector2(0.0, -42.0), Color(1.0, 0.88, 0.48), 18, 1.05, true)
 			if session != null:
 				chapter_room_transition_requested.emit(chapter_room_index + 1)
 			else:
@@ -479,7 +513,7 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 
 	match kind:
 		BreakableProp.PropKind.OIL_BRAZIER:
-			_spawn_fire(impact_pos.x)
+			_spawn_fire(impact_pos.x, HazardZone.Allegiance.NEUTRAL)
 			_grant_prop_drop(&"item_oil_gourd", impact_pos)
 			CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2.ZERO)
 			if floating_text != null:
@@ -516,7 +550,9 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 		if enemy.state == EnemyController.State.DEAD:
 			continue
 		if absf(enemy.global_position.x - impact_pos.x) <= PROP_SHATTER_RADIUS and absf(enemy.global_position.y - FLOOR_Y) <= 130.0:
-			enemy.receive_hit(burst, hit_dir, &"prop_shatter")
+			var pillar_out := enemy.receive_hit(burst, hit_dir, &"prop_shatter")
+			if bool(pillar_out.get("poise_broken", false)) and (chapter_active or trial_active) and not (enemy is ChapterBoss):
+				_seal_bump(&"pillar_break", 1)
 			if floating_text != null:
 				floating_text.spawn_text("破柱震荡! +28破韧", enemy.global_position + Vector2(0.0, -178.0), Vector2(0.0, -54.0), Color(1.0, 0.84, 0.34), 17, 0.80, true)
 
@@ -532,10 +568,10 @@ func _grant_prop_drop(item_id: StringName, world_pos: Vector2) -> void:
 
 func _on_boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: StringName) -> void:
 	if kind == &"warden_flames":
-		_spawn_fire(clampf(world_pos.x - 165.0, -_current_half_width + 90.0, _current_half_width - 90.0))
-		_spawn_fire(clampf(world_pos.x + 165.0, -_current_half_width + 90.0, _current_half_width - 90.0))
+		_spawn_fire(clampf(world_pos.x - 165.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER)
+		_spawn_fire(clampf(world_pos.x + 165.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER)
 	elif kind == &"talisman_fire":
-		_spawn_fire(clampf(world_pos.x + float(facing) * 36.0, -_current_half_width + 90.0, _current_half_width - 90.0))
+		_spawn_fire(clampf(world_pos.x + float(facing) * 36.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER)
 
 
 func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
@@ -594,7 +630,7 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 	var b := boss as ChapterBoss
 	if kind == &"hammer_scorch" or kind == &"charge_trail":
 		for p: Vector2 in positions:
-			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0))
+			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY)
 			if slash_vfx != null:
 				slash_vfx.spawn_slam_pillar(p)
 		return
@@ -603,7 +639,7 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 		CombatDirector.camera_impulse_requested.emit(0.56, 0.04, 0.0, Vector2(0.0, 12.0))
 		if not positions.is_empty():
 			var mid_p: Vector2 = positions[positions.size() >> 1]
-			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0))
+			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY)
 	else:
 		CombatDirector.camera_impulse_requested.emit(0.52, 0.05, 0.0, Vector2(float(b.runtime.facing) * 10.0, 0.0))
 	var player_vulnerable := player != null and player.state != PlayerController.State.DEAD and player.hurtbox != null and player.hurtbox.monitorable
@@ -668,7 +704,7 @@ func _xp_for_enemy(enemy: Node) -> int:
 
 
 func _grant_chapter_xp(amount: int) -> void:
-	if not chapter_active or amount <= 0:
+	if not chapter_active or trial_active or amount <= 0:
 		return
 	var res := ProgressionManager.grant_xp(amount)
 	if bool(res.get("leveled_up", false)):
@@ -684,8 +720,16 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 	for child: Node in enemy_container.get_children():
 		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 			remaining += 1
+	if remaining == 0 and arrow_rain != null:
+		arrow_rain.clear_all()
 	var is_reward_mob := enemy is EnemyController and (enemy as EnemyController).is_reward_bounty
 	var is_elite := enemy is EnemyController and (enemy as EnemyController).archetype in [EnemyController.Archetype.ARMORED_GUARD, EnemyController.Archetype.SHADOW_RONIN]
+	if (chapter_active or trial_active) and enemy is EnemyController:
+		var fallen := enemy as EnemyController
+		if not (enemy is ChapterBoss) and String(fallen.last_hit_move_id).begins_with("air_"):
+			_seal_bump(&"air_finisher", 1)
+			if _player_on_l2_platform():
+				_seal_bump(&"l2_air_finisher", 1)
 	if is_reward_mob:
 		if player != null and player.state != PlayerController.State.DEAD:
 			player.apply_reward_mob_boon(pos)
@@ -726,7 +770,15 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 					CombatDirector.wave_status_changed.emit("%s · 波次推进" % current_room.room_title, "下一波敌人即将进场", Color(1.0, 0.78, 0.36))
 			else:
 				room_cleared = true
+				_seal_stats["twin_perfect"] = 1 if _current_wave_player_damage == 0 else 0
+				_evaluate_room_seal()
 				_grant_chapter_xp(50)
+				if trial_active:
+					for projectile in projectile_container.get_children():
+						projectile.set_physics_process(false)
+						projectile.queue_free()
+					encounter_won.emit(pos)
+					return
 				# The last blow may be a reflected dart still resolving its hit.
 				for projectile in projectile_container.get_children():
 					projectile.set_physics_process(false)
@@ -789,6 +841,8 @@ func start_chapter_campaign(room_idx: int = 0) -> void:
 	_current_wave = 9
 	_gauntlet_active = false
 	_gauntlet_transition_sec = 0.0
+	trial_active = false
+	current_trial_id = &""
 	chapter_active = true
 	ProgressionManager.enforce_skill_tree = true
 	if room_idx == 0:
@@ -798,7 +852,30 @@ func start_chapter_campaign(room_idx: int = 0) -> void:
 		player.ultimate_gauge = 40.0
 
 
-func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
+func start_trial(trial_id: StringName) -> bool:
+	var def := TrialLibrary.get_trial(trial_id)
+	if def.is_empty():
+		return false
+	var room := TrialLibrary.build_trial_room(trial_id)
+	if room == null:
+		return false
+	trial_active = true
+	current_trial_id = trial_id
+	load_chapter_room(int(def.get("base_room_index", 0)), false, room)
+	player.ultimate_gauge = 100.0
+	player.dodge_charges = PlayerController.MAX_DODGE_CHARGES
+	return true
+
+
+func stop_trial() -> void:
+	trial_active = false
+	current_trial_id = &""
+	chapter_active = false
+	if arrow_rain != null:
+		arrow_rain.clear_all()
+
+
+func load_chapter_room(room_idx: int, preserve_hp: bool = true, room_override: CombatRoomData = null) -> void:
 	var clamped_idx := clampi(room_idx, 0, maxi(0, chapter_rooms.size() - 1))
 	boss_rush_active = false
 	boss_rush_transition_frames = 0
@@ -806,7 +883,7 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	boss_rush_index = 0
 	boss_rush_defeated = 0
 	chapter_room_index = clamped_idx
-	current_room = chapter_rooms[clamped_idx]
+	current_room = room_override if room_override != null else chapter_rooms[clamped_idx]
 	chapter_active = true
 	ProgressionManager.enforce_skill_tree = true
 	if bgm_player != null:
@@ -822,6 +899,10 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 	_clear_enemies()
 	_clear_container(projectile_container)
 	_clear_container(hazard_container)
+	if arrow_rain != null:
+		arrow_rain.arena_half_width = current_room.half_width
+		arrow_rain.reset_room_stats()
+	_reset_room_seal_tracking()
 	slash_vfx.clear_all()
 	afterimage_pool.clear_all()
 	weapon_trail.clear_all()
@@ -854,6 +935,7 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true) -> void:
 func _spawn_chapter_wave(wave_idx: int) -> void:
 	if current_room == null or wave_idx < 0 or wave_idx >= current_room.waves.size():
 		return
+	_current_wave_player_damage = 0
 	_clear_enemies()
 	_clear_container(projectile_container)
 	var w: Dictionary = current_room.waves[wave_idx]
@@ -861,11 +943,22 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 		_start_duel(w.boss as ChapterBoss.Kind)
 		return
 	var enemies_list: Array = w.get("enemies", [])
+	var caller: EnemyController = null
 	for spec_raw in enemies_list:
 		var spec: Dictionary = spec_raw
 		var kind := int(spec.get("kind", EnemyController.Archetype.STRIKER_GRUNT)) as EnemyController.Archetype
 		var pos := Vector2(float(spec.get("x", 180.0)), float(spec.get("y", FLOOR_Y)))
-		_spawn_enemy(kind, pos)
+		var spawned := _spawn_enemy(kind, pos, EnemyController.new(), spec)
+		if spawned.is_arrow_caller:
+			caller = spawned
+	if not enemies_list.is_empty() and arrow_rain != null:
+		arrow_rain.arena_half_width = _current_half_width
+		if bool(w.get("continuous_arrow_rain", false)):
+			var cont_opts: Dictionary = w.get("arrow_rain", {})
+			arrow_rain.begin(cont_opts, null, true)
+		elif caller != null:
+			var rain_opts: Dictionary = w.get("arrow_rain", {})
+			arrow_rain.begin(rain_opts, caller, false)
 	CombatDirector.wave_status_changed.emit(
 		String(w.get("banner", current_room.room_title)),
 		String(w.get("sub", current_room.room_subtitle)),
@@ -875,6 +968,8 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 
 func _ensure_default_arena_layout() -> void:
 	chapter_active = false
+	trial_active = false
+	current_trial_id = &""
 	boss_rush_active = false
 	boss_rush_transition_frames = 0
 	boss_rush_queue.clear()
@@ -882,6 +977,10 @@ func _ensure_default_arena_layout() -> void:
 	boss_rush_defeated = 0
 	ProgressionManager.enforce_skill_tree = false
 	ProgressionManager.refill_items(99)
+	if arrow_rain != null:
+		arrow_rain.clear_all()
+		arrow_rain.reset_room_stats()
+	_reset_room_seal_tracking()
 	current_room = null
 	room_locked = false
 	room_cleared = false
@@ -945,6 +1044,8 @@ func _spawn_gauntlet_stage(stage: int) -> void:
 
 
 func _clear_enemies() -> void:
+	if arrow_rain != null:
+		arrow_rain.clear_all()
 	for child: Node in enemy_container.get_children():
 		enemy_container.remove_child(child)
 		child.queue_free()
@@ -1115,6 +1216,8 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 	elif current_room != null:
 		duel_props = current_room.props
 	_build_room_props(duel_props)
+	if floating_text != null:
+		floating_text.spawn_text("炉火重燃 · 机关恢复", Vector2(0.0, FLOOR_Y - 176.0), Vector2(0.0, -40.0), Color(1.0, 0.82, 0.46), 20, 1.15, true)
 	var healed := maxi(0, mini(player.runtime.max_hp, 65) - player.runtime.hp)
 	if healed > 0 and player.state != PlayerController.State.DEAD:
 		player.runtime.hp += healed
@@ -1142,14 +1245,18 @@ func _on_crimson_phase() -> void:
 	for prop: BreakableProp in prop_container.get_children():
 		if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR:
 			prop.take_hit(prop.hp, -1 if prop.position.x > 0 else 1)
-			_spawn_fire(prop.position.x)
+			_spawn_fire(prop.position.x, HazardZone.Allegiance.ENEMY)
 	CombatDirector.camera_impulse_requested.emit(0.68, 0.06, 0, Vector2.ZERO)
 	CombatDirector.wave_status_changed.emit("绯月 · 断潮", "跃上高台避开横斩，引剑圣入火削韧", Color("ff7080"))
 
 
-func _spawn_fire(x: float) -> void:
+func _spawn_fire(x: float, allegiance: int) -> void:
+	if allegiance not in [HazardZone.Allegiance.PLAYER, HazardZone.Allegiance.NEUTRAL, HazardZone.Allegiance.ENEMY]:
+		return
 	var hz := HazardZone.new()
 	hz.position = Vector2(x, FLOOR_Y)
+	hz.allegiance = allegiance
+	hz.player = player
 	hz.enemy_container = enemy_container
 	hz.floating_text = floating_text
 	hazard_container.add_child(hz)
@@ -1166,7 +1273,164 @@ func retry_chapter(room_index: int, boss_wave: int, hp: int) -> void:
 		_spawn_chapter_wave(boss_wave)
 
 
-func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyController.new()) -> EnemyController:
+func _reset_room_seal_tracking() -> void:
+	_seal_stats.clear()
+	_room_neutral_fire_ticks = 0
+	_current_wave_player_damage = 0
+	_room_items_used = 0
+	_room_damage_events = 0
+	_shrine_hint_shown = false
+
+
+func _tick_shrine_hint() -> void:
+	if _shrine_hint_shown or not chapter_active or trial_active or current_room == null:
+		return
+	if current_room.seal_kind != &"keep_shrine" or prop_container == null or floating_text == null:
+		return
+	if player.state == PlayerController.State.DEAD:
+		return
+	for child: Node in prop_container.get_children():
+		if not (child is BreakableProp):
+			continue
+		var prop := child as BreakableProp
+		if prop.prop_kind != BreakableProp.PropKind.TEA_SHRINE or prop.broken:
+			continue
+		if absf(player.global_position.x - prop.global_position.x) <= 168.0:
+			_shrine_hint_shown = true
+			floating_text.spawn_text("破龛回春：+30 HP 并补满道具    /    护龛留印：保持完整走到出口", prop.global_position + Vector2(0.0, -150.0), Vector2(0.0, -34.0), Color(0.76, 1.0, 0.90), 17, 1.55, true)
+		return
+
+
+func _seal_bump(kind: StringName, amount: int = 1) -> void:
+	_seal_stats[kind] = int(_seal_stats.get(kind, 0)) + amount
+
+
+func get_seal_stat(kind: StringName) -> int:
+	return int(_seal_stats.get(kind, 0))
+
+
+func get_room_neutral_fire_ticks() -> int:
+	return _room_neutral_fire_ticks
+
+
+func get_current_wave_damage_taken() -> int:
+	return _current_wave_player_damage
+
+
+func get_room_items_used() -> int:
+	return _room_items_used
+
+
+func get_room_damage_events() -> int:
+	return _room_damage_events
+
+
+func _on_hazard_poise_broken(enemy: Node, source_allegiance: int) -> void:
+	if not (chapter_active or trial_active):
+		return
+	if source_allegiance != HazardZone.Allegiance.NEUTRAL:
+		return
+	_seal_bump(&"fire_break", 1)
+	if enemy is ChapterBoss:
+		_seal_bump(&"fire_break_boss", 1)
+
+
+func _on_player_projectile_hit(projectile: Node, target: Node, _world_pos: Vector2) -> void:
+	if not (chapter_active or trial_active) or not (target is EnemyController):
+		return
+	if not (projectile is Projectile):
+		return
+	var proj := projectile as Projectile
+	_seal_bump(&"deflect_hit", 1)
+	if proj.source_tag == &"arrow_rain":
+		_seal_bump(&"deflect_fall", 1)
+	if proj.kind == Projectile.Kind.FEATHER_DART and target is ChapterBoss and (target as ChapterBoss).kind == ChapterBoss.Kind.KITE:
+		_seal_bump(&"deflect_feather", 1)
+
+
+func _on_player_burn_damaged(_who: Node, _damage: int, source_allegiance: int) -> void:
+	if not (chapter_active or trial_active):
+		return
+	if source_allegiance == HazardZone.Allegiance.NEUTRAL:
+		_room_neutral_fire_ticks += 1
+
+
+func _on_player_damaged(_who: Node, damage: int) -> void:
+	if chapter_active or trial_active:
+		_current_wave_player_damage += maxi(0, damage)
+		_room_damage_events += 1
+
+
+func _on_item_used(_actor: Node, _item_id: StringName, _remaining: int) -> void:
+	if chapter_active or trial_active:
+		_room_items_used += 1
+
+
+func _on_blade_clashed(_who: Node, _enemy: Node, _world_pos: Vector2) -> void:
+	if chapter_active or trial_active:
+		_seal_bump(&"blade_clash", 1)
+
+
+func _on_hit_resolved(attacker: Node, target: Node, _effect: HitEffectData, move_id: StringName) -> void:
+	if not (chapter_active or trial_active) or attacker != player or not (target is EnemyController):
+		return
+	if move_id == &"flash_counter" and (target as EnemyController).archetype == EnemyController.Archetype.SHADOW_RONIN:
+		_seal_bump(&"dodge_counter_hit", 1)
+
+
+func _player_on_l2_platform() -> bool:
+	if player == null or current_room == null:
+		return false
+	if player.global_position.y > FLOOR_Y - 220.0:
+		return false
+	for raw_plat: Variant in current_room.platforms:
+		var plat: Dictionary = raw_plat
+		var py := float(plat.get("y", PLATFORM_Y))
+		if py > FLOOR_Y - 220.0:
+			continue
+		var px := float(plat.get("x", 0.0))
+		var pw := float(plat.get("width", 200.0))
+		if absf(player.global_position.x - px) <= pw * 0.5 + 24.0 and absf(player.global_position.y - py) <= 32.0:
+			return true
+	return false
+
+
+func _has_intact_shrine() -> bool:
+	if prop_container == null:
+		return false
+	for child: Node in prop_container.get_children():
+		if child is BreakableProp:
+			var prop := child as BreakableProp
+			if prop.prop_kind == BreakableProp.PropKind.TEA_SHRINE and not prop.broken:
+				return true
+	return false
+
+
+func _evaluate_room_seal() -> bool:
+	if not chapter_active or trial_active or current_room == null or current_room.seal_id == &"":
+		return false
+	var kind := current_room.seal_kind
+	var target := current_room.seal_target
+	var achieved := false
+	match kind:
+		&"pillar_break", &"deflect_hit", &"deflect_fall", &"deflect_feather", &"air_finisher", &"l2_air_finisher", &"dodge_counter_hit", &"fire_break_boss", &"blade_clash", &"twin_perfect":
+			achieved = get_seal_stat(kind) >= target
+		&"fire_break":
+			achieved = get_seal_stat(&"fire_break") >= target and _room_neutral_fire_ticks == 0
+		&"triple_no_fire":
+			achieved = _room_neutral_fire_ticks == 0
+		&"keep_shrine":
+			achieved = _has_intact_shrine()
+	if not achieved:
+		return false
+	var newly := ChallengeLedger.award_stage_seal(current_room.seal_id)
+	CombatDirector.seal_unlocked.emit(current_room.seal_id, current_room.seal_title)
+	if floating_text != null:
+		floating_text.spawn_text("%s关印 · %s" % ["新获" if newly else "再得", current_room.seal_title], player.global_position + Vector2(0.0, -142.0), Vector2(0.0, -42.0), Color(1.0, 0.86, 0.46), 18, 1.0, true)
+	return true
+
+
+func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyController.new(), opts: Dictionary = {}) -> EnemyController:
 	enemy.archetype = kind
 	enemy.target_player = player
 	enemy.slash_vfx = slash_vfx
@@ -1176,7 +1440,9 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyC
 	enemy.arena_half_width = _current_half_width
 	enemy.global_position = pos
 	enemy_container.add_child(enemy)
-	enemy.configure_archetype(kind, pos)
+	enemy.configure_archetype(kind, pos, bool(opts.get("bounty", false)))
+	if StringName(opts.get("role", &"")) == &"arrow_caller":
+		enemy.is_arrow_caller = true
 	if slash_vfx != null:
 		slash_vfx.spawn_spawn_smoke(pos)
 	return enemy

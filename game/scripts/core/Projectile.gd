@@ -32,6 +32,7 @@ var custom_reflected_damage: int = 0
 var custom_reflected_poise: int = 0
 var max_lifetime_frames: int = 150
 var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
+var source_tag: StringName = &""
 
 var target_player: PlayerController = null
 var enemy_container: Node = null
@@ -160,6 +161,7 @@ func _physics_process(delta: float) -> void:
 					var out := enemy.receive_hit(r_eff, hit_dir, &"deflected_projectile", global_position)
 					if not bool(out.get("ignored", false)):
 						CombatDirector.record_player_hit(target_player, enemy, r_eff, &"deflected_projectile", "斩矢弹返", global_position, hit_dir, out)
+						CombatDirector.player_projectile_hit.emit(self, enemy, global_position)
 					_impact_and_free(true)
 					return
 		queue_redraw()

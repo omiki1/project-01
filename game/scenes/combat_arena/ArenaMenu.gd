@@ -1,7 +1,7 @@
 class_name ArenaMenu
 extends Control
 
-enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT }
+enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT, TRIAL_SELECT }
 const TITLE_ART := preload("res://assets/arena/title.png")
 const SCROLL_ART := preload("res://assets/arena/scroll.png")
 const INK := Color("080e1c")
@@ -9,7 +9,7 @@ const IVORY := Color("fff1d1")
 const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
 const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭", "三圣连战", "焚灯守·铁岳", "巡天鸦·归羽", "浪人剑圣·绯月"]
-const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["战场舆图", "map_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["退出游戏", "quit"]]
+const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["临帖", "trial_select"], ["战场舆图", "map_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["退出游戏", "quit"]]
 const MAP_CARD_SIZE := Vector2(326.0, 196.0)
 const HEAVY := {"name": "重斩三连", "kb": "K·K·K", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 const BOSS_RUSH_INFO := [
@@ -76,6 +76,9 @@ var _title := SystemFont.new()
 var _body := SystemFont.new()
 var _numbers := SystemFont.new()
 var _map_previews: Dictionary = {}
+var trial_id_view: StringName = &""
+var trial_earned_seals: Array[StringName] = []
+var trial_new_seals: Array[StringName] = []
 
 
 func _ready() -> void:
@@ -160,6 +163,10 @@ func open(next: Page, index: int, mode: int) -> void:
 			for map_id: StringName in ArenaMapLibrary.MAP_ORDER:
 				var map_def := ArenaMapLibrary.get_map(map_id)
 				options.append([String(map_def["title"]), String(map_id)])
+		Page.TRIAL_SELECT:
+			for trial_id: StringName in TrialLibrary.TRIAL_ORDER:
+				var tdef := TrialLibrary.get_trial(trial_id)
+				options.append([String(tdef.get("title", "")), String(trial_id)])
 		Page.RESULT:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
 			if mode == 9:
@@ -198,10 +205,11 @@ func _origin() -> Vector2:
 
 func _option_rect(i: int) -> Rect2:
 	match page:
-		Page.TITLE: return Rect2(94, 260 + i * 40, 360, 37)
+		Page.TITLE: return Rect2(94, 250 + i * 36, 360, 34)
 		Page.MODES: return Rect2(94, 206 + i * 54, 320, 46)
 		Page.BOSS_RUSH: return Rect2(94, 244 + i * 57, 430, 50)
 		Page.MAP_SELECT: return _map_card_rect(i)
+		Page.TRIAL_SELECT: return Rect2(94, 236 + i * 58, 430, 50)
 		Page.RESULT: return Rect2(72 + i * 177, 494, 164, 50)
 		Page.QUIT: return Rect2(480, 325 + i * 70, 320, 56)
 		_: return Rect2(480, 212 + i * 50, 320, 44)
@@ -515,6 +523,53 @@ func _draw_title_map_badge() -> void:
 	var bw := _body.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	_text("M", x + bw + 68.0, y, 12, accent, _numbers)
 	_text("切换", x + bw + 84.0, y, 13, Color("93a9b8"), _body)
+	var seal_line := "关印 %d / %d   ·   帖印 %d / %d" % [ChallengeLedger.stage_seal_count(), ChallengeLedger.STAGE_SEAL_ORDER.size(), ChallengeLedger.trial_seal_count(), ChallengeLedger.TRIAL_IDS.size() * ChallengeLedger.TRIAL_SEAL_ORDER.size()]
+	_text(seal_line, x, 687.0, 13, Color("a9bfca"), _body)
+
+
+func _draw_trial_select_header() -> void:
+	_text("T R I A L   C O P Y B O O K   ·   L I N T I E", 97, 95, 13, GOLD, _numbers)
+	_text("临 帖 试 炼", 90, 154, 62, IVORY, _title)
+	_text("照帖临写 · 五帖单房试炼 · 纯墨卷与帖印，不改任何战斗数值", 97, 190, 17, Color("f0cf8a"), _body)
+	_rule(Vector2(300, 213), 418)
+	var summary := "关印 %d / %d  ·  帖印 %d / %d" % [ChallengeLedger.stage_seal_count(), ChallengeLedger.STAGE_SEAL_ORDER.size(), ChallengeLedger.trial_seal_count(), ChallengeLedger.TRIAL_IDS.size() * ChallengeLedger.TRIAL_SEAL_ORDER.size()]
+	var sw := _body.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_text(summary, 1198.0 - sw, 191, 14, Color("a9c2cb"), _body)
+	var tid := TrialLibrary.trial_id_at(selected)
+	var def := TrialLibrary.get_trial(tid)
+	if def.is_empty():
+		return
+	var accent: Color = def.get("accent", GOLD)
+	var panel := Rect2(558, 230, 640, 400)
+	draw_rect(panel, Color("071427e6"), true)
+	draw_rect(panel, Color(accent, 0.55), false, 1.5)
+	draw_line(panel.position + Vector2(26, 74), panel.position + Vector2(614, 74), Color(accent, 0.35), 1.0)
+	_text(String(def.get("title", "")), 588, 282, 46, accent, _title)
+	_text(String(def.get("base_label", "")), 854, 260, 15, Color("c6d4e0"), _body)
+	_text("题 · %s" % String(def.get("tag", "")), 854, 285, 15, accent, _body)
+	var yy := 324.0
+	_text("题 解", 588, yy, 15, GOLD, _title)
+	yy = _wrap_text(String(def.get("summary", "")), 588, yy + 27.0, 16, IVORY, 33) + 18.0
+	_text("规 则 改 写", 588, yy, 15, GOLD, _title)
+	for raw_rule: Variant in def.get("rules", []):
+		yy = _wrap_text("· " + String(raw_rule), 588, yy + 24.0, 13, Color("d4dfea"), 39) + 13.0
+	_text("默认构筑 · %s" % String(def.get("build_label", "")), 588, minf(yy + 26.0, 582.0), 13, accent, _body)
+	var rec := ChallengeLedger.trial_record(tid)
+	var clears := int(rec.get("clears", 0))
+	var grade_label := "未临" if clears <= 0 else String(InkScrollDoc.GRADE_LABELS[clampi(int(rec.get("best_grade", 0)), 0, 3)])
+	var best_time := float(rec.get("best_time", 0.0))
+	var time_label := "--:--" if clears <= 0 else "%02d:%02d" % [floori(best_time / 60.0), int(best_time) % 60]
+	_text("最佳墨卷 · 卷分 %d  %s  用时 %s  已临 %d 次" % [int(rec.get("best_score", 0)), grade_label, time_label, clears], 588, 608, 13, Color("d9e4ee"), _body)
+	var seal_x := 588.0
+	_text("帖印", seal_x, 628, 13, Color("9fb5c4"), _body)
+	seal_x += 46.0
+	for key: StringName in ChallengeLedger.TRIAL_SEAL_ORDER:
+		var got := bool((rec.get("seals", {}) as Dictionary).get(String(key), false))
+		var label := TrialLibrary.seal_label(key)
+		draw_rect(Rect2(seal_x - 5.0, 613.0, 24.0, 20.0), Color(accent, 0.84) if got else Color(0.35, 0.42, 0.50, 0.45), true)
+		_text(label, seal_x + 7.0, 628.0, 14, Color("0b1422") if got else Color("9fb2c1"), _title, true)
+		seal_x += 34.0
+	_text("悟印 · %s" % String(def.get("insight_desc", "")), seal_x + 10.0, 628.0, 12, Color("a9c5c9"), _body)
 
 
 func _draw_map_select_header() -> void:
@@ -644,7 +699,7 @@ func _draw_map_detail() -> void:
 func _draw() -> void:
 	var pad := CombatDirector.last_input_device == &"gamepad"
 	var screen := Rect2(Vector2.ZERO, size)
-	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT]:
+	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT, Page.TRIAL_SELECT]:
 		_draw_title_art()
 	elif page not in [Page.BATTLE, Page.FINISH]:
 		if page in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
@@ -654,6 +709,8 @@ func _draw() -> void:
 		draw_rect(screen, Color("04091766"))
 	elif page == Page.MAP_SELECT:
 		draw_rect(screen, Color("040916cc"))
+	elif page == Page.TRIAL_SELECT:
+		draw_rect(screen, Color("040916d4"))
 	if page == Page.QUIT:
 		draw_rect(screen, Color("040917aa"))
 	draw_set_transform(_origin())
@@ -691,6 +748,8 @@ func _draw() -> void:
 			_draw_settings(pad)
 		Page.MAP_SELECT:
 			_draw_map_select_header()
+		Page.TRIAL_SELECT:
+			_draw_trial_select_header()
 		Page.BATTLE:
 			if room_banner_time > 0.0 and not room_banner_title.is_empty():
 				var ba := minf(1.0, minf(room_banner_time * 2.2, (2.4 - room_banner_time) * 4.5))
@@ -721,6 +780,8 @@ func _draw() -> void:
 			if wipe > 0:
 				_draw_wipe()
 			return
+		elif page == Page.TRIAL_SELECT:
+			hint = "方向键  选帖      A  进入试炼      B  返回      纯墨卷与帖印 · 不改任何战斗数值" if pad else "↑ ↓   选帖      Enter / 左键  进入试炼      Esc / 右键  返回      纯墨卷与帖印 · 不改任何战斗数值"
 		var centered := page not in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
 		var hint_y := 662.0 if page == Page.TITLE else 655.0
 		_text(hint, 640 if centered else 109, hint_y, 16, Color("c3cfe2"), _body, centered)
@@ -872,8 +933,8 @@ func _draw_option(i: int) -> void:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.88, 0.88, 0.96, 0.90))
 	else:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.75, 0.78, 0.88, 0.62))
-	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
-	var font_size := 20 if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if title_option else 24)))
+	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.TRIAL_SELECT]
+	var font_size := 20 if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if page in [Page.MODES, Page.TRIAL_SELECT] else 24)))
 	var x := left + 54 if title_option else center.x
 	_text(options[i][0], x, y + 9, font_size, IVORY if focus else Color("d8dde4"), _title, not title_option)
 
@@ -884,7 +945,10 @@ func _duration() -> String:
 
 func _draw_record() -> void:
 	var label: String = MODES[_mode]
-	if _mode == 5:
+	if not trial_id_view.is_empty():
+		var tdef := TrialLibrary.get_trial(trial_id_view)
+		label = "%s    ·    %s" % [String(tdef.get("full_title", "临帖")), String(tdef.get("tag", ""))]
+	elif _mode == 5:
 		label += "    ·    已过 %d / 3 波" % cleared
 	elif _mode == 9:
 		label += "    ·    击败首领 %d / 3" % bosses
@@ -947,6 +1011,13 @@ func _draw_scroll_appraisal(doc: InkScrollDoc) -> void:
 		archive_line = "演武留痕  ·  不入藏卷阁"
 	else:
 		archive_line = "此卷未入藏  ·  胜利之卷方可留阁"
+	if not trial_id_view.is_empty() and doc.victory:
+		var seal_parts: Array[String] = []
+		for key: StringName in trial_earned_seals:
+			seal_parts.append(TrialLibrary.seal_label(key) + ("·新" if key in trial_new_seals else ""))
+		var seal_text := " ".join(seal_parts) if not seal_parts.is_empty() else "未得"
+		archive_line = "临帖试炼 · 帖印 %s%s" % [seal_text, ("  ·  入藏第 %d 席" % ink_rank) if ink_rank > 0 else ""]
+		archive_tint = GOLD
 	_text(archive_line, cx, 552, 16, archive_tint, _title, true)
 	var action_line := ink_note if not ink_note.is_empty() else "P  导出高清墨卷 PNG"
 	_text(action_line, cx, 582, 14, GOLD if ink_note.is_empty() else Color("8fe0c6"), _body, true)

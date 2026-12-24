@@ -75,6 +75,7 @@ func _restore_config() -> void:
 
 func _run() -> void:
 	_backup_config()
+	ChallengeLedger.reset_for_tests()
 	_test_registry()
 	_test_persistence()
 	await _test_title_and_pause_ui()
@@ -165,13 +166,13 @@ func _test_title_and_pause_ui() -> void:
 	var backdrop := grid.map_backdrop
 
 	_check(tree.paused and menu.page == Page.TITLE, "Title opens paused with original menu flow")
-	_check(menu.options.size() == 9 and menu.options[4][1] == "map_select", "Title menu adds 战场舆图 while retaining the latest Settings entry")
-	_check(menu.options[0][1] == "challenge" and menu.options[2][1] == "chapter" and menu.options[3][1] == "boss_select" and menu.options[5][1] == "scroll" and menu.options[6][1] == "workshop" and menu.options[7][1] == "settings" and menu.options[8][1] == "quit", "Existing title actions and latest Settings/Quit actions keep their relative order")
+	_check(menu.options.size() == 10 and menu.options[4][1] == "trial_select" and menu.options[5][1] == "map_select", "Title menu adds 临帖 at index 4 and keeps 战场舆图 at index 5")
+	_check(menu.options[0][1] == "challenge" and menu.options[2][1] == "chapter" and menu.options[3][1] == "boss_select" and menu.options[6][1] == "scroll" and menu.options[7][1] == "workshop" and menu.options[8][1] == "settings" and menu.options[9][1] == "quit", "Existing title actions and latest Settings/Quit actions keep their relative order after 临帖 insertion")
 
 	# Open the atlas by keyboard exactly as a player would.
-	for _i in range(4):
+	for _i in range(5):
 		_key(KEY_DOWN)
-	_check(menu.selected == 4, "Title navigation reaches the 战场舆图 entry")
+	_check(menu.selected == 5, "Title navigation reaches the 战场舆图 entry")
 	_key(KEY_ENTER)
 	_check(menu.page == Page.MAP_SELECT and menu.options.size() == 4 and menu.selected == 0, "Enter opens the four-map atlas focused on the current map")
 	_check(tree.paused and not menu._map_previews.is_empty(), "Atlas is paused and caches all preview textures before drawing")
@@ -190,12 +191,13 @@ func _test_title_and_pause_ui() -> void:
 	var pointer := menu._origin() + menu._map_card_rect(2).get_center()
 	_check(menu.hover(pointer) and menu.selected == 2, "Pointer hover selects the hovered atlas card")
 	_key(KEY_ENTER)
-	_check(menu.page == Page.TITLE and menu.selected == 4 and tree.paused, "Confirming a map returns to the title with atlas entry still focused")
+	_check(menu.page == Page.TITLE and menu.selected == 5 and tree.paused, "Confirming a map returns to the title with atlas entry still focused")
 	_check(ArenaMapLibrary.get_selected_id() == &"emberfall", "Confirming the hovered atlas card equips 绯枫古社")
 	_check(backdrop.visible and backdrop.theme_id == &"emberfall" and grid._sky_layer.visible and not grid._lake.visible, "Equipped custom map hides the original lake and enables dynamic backdrop + sky")
 	_check(int(grid._sky_material.get_shader_parameter("weather_mode")) == 2, "Emberfall theme binds its ember weather shader mode")
 
 	# Start the original free-practice flow with the chosen map active.
+	_key(KEY_UP)
 	_key(KEY_UP)
 	_key(KEY_UP)
 	_key(KEY_UP)

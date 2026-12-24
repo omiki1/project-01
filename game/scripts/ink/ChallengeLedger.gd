@@ -1,0 +1,188 @@
+class_name ChallengeLedger
+extends RefCounted
+
+## Account-level cosmetic ledger for Chapter 1 stage seals (关印) and 「临帖」 trial seals (帖印).
+## Deliberately separate from ProgressionManager checkpoints: death/retry never rolls back earned seals.
+## No combat stats, items or currency live here.
+
+const SAVE_PATH := "user://challenge_ledger.json"
+const TRIAL_SEAL_ORDER: Array[StringName] = [&"lin", &"wu", &"shen"]
+const TRIAL_SEAL_LABELS := {&"lin": "临", &"wu": "悟", &"shen": "神"}
+const STAGE_SEAL_ORDER: Array[StringName] = [
+	&"seal_courtyard_pillar", &"seal_mist_wind", &"seal_oil_avoid", &"seal_warden_fire",
+	&"seal_rest_bridge", &"seal_bamboo_air", &"seal_shadow_counter", &"seal_eaves_l2",
+	&"seal_kite_reflect", &"seal_crimson_rest", &"seal_twin_flawless", &"seal_gallery_rain",
+	&"seal_forecourt_trial", &"seal_swordmaster_clash",
+]
+const TRIAL_IDS: Array[StringName] = [
+	&"trial_arrow_rain", &"trial_ember_brazier", &"trial_twin_shadow", &"trial_step_cloud", &"trial_residual_heart",
+]
+
+static var _data: Dictionary = {}
+static var _loaded: bool = false
+static var _memory_only: bool = false
+static var _allow_headless_files: bool = false
+static var _storage_path: String = SAVE_PATH
+
+
+static func reset_for_tests() -> void:
+	_data = _fresh_data()
+	_loaded = true
+	_memory_only = true
+	_allow_headless_files = false
+	_storage_path = SAVE_PATH
+
+
+static func enable_file_persistence_for_tests(path: String = SAVE_PATH) -> void:
+	_data = _fresh_data()
+	_loaded = false
+	_memory_only = false
+	_allow_headless_files = true
+	_storage_path = path
+	_ensure_loaded()
+
+
+static func _fresh_data() -> Dictionary:
+	return {"version": 1, "stage_seals": {}, "trials": {}}
+
+
+static func _files_enabled() -> bool:
+	if _memory_only:
+		return false
+	return DisplayServer.get_name() != "headless" or _allow_headless_files
+
+
+static func _ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_data = _fresh_data()
+	if not _files_enabled():
+		return
+	if not FileAccess.file_exists(_storage_path):
+		return
+	var file := FileAccess.open(_storage_path, FileAccess.READ)
+	if file == null:
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if not (parsed is Dictionary):
+		return
+	var raw := parsed as Dictionary
+	if raw.get("version", 1) is not int and raw.get("version", 1) is not float:
+		return
+	var seals: Variant = raw.get("stage_seals", {})
+	if seals is Dictionary:
+		for raw_id: Variant in (seals as Dictionary).keys():
+			var sid := StringName(String(raw_id))
+			if bool((seals as Dictionary)[raw_id]) and sid in STAGE_SEAL_ORDER:
+				_data["stage_seals"][String(sid)] = true
+	var trials: Variant = raw.get("trials", {})
+	if trials is Dictionary:
+		for raw_tid: Variant in (trials as Dictionary).keys():
+			var tid := StringName(String(raw_tid))
+			var entry: Variant = (trials as Dictionary)[raw_tid]
+			if not (tid in TRIAL_IDS) or not (entry is Dictionary):
+				continue
+			var ed := entry as Dictionary
+			var clean := {"best_score": maxi(0, int(ed.get("best_score", 0))), "best_grade": clampi(int(ed.get("best_grade", 0)), 0, 3), "best_time": maxf(0.0, float(ed.get("best_time", 0.0))), "clears": maxi(0, int(ed.get("clears", 0))), "seals": {}}
+			var raw_seals: Variant = ed.get("seals", {})
+			if raw_seals is Dictionary:
+				for key: StringName in TRIAL_SEAL_ORDER:
+					if bool((raw_seals as Dictionary).get(String(key), false)):
+						clean["seals"][String(key)] = true
+			_data["trials"][String(tid)] = clean
+
+
+static func _save() -> void:
+	if not _files_enabled():
+		return
+	var tmp := _storage_path + ".tmp"
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify(_data, "  "))
+	file.close()
+	var tmp_abs := ProjectSettings.globalize_path(tmp)
+	var final_abs := ProjectSettings.globalize_path(_storage_path)
+	if FileAccess.file_exists(_storage_path):
+		DirAccess.remove_absolute(final_abs)
+	DirAccess.rename_absolute(tmp_abs, final_abs)
+
+
+static func has_stage_seal(seal_id: StringName) -> bool:
+	_ensure_loaded()
+	return bool(_data["stage_seals"].get(String(seal_id), false))
+
+
+static func award_stage_seal(seal_id: StringName) -> bool:
+	_ensure_loaded()
+	if not (seal_id in STAGE_SEAL_ORDER):
+		return false
+	if has_stage_seal(seal_id):
+		return false
+	_data["stage_seals"][String(seal_id)] = true
+	_save()
+	return true
+
+
+static func stage_seal_count() -> int:
+	_ensure_loaded()
+	var count := 0
+	for sid: StringName in STAGE_SEAL_ORDER:
+		if has_stage_seal(sid):
+			count += 1
+	return count
+
+
+static func trial_record(trial_id: StringName) -> Dictionary:
+	_ensure_loaded()
+	var stored: Variant = _data["trials"].get(String(trial_id), {})
+	if stored is Dictionary and not (stored as Dictionary).is_empty():
+		return (stored as Dictionary).duplicate(true)
+	return {"best_score": 0, "best_grade": -1, "best_time": 0.0, "clears": 0, "seals": {}}
+
+
+static func has_trial_seal(trial_id: StringName, seal_key: StringName) -> bool:
+	var rec := trial_record(trial_id)
+	return bool((rec.get("seals", {}) as Dictionary).get(String(seal_key), false))
+
+
+static func record_trial_result(trial_id: StringName, doc: InkScrollDoc, earned_seals: Array[StringName]) -> Dictionary:
+	_ensure_loaded()
+	if not (trial_id in TRIAL_IDS) or doc == null or not doc.victory:
+		return {"new_seals": [], "best_score": false, "best_grade": false, "best_time": false, "record": trial_record(trial_id)}
+	var rec := trial_record(trial_id)
+	var new_seals: Array[StringName] = []
+	var old_best_score := int(rec.get("best_score", 0))
+	var old_best_grade := int(rec.get("best_grade", -1))
+	var old_best_time := float(rec.get("best_time", 0.0))
+	var best_score_now := old_best_score == 0 or doc.score > old_best_score
+	var best_grade_now := int(doc.grade) > old_best_grade
+	var best_time_now := old_best_time <= 0.0 or doc.elapsed < old_best_time
+	if best_score_now:
+		rec["best_score"] = doc.score
+	if best_grade_now:
+		rec["best_grade"] = int(doc.grade)
+	if best_time_now:
+		rec["best_time"] = doc.elapsed
+	rec["clears"] = int(rec.get("clears", 0)) + 1
+	var seals_dict: Dictionary = rec.get("seals", {})
+	for key: StringName in earned_seals:
+		if key in TRIAL_SEAL_ORDER and not bool(seals_dict.get(String(key), false)):
+			seals_dict[String(key)] = true
+			new_seals.append(key)
+	rec["seals"] = seals_dict
+	_data["trials"][String(trial_id)] = rec
+	_save()
+	return {"new_seals": new_seals, "best_score": best_score_now, "best_grade": best_grade_now, "best_time": best_time_now, "record": rec.duplicate(true)}
+
+
+static func trial_seal_count() -> int:
+	_ensure_loaded()
+	var total := 0
+	for tid: StringName in TRIAL_IDS:
+		for key: StringName in TRIAL_SEAL_ORDER:
+			if has_trial_seal(tid, key):
+				total += 1
+	return total

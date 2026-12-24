@@ -317,3 +317,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-24"
+
+  - id: report-level-polish-and-lintie-trials-acceptance-20261224
+    title: 首章 15 关打磨、三源火焰、落矢预警区与「临帖」试炼验收报告
+    type: report
+    topic: level-polish-and-lintie-trials-acceptance
+    path: project-docs/reports/2026-12-24-关卡打磨与临帖试炼验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-24"

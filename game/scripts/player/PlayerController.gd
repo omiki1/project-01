@@ -80,6 +80,8 @@ var ultimate_gauge: float = 100.0
 var whetstone_buff_timer: float = 0.0
 var wind_incense_timer: float = 0.0
 var iron_armor_timer: float = 0.0
+var burn_ticks_taken_neutral: int = 0
+var burn_ticks_taken_enemy: int = 0
 var speed_boost_timer: float = 0.0
 var dodge_charges: int = MAX_DODGE_CHARGES
 var dodge_recharge_timer: float = 0.0
@@ -223,6 +225,8 @@ func get_state_name() -> String:
 
 func reset_to_spawn(spawn_pos: Vector2) -> void:
 	controls_locked = false
+	burn_ticks_taken_neutral = 0
+	burn_ticks_taken_enemy = 0
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
 	runtime.reset(100, 0, 1)
@@ -1972,6 +1976,20 @@ func try_deflect_projectile(proj: Projectile) -> bool:
 	return true
 
 
+## Shared feedback path for a deflected falling arrow created by ArrowRainController.
+func register_arrow_rain_deflect(proj: Projectile, impact_pos: Vector2) -> void:
+	runtime.invuln_frames = maxi(runtime.invuln_frames, 10)
+	runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(4))
+	skill_i_cd = maxf(0.0, skill_i_cd - 0.5)
+	skill_o_cd = maxf(0.0, skill_o_cd - 0.5)
+	add_ultimate_gauge(14.0)
+	if animator != null:
+		animator.trigger_aura(Color(0.32, 0.96, 1.0), 0.34)
+	CombatDirector.projectile_deflected.emit(self, proj, impact_pos)
+	CombatDirector.camera_impulse_requested.emit(0.34, 0.04, 0.0, Vector2(float(runtime.facing) * 10.0, 0.0))
+	CombatDirector.trigger_joy_rumble(0.32, 0.48, 0.07)
+
+
 func _resolve_active_hitbox() -> void:
 	if not hitbox.active or hitbox.current_effect == null or enemy_container == null:
 		return
@@ -2259,6 +2277,30 @@ func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:
 	else:
 		state = State.HURT
 		animator.play(&"TakeHit", true)
+	return true
+
+
+## Neutral oil / enemy boss-fire tick: damages HP only, never hitstuns, knocks back or interrupts a move.
+## Respects existing invulnerability and death state so dashes and finishing beats stay fair.
+func apply_burn_damage(amount: int, source_allegiance: int = HazardZone.Allegiance.NEUTRAL) -> bool:
+	if amount <= 0 or state == State.DEAD or runtime.hp <= 0 or runtime.invuln_frames > 0:
+		return false
+	if hurtbox != null and not hurtbox.monitorable:
+		return false
+	runtime.hp = maxi(0, runtime.hp - amount)
+	if source_allegiance == HazardZone.Allegiance.ENEMY:
+		burn_ticks_taken_enemy += 1
+	else:
+		burn_ticks_taken_neutral += 1
+	if animator != null:
+		animator.trigger_hit_flash(2, Color(1.0, 0.58, 0.22, 1.0))
+	CombatDirector.player_burn_damaged.emit(self, amount, source_allegiance)
+	CombatDirector.player_damaged.emit(self, amount)
+	if runtime.hp <= 0:
+		_end_current_move()
+		state = State.DEAD
+		if animator != null:
+			animator.play(&"Death", true)
 	return true
 
 

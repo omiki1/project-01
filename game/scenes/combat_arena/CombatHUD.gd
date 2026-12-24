@@ -216,6 +216,13 @@ func _draw_status() -> void:
 	# Chapter 1 Compact Stage Progress (Lantern Icon + Pixel Pip Track + Skill Point Tome Badge)
 	ProgressionManager.ensure_loaded()
 	if arena_ref != null and arena_ref.chapter_active:
+		if arena_ref.trial_active:
+			var tdef := TrialLibrary.get_trial(arena_ref.current_trial_id)
+			var title_col := GOLD if tdef.is_empty() else Color(tdef.get("accent", GOLD))
+			UiAssets.draw_icon(self, &"scroll", Vector2(112.0, 100.0), 18.0, Color.WHITE)
+			_glyph(Vector2(128.0, 105.0), "临帖 · %s" % String(tdef.get("title", "")), 15, title_col, HORIZONTAL_ALIGNMENT_LEFT, _body)
+			_glyph(Vector2(128.0, 123.0), "单房试炼 · 墨卷与帖印不入数值", 11, Color("b9c8d9"), HORIZONTAL_ALIGNMENT_LEFT, _body)
+	if arena_ref != null and arena_ref.chapter_active and not arena_ref.trial_active:
 		var total_stages := maxi(1, arena_ref.chapter_rooms.size())
 		var cur_stage := arena_ref.chapter_room_index
 		var py := 100.0

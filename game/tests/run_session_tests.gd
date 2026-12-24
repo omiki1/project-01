@@ -51,6 +51,7 @@ func _run() -> void:
 	SettingsManager.reset_for_tests()
 	CustomComboManager.reset_for_tests()
 	InkGallery.reset_for_tests()
+	ChallengeLedger.reset_for_tests()
 	tree.change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await tree.scene_changed
 	var arena := tree.current_scene as CombatArena
@@ -554,15 +555,15 @@ func _test_settings_system(arena: CombatArena) -> void:
 	_check(not AudioServer.is_bus_mute(bgm_idx) and not arena.bgm_player.is_muted, "Unmuting BGM restores BGM bus and BgmPlayer")
 	SettingsManager.reset_defaults(arena)
 
-	# 2. Title (index 7, after the new Atlas entry at 4) and Pause (index 4) entry, 3 tabs, keyboard & mouse controls, clean return
+	# 2. Title (index 8, after 临帖 at 4, Atlas at 5) and Pause (index 4) entry, 3 tabs, keyboard & mouse controls, clean return
 	arena.session._change(Page.TITLE)
 	await _frames(35)
-	_check(menu.page == Page.TITLE and menu.options.size() == 9 and menu.options[4][1] == "map_select" and menu.options[7][1] == "settings" and menu.options[8][1] == "quit", "Title places Atlas at index 4, Settings at index 7 and Quit at index 8")
-	for _i in range(7):
+	_check(menu.page == Page.TITLE and menu.options.size() == 10 and menu.options[4][1] == "trial_select" and menu.options[5][1] == "map_select" and menu.options[7][1] == "workshop" and menu.options[8][1] == "settings" and menu.options[9][1] == "quit", "Title places 临帖 at index 4, Atlas at index 5, Workshop at 7, Settings at 8 and Quit at 9")
+	for _i in range(8):
 		_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	await _frames(2)
-	_check(menu.page == Page.SETTINGS and menu.settings_tab == 0, "Title index 7 opens Page.SETTINGS on Audio tab")
+	_check(menu.page == Page.SETTINGS and menu.settings_tab == 0, "Title index 8 opens Page.SETTINGS on Audio tab")
 	_key(KEY_LEFT)
 	_check(is_equal_approx(SettingsManager.master_volume, 0.9) and absf(AudioServer.get_bus_volume_db(master_idx) - linear_to_db(0.9)) < 0.15, "Keyboard Left adjusts Master volume and AudioServer bus live")
 	var sfx_minus: Rect2 = menu._settings_slider_rects(2)["minus"]
@@ -584,7 +585,7 @@ func _test_settings_system(arena: CombatArena) -> void:
 	_key(KEY_RIGHT)
 	_check(SettingsManager.input_buffer_frames == 14 and arena.player.input_buffer.default_ttl_frames == 14, "Input buffer row updates player.input_buffer.default_ttl_frames live")
 	_key(KEY_ESCAPE)
-	_check(menu.page == Page.TITLE and menu.selected == 7, "Esc returns from Settings to Title at index 7")
+	_check(menu.page == Page.TITLE and menu.selected == 8, "Esc returns from Settings to Title at index 8")
 
 	# Start practice to verify default battle flags and Pause (index 4) entry
 	arena.session._change(Page.BATTLE, 1)

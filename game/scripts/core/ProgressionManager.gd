@@ -348,6 +348,7 @@ const ULTIMATE_META: Dictionary = {
 static var _loaded: bool = false
 static var _test_mode: bool = false
 static var enforce_skill_tree: bool = false
+static var _persistence_suspended: bool = false
 
 static var level: int = 1
 static var xp: int = 0
@@ -411,6 +412,7 @@ static func _init_default_state() -> void:
 static func reset_for_tests() -> void:
 	_test_mode = true
 	_loaded = true
+	_persistence_suspended = false
 	enforce_skill_tree = false
 	_rebuild_move_cache()
 	_init_default_state()
@@ -611,6 +613,53 @@ static func apply_build_preset(preset_id: StringName) -> Dictionary:
 		"unlocked_count": unlocked_nodes.size(),
 		"active_keystones": get_active_keystones(),
 	}
+
+
+## Isolated 「临帖」 trial loadout: grants a fixed preset (or every node for free-build trials)
+## with all ultimates/items available, without granting permanent progress. Caller snapshots
+## ProgressionManager.serialize_to_dict() first and restores it on leaving the trial.
+static func apply_trial_loadout(preset_id: StringName = &"") -> void:
+	ensure_loaded()
+	unlocked_nodes.clear()
+	free_keystones.clear()
+	if BUILD_PRESETS.has(preset_id):
+		for nid: StringName in BUILD_PRESETS[preset_id].get("nodes", []):
+			if TREE_NODES.has(nid):
+				unlocked_nodes[nid] = true
+	else:
+		preset_id = &"custom"
+		for nid: StringName in TREE_NODES.keys():
+			unlocked_nodes[nid] = true
+	level = MAX_LEVEL
+	skill_points = 0
+	total_points_earned = 24
+	active_preset_id = preset_id
+	unlocked_ultimates.clear()
+	for uid: StringName in ULTIMATE_ORDER:
+		unlocked_ultimates[uid] = true
+	unlocked_boss_items.clear()
+	for biid: StringName in BOSS_ITEMS:
+		unlocked_boss_items[biid] = true
+	item_charges.clear()
+	for iid: StringName in ITEM_ORDER:
+		item_charges[iid] = int(ITEM_META[iid].get("max_charges", 3))
+	equipped_item_id = &"item_tea_elixir"
+	equipped_ultimate_id = &"ult_ronin_flash"
+	if BUILD_PRESETS.has(preset_id):
+		var pref_item: StringName = BUILD_PRESETS[preset_id].get("preferred_item", &"item_tea_elixir")
+		if ITEM_META.has(pref_item):
+			equipped_item_id = pref_item
+		var pref_ult: StringName = BUILD_PRESETS[preset_id].get("preferred_ult", &"ult_ronin_flash")
+		if ULTIMATE_META.has(pref_ult):
+			equipped_ultimate_id = pref_ult
+
+
+static func set_persistence_suspended(suspended: bool) -> void:
+	_persistence_suspended = suspended
+
+
+static func is_persistence_suspended() -> bool:
+	return _persistence_suspended
 
 
 ## Quick Item (I slot) API
@@ -837,6 +886,48 @@ static func snapshot_for_checkpoint() -> Dictionary:
 	}
 
 
+## Full account-state snapshot used only for temporary 「临帖」 trial loadouts.
+## Unlike serialize_to_dict this also preserves consumable charges and defeated-boss rewards exactly.
+static func snapshot_full_state() -> Dictionary:
+	ensure_loaded()
+	return {
+		"level": level,
+		"xp": xp,
+		"skill_points": skill_points,
+		"total_points_earned": total_points_earned,
+		"unlocked_nodes": unlocked_nodes.duplicate(true),
+		"active_preset_id": active_preset_id,
+		"free_keystones": free_keystones.duplicate(true),
+		"equipped_item_id": equipped_item_id,
+		"item_charges": item_charges.duplicate(true),
+		"unlocked_boss_items": unlocked_boss_items.duplicate(true),
+		"equipped_ultimate_id": equipped_ultimate_id,
+		"unlocked_ultimates": unlocked_ultimates.duplicate(true),
+		"defeated_bosses": defeated_bosses.duplicate(true),
+		"chapter1_cleared": chapter1_cleared,
+	}
+
+
+static func restore_full_state(snap: Dictionary) -> void:
+	ensure_loaded()
+	if snap.is_empty():
+		return
+	level = clampi(int(snap.get("level", 1)), 1, MAX_LEVEL)
+	xp = maxi(0, int(snap.get("xp", 0)))
+	skill_points = maxi(0, int(snap.get("skill_points", 0)))
+	total_points_earned = maxi(0, int(snap.get("total_points_earned", 0)))
+	unlocked_nodes = (snap.get("unlocked_nodes", {}) as Dictionary).duplicate(true)
+	active_preset_id = StringName(String(snap.get("active_preset_id", "custom")))
+	free_keystones = (snap.get("free_keystones", {}) as Dictionary).duplicate(true)
+	equipped_item_id = StringName(String(snap.get("equipped_item_id", "item_tea_elixir")))
+	item_charges = (snap.get("item_charges", {}) as Dictionary).duplicate(true)
+	unlocked_boss_items = (snap.get("unlocked_boss_items", {}) as Dictionary).duplicate(true)
+	equipped_ultimate_id = StringName(String(snap.get("equipped_ultimate_id", "ult_ronin_flash")))
+	unlocked_ultimates = (snap.get("unlocked_ultimates", {}) as Dictionary).duplicate(true)
+	defeated_bosses = (snap.get("defeated_bosses", {}) as Dictionary).duplicate(true)
+	chapter1_cleared = bool(snap.get("chapter1_cleared", false))
+
+
 static func restore_from_checkpoint(snap: Dictionary) -> void:
 	ensure_loaded()
 	if snap.is_empty():
@@ -925,7 +1016,7 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 
 
 static func save_to_disk() -> void:
-	if _test_mode or DisplayServer.get_name() == "headless":
+	if _test_mode or _persistence_suspended or DisplayServer.get_name() == "headless":
 		return
 	var payload := serialize_to_dict()
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)

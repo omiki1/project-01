@@ -133,6 +133,8 @@ var _reward_hop_cd: int = 0
 var break_exec_hits: int = 0
 var _break_pip_pop_frames: int = 0
 var is_reward_bounty: bool = false
+var is_arrow_caller: bool = false
+var last_hit_move_id: StringName = &""
 var is_boss_minion: bool = false
 var sprite_folder_used: String = ""
 
@@ -193,8 +195,8 @@ func _ready() -> void:
 	CombatDirector.debug_flags_changed.connect(queue_redraw)
 
 
-func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
-	var bounty_flag := false
+func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bool = false) -> void:
+	var bounty_flag := p_force_bounty
 	if p_type == Archetype.REWARD_SPRITE:
 		bounty_flag = true
 		if not _reward_rng_ready:
@@ -202,6 +204,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 			_reward_rng_ready = true
 		p_type = Archetype.ARMORED_GUARD if (_reward_rng.randi() % 2 == 0) else Archetype.SHADOW_RONIN
 	is_reward_bounty = bounty_flag
+	is_arrow_caller = false
 	archetype = p_type
 	spawn_position = p_spawn
 	global_position = p_spawn
@@ -346,6 +349,8 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2) -> void:
 func get_archetype_label() -> String:
 	if is_reward_bounty:
 		return "金铃赏英 · 影武" if archetype == Archetype.SHADOW_RONIN else "金铃赏英 · 重甲"
+	if is_arrow_caller:
+		return "掌矢弓手"
 	match archetype:
 		Archetype.TRAINING_DUMMY:
 			return "木桩 Dummy"
@@ -680,6 +685,17 @@ func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
 			runtime.is_grounded = false
 			_enter_state(State.LEAPING)
 			return
+
+	if is_arrow_caller:
+		# Arrow callers hold their post and channel the rain; CombatArena's ArrowRainController
+		# owns their volley cadence. They never request a normal ranged token.
+		velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
+		if target_player != null and absf(dx) > 4.0:
+			runtime.facing = 1 if dx > 0.0 else -1
+			animator.set_facing(runtime.facing)
+		animator.play(&"Idle")
+		velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		return
 
 	if adx > attack_range:
 		velocity.x = float(runtime.facing) * move_speed
@@ -1029,9 +1045,10 @@ func receive_blade_clash(player_facing: int, poise_dmg: int = 45) -> Dictionary:
 
 
 ## M3 Burning Oil HazardZone DoT: deals steady poise + HP burn and locks poise auto-recovery!
-func apply_burn_tick(dmg: int, poise_dmg: int) -> void:
+func apply_burn_tick(dmg: int, poise_dmg: int, source_allegiance: int = HazardZone.Allegiance.NEUTRAL) -> bool:
 	if state == State.DEAD:
-		return
+		return false
+	var broke_poise := false
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
 	runtime.hp = maxi(_minimum_hp(), runtime.hp - maxi(1, dmg))
 	if animator != null:
@@ -1041,11 +1058,15 @@ func apply_burn_tick(dmg: int, poise_dmg: int) -> void:
 		if runtime.poise == 0:
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
 			CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
+			broke_poise = true
+			CombatDirector.hazard_poise_broken.emit(self, source_allegiance)
 	if runtime.hp <= 0 and archetype != Archetype.TRAINING_DUMMY:
 		_dead_cleanup_frames = 0
+		last_hit_move_id = &""
 		_enter_state(State.DEAD)
 		animator.play(&"Death", true)
 		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
+	return broke_poise
 
 
 func _minimum_hp() -> int:
@@ -1084,6 +1105,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		if not effect.hits_otg or _otg_used:
 			return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
 		_otg_used = true
+	last_hit_move_id = move_id
 
 	var exec_threshold := get_break_exec_threshold()
 	var already_poise_broken := exec_threshold > 0 and runtime.poise == 0 and runtime.poise_broken_frames > 0
@@ -1444,6 +1466,31 @@ func _draw() -> void:
 			var oa := t_ang * 1.4 + float(orb_i) * PI
 			var op := center + Vector2(cos(oa) * 38.0, sin(oa) * 18.0)
 			UiAssets.draw_icon(self, &"star", op, 18.0, Color(1.0, 0.92, 0.45, 0.96))
+
+	if is_arrow_caller and archetype == Archetype.BOW_ASHIGARU:
+		var flag_pulse := 0.80 + 0.20 * sin(float(CombatDirector.physics_frame) * 0.16)
+		var pole_x := 24.0 * float(runtime.facing)
+		var pole_top := Vector2(pole_x, -138.0)
+		var pole_bottom := Vector2(pole_x, -76.0)
+		draw_line(pole_bottom, pole_top, Color(0.10, 0.08, 0.12, 0.95), 3.0)
+		draw_line(pole_bottom, pole_top, Color(1.0, 0.82, 0.42, 0.92), 1.4)
+		var dir_sign := float(runtime.facing)
+		draw_colored_polygon(PackedVector2Array([
+			pole_top,
+			pole_top + Vector2(28.0 * dir_sign, 5.0),
+			pole_top + Vector2(18.0 * dir_sign, 14.0),
+			pole_top + Vector2(30.0 * dir_sign, 24.0),
+			pole_top + Vector2(0.0, 26.0),
+		]), Color(0.88, 0.22, 0.20, 0.94 * flag_pulse))
+		draw_polyline(PackedVector2Array([
+			pole_top,
+			pole_top + Vector2(28.0 * dir_sign, 5.0),
+			pole_top + Vector2(18.0 * dir_sign, 14.0),
+			pole_top + Vector2(30.0 * dir_sign, 24.0),
+			pole_top + Vector2(0.0, 26.0),
+			pole_top,
+		]), Color(1.0, 0.88, 0.48, 0.94), 1.4, true)
+		UiAssets.draw_icon(self, &"star", pole_top + Vector2(0.0, -10.0), 14.0, Color(1.0, 0.90, 0.52, flag_pulse))
 
 	if CombatDirector.show_hitboxes:
 		var body_rect := Rect2(Vector2(-20.0, -96.0), Vector2(40.0, 96.0))

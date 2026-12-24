@@ -4,6 +4,8 @@ extends Node2D
 ## Burning oil hazard strip spawned when an OIL_BRAZIER shatters or Boss fire attacks ignite the deck.
 ## Rendered exclusively with animated pixel-art flame sprite sheets (zero hand-drawn flame polygons).
 
+enum Allegiance { PLAYER, NEUTRAL, ENEMY }
+
 const GLOW := preload("res://assets/arena/glow.tres")
 const FLAME_PILLAR_TEX := preload("res://assets/vfx/fx_flame_pillar.png")
 const FLAME_LOOP_TEX := preload("res://assets/vfx/fx_flame_loop.png")
@@ -14,6 +16,9 @@ var duration_frames: int = 210 # 3.5s at 60Hz
 var tick_interval_frames: int = 30 # 0.5s at 60Hz
 var burn_damage: int = 4
 var burn_poise: int = 6
+const PLAYER_BURN_DAMAGE := 3
+var allegiance: Allegiance = Allegiance.NEUTRAL
+var player: PlayerController = null
 
 var enemy_container: Node = null
 var floating_text: FloatingTextLayer = null
@@ -60,20 +65,25 @@ func _physics_process(delta: float) -> void:
 
 
 func _apply_burn_tick() -> void:
-	if enemy_container == null:
-		return
 	var half_w := zone_width * 0.5
-	for child: Node in enemy_container.get_children():
-		if not (child is EnemyController):
-			continue
-		var enemy := child as EnemyController
-		if enemy.state == EnemyController.State.DEAD:
-			continue
-		if absf(enemy.global_position.x - global_position.x) <= half_w + 18.0 \
-			and absf(enemy.global_position.y - global_position.y) <= 56.0:
-			enemy.apply_burn_tick(burn_damage, burn_poise)
-			if floating_text != null:
-				floating_text.spawn_text("-%d" % burn_poise, enemy.global_position + Vector2(0.0, -118.0), Vector2(0.0, -45.0), Color(1.0, 0.66, 0.22), 15, 0.55)
+	if allegiance != Allegiance.ENEMY and enemy_container != null:
+		for child: Node in enemy_container.get_children():
+			if not (child is EnemyController):
+				continue
+			var enemy := child as EnemyController
+			if enemy.state == EnemyController.State.DEAD:
+				continue
+			if absf(enemy.global_position.x - global_position.x) <= half_w + 18.0 \
+				and absf(enemy.global_position.y - global_position.y) <= 56.0:
+				enemy.apply_burn_tick(burn_damage, burn_poise, int(allegiance))
+				if floating_text != null:
+					floating_text.spawn_text("-%d" % burn_poise, enemy.global_position + Vector2(0.0, -118.0), Vector2(0.0, -45.0), Color(1.0, 0.66, 0.22), 15, 0.55)
+	if allegiance != Allegiance.PLAYER and player != null:
+		if absf(player.global_position.x - global_position.x) <= half_w + 22.0 \
+			and absf(player.global_position.y - global_position.y) <= 110.0:
+			if player.apply_burn_damage(PLAYER_BURN_DAMAGE, int(allegiance)):
+				if floating_text != null:
+					floating_text.spawn_text("-%d" % PLAYER_BURN_DAMAGE, player.global_position + Vector2(0.0, -112.0), Vector2(0.0, -42.0), Color(1.0, 0.60, 0.22), 15, 0.55)
 
 
 func _draw() -> void:
@@ -129,6 +139,14 @@ func _draw() -> void:
 			Rect2(float(sf) * sp_cw, 0.0, sp_cw, sp_ch),
 			Color(1.0, 0.86, 0.45, 0.88 * ea)
 		)
+
+	# Allegiance trim: friendly fire gets a cyan-gold return ring, boss fire gets a crimson brush rim.
+	# Neutral oil fire keeps the plain amber look players already know.
+	if allegiance == Allegiance.PLAYER:
+		draw_arc(Vector2(0.0, -5.0), maxf(8.0, half_w - 8.0), PI, TAU, 20, Color(0.42, 0.96, 1.0, 0.72 * alpha), 2.2)
+		draw_arc(Vector2(0.0, -3.0), maxf(6.0, half_w - 14.0), PI, TAU, 20, Color(1.0, 0.88, 0.48, 0.58 * alpha), 1.4)
+	elif allegiance == Allegiance.ENEMY:
+		draw_arc(Vector2(0.0, -5.0), maxf(8.0, half_w - 6.0), PI, TAU, 20, Color(1.0, 0.22, 0.30, 0.78 * alpha), 2.6)
 
 	if CombatDirector.show_hitboxes:
 		draw_rect(Rect2(-half_w, -52.0, zone_width, 56.0), Color(1.0, 0.58, 0.16, 0.85), false, 1.5)

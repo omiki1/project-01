@@ -50,3 +50,7 @@ jobs:
         env:
           GODOT_DISABLE_LEAK_CHECKS: "1"
         run: .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/MapTestRunner.tscn
+      - name: Run Chapter 1 polish, arrow rain, fire allegiance and Lintie trial suite
+        env:
+          GODOT_DISABLE_LEAK_CHECKS: "1"
+        run: .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/TrialTestRunner.tscn

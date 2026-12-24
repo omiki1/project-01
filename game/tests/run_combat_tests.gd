@@ -40,6 +40,7 @@ func _run_all() -> void:
 	SettingsManager.reset_for_tests()
 	CustomComboManager.reset_for_tests()
 	ProgressionManager.reset_for_tests()
+	ChallengeLedger.reset_for_tests()
 	var loaded_moves := MoveLibrary.load_or_build_moves()
 	_assert(loaded_moves.size() == MoveLibrary.EXPECTED_MOVE_COUNT, "MoveLibrary loads all %d canonical moves from .tres (got %d)" % [MoveLibrary.EXPECTED_MOVE_COUNT, loaded_moves.size()])
 	var graph := MoveLibrary.load_or_build_combo_graph()
@@ -584,7 +585,7 @@ func _run_all() -> void:
 	_assert(_arena.chapter_room_index == 1 and not _arena.room_locked, "M5 Passing Stage 1 exit loads Stage 2 临湖演武庭")
 	_player.global_position = Vector2(_arena.current_room.lock_trigger_x + 24.0, CombatArena.FLOOR_Y)
 	await _step_frames(2)
-	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 4, "M5 Crossing Stage 2 threshold locks RoomGates and spawns Wave 1 (4 enemies)")
+	_assert(_arena.room_locked and _arena.left_gate.locked and _arena.right_gate.locked and _arena.enemy_container.get_child_count() == 3, "M5 Crossing Stage 2 threshold locks RoomGates and spawns Wave 1 (3 warm-up grunts)")
 	var ch1_lethal := HitEffectData.new()
 	ch1_lethal.damage = 9999
 	ch1_lethal.poise_damage = 500
@@ -1465,31 +1466,39 @@ func _run_all() -> void:
 		]
 	)
 
-	# T60 (Scene Mob Density & Reward Mob Coverage across Chapter 1 & Arena Waves):
+	# T60 (Deterministic Chapter 1 lineups, <=4 same-screen budget, explicit bounty flags; free arena waves untouched):
 	var c1_rooms := CombatRoomData.build_chapter1_rooms()
 	var combat_waves_checked := 0
 	var min_wave_mobs := 99
-	var reward_rooms := 0
+	var max_wave_mobs := 0
+	var bounty_waves := 0
+	var legacy_reward_sprites := 0
 	for rm: CombatRoomData in c1_rooms:
-		var has_rm_reward := false
 		for w_dict: Dictionary in rm.waves:
 			if w_dict.has("boss"):
 				continue
 			var elist: Array = w_dict.get("enemies", [])
 			combat_waves_checked += 1
 			min_wave_mobs = mini(min_wave_mobs, elist.size())
+			max_wave_mobs = maxi(max_wave_mobs, elist.size())
+			var bounties_here := 0
 			for spec_raw in elist:
-				if int((spec_raw as Dictionary).get("kind", -1)) == int(EnemyController.Archetype.REWARD_SPRITE):
-					has_rm_reward = true
-		if has_rm_reward:
-			reward_rooms += 1
+				var spec: Dictionary = spec_raw
+				if int(spec.get("kind", -1)) == int(EnemyController.Archetype.REWARD_SPRITE):
+					legacy_reward_sprites += 1
+				if bool(spec.get("bounty", false)):
+					bounties_here += 1
+			if bounties_here > 1:
+				bounty_waves = 99
+			elif bounties_here == 1:
+				bounty_waves += 1
 	_arena.reset_arena(8)
 	await _step_frames(2)
 	var w8_count := _arena.enemy_container.get_child_count()
 	_assert(
-		combat_waves_checked == 24 and min_wave_mobs >= 4 and reward_rooms >= 10 and w8_count >= 5,
-		"Expanded mob density & Reward Mobs verified (c1_waves=%d, min_mobs=%d, reward_stages=%d, wave8=%d)" % [
-			combat_waves_checked, min_wave_mobs, reward_rooms, w8_count
+		combat_waves_checked == 25 and min_wave_mobs >= 1 and max_wave_mobs <= 4 and bounty_waves == 7 and legacy_reward_sprites == 0 and w8_count >= 5,
+		"Deterministic Chapter 1 lineups verified (waves=%d, mobs=%d..%d, bounty_waves=%d, legacy_reward=%d, free_wave8=%d)" % [
+			combat_waves_checked, min_wave_mobs, max_wave_mobs, bounty_waves, legacy_reward_sprites, w8_count
 		]
 	)
 
