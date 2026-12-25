@@ -1528,7 +1528,8 @@ func _execute_quick_item(entry: InputBuffer.Entry) -> bool:
 					var e := child as EnemyController
 					if e.state == EnemyController.State.DEAD:
 						continue
-					if e.global_position.distance_to(global_position) <= 265.0:
+					if DepthPlane.within_depth(e.depth_z, depth_z, DepthPlane.Z_AOE_BAND) \
+						and Vector2(e.global_position.x - global_position.x, e.get_plane_y() - get_plane_y()).length() <= 265.0:
 						var dir := 1 if e.global_position.x >= global_position.x else -1
 						var out := e.receive_hit(tal_eff, dir, &"item_thunder_talisman", global_position)
 						if not bool(out.get("ignored", false)):
@@ -1559,7 +1560,8 @@ func _execute_quick_item(entry: InputBuffer.Entry) -> bool:
 				for child: Node in enemy_container.get_children():
 					if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 						var e := child as EnemyController
-						if e.global_position.distance_to(global_position) <= 305.0:
+						if DepthPlane.within_depth(e.depth_z, depth_z, DepthPlane.Z_AOE_BAND) \
+							and Vector2(e.global_position.x - global_position.x, e.get_plane_y() - get_plane_y()).length() <= 305.0:
 							var dir := 1 if e.global_position.x >= global_position.x else -1
 							var out := e.receive_hit(bomb_eff, dir, &"item_lantern_bomb", global_position)
 							if not bool(out.get("ignored", false)):
@@ -1589,7 +1591,8 @@ func _execute_quick_item(entry: InputBuffer.Entry) -> bool:
 				for child: Node in enemy_container.get_children():
 					if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 						var e := child as EnemyController
-						if e.global_position.distance_to(global_position) <= 285.0:
+						if DepthPlane.within_depth(e.depth_z, depth_z, DepthPlane.Z_AOE_BAND) \
+							and Vector2(e.global_position.x - global_position.x, e.get_plane_y() - get_plane_y()).length() <= 285.0:
 							var dir := 1 if e.global_position.x >= global_position.x else -1
 							var out := e.receive_hit(bell_eff, dir, &"item_boss_warden_bell", global_position)
 							if not bool(out.get("ignored", false)):
@@ -1944,8 +1947,8 @@ func _try_air_blink_chase() -> bool:
 	var from_pos := global_position
 	var side := -1 if best.global_position.x >= from_pos.x else 1
 	var target_x := clampf(best.global_position.x + float(side) * 58.0, -arena_half_width + 36.0, arena_half_width - 36.0)
-	set_depth_z(best.depth_z)
-	var target_y := minf(best.get_plane_y(), CombatArena.FLOOR_Y - 12.0) + depth_z
+	var target_z := best.depth_z
+	var target_y := minf(best.get_plane_y(), CombatArena.FLOOR_Y - 12.0) + target_z
 
 	runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
 	_consume_dodge_charge()
@@ -1959,12 +1962,12 @@ func _try_air_blink_chase() -> bool:
 		afterimage_pool.spawn_ghost(animator.sprite, Color(0.32, 0.96, 1.0, 0.90), 0.26)
 	if weapon_trail != null:
 		weapon_trail.break_chain()
+	set_depth_z(target_z)
 	global_position = Vector2(target_x, target_y)
 	velocity = Vector2(float(runtime.facing) * 90.0, -140.0)
 	depth_vel = 0.0
 	runtime.is_grounded = false
 	_grounded_25d = false
-	z_index = DepthPlane.actor_z_index(depth_z)
 	reset_physics_interpolation()
 	state = State.JUMP_RISE
 	_state_frame = 0
@@ -2260,8 +2263,9 @@ func _resolve_perfect_dodge_sensor() -> void:
 		elif enemy.state == EnemyController.State.ATTACK_TELEGRAPH and not enemy._ranged_shot_queued and enemy._state_frame >= maxi(1, enemy.telegraph_frames - 8):
 			threat_rect = enemy.get_upcoming_attack_rect()
 			can_dodge_swing = true
-		var dodge_band := DepthPlane.Z_FULL_LANE_BAND if (enemy is ChapterBoss and (enemy as ChapterBoss).move == ChapterBoss.Move.MOON) else DepthPlane.Z_DEFLECT_BAND
-		if not can_dodge_swing or not DepthPlane.rects_hit_25d(sensor_rect, depth_z, threat_rect, enemy.depth_z, dodge_band):
+		var threat_z := enemy.depth_z if enemy.hitbox.active else enemy.get_upcoming_attack_depth_z()
+		var dodge_band := enemy.get_upcoming_attack_z_band()
+		if not can_dodge_swing or not DepthPlane.rects_hit_25d(sensor_rect, depth_z, threat_rect, threat_z, dodge_band):
 			continue
 		var swing_id := enemy.hitbox.attack_instance_id if enemy.hitbox.active else enemy.runtime.active_attack_instance_id
 		if not CombatDirector.hit_registry.register_perfect_dodge(enemy.get_instance_id(), swing_id):

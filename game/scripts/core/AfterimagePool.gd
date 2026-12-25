@@ -25,7 +25,6 @@ var _ghost_material: ShaderMaterial
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	z_index = 4
 	_ghost_material = ShaderMaterial.new()
 	_ghost_material.shader = SILHOUETTE_SHADER
 	for _i in range(POOL_SIZE):
@@ -51,17 +50,19 @@ func spawn_ghost(source_sprite: Sprite2D, tint: Color = Color(0.22, 0.95, 1.0, 0
 	slot.sprite.hframes = source_sprite.hframes
 	slot.sprite.vframes = source_sprite.vframes
 	slot.sprite.frame = source_sprite.frame
-	var gpos := source_sprite.global_position
-	var max_y := (488.0 + DepthPlane.MAX_Z) if absf(source_sprite.global_rotation) > 0.25 else (504.0 + DepthPlane.MAX_Z)
-	gpos.y = minf(gpos.y, max_y) # Keep normal and spinning ghosts cleanly above dojo floor highlight
-	slot.sprite.global_position = gpos
 	var actor_z := DepthPlane.BASE_Z_INDEX
+	var actor_depth_z := 0.0
 	var p := source_sprite.get_parent()
 	while p != null:
 		if p is PlayerController or p is EnemyController:
 			actor_z = (p as CanvasItem).z_index
+			actor_depth_z = DepthPlane.get_depth_z(p)
 			break
 		p = p.get_parent()
+	var gpos := source_sprite.global_position
+	var max_y := (488.0 + actor_depth_z) if absf(source_sprite.global_rotation) > 0.25 else (516.0 + actor_depth_z)
+	gpos.y = minf(gpos.y, max_y)
+	slot.sprite.global_position = gpos
 	slot.sprite.z_index = clampi(actor_z - 1, 10, 200)
 	slot.sprite.global_rotation = source_sprite.global_rotation
 	slot.sprite.scale = source_sprite.global_scale

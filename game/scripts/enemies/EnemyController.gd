@@ -1251,6 +1251,14 @@ func get_upcoming_attack_rect() -> Rect2:
 	return Rect2(center - attack_box_size * 0.5, attack_box_size)
 
 
+func get_upcoming_attack_depth_z() -> float:
+	return depth_z
+
+
+func get_upcoming_attack_z_band() -> float:
+	return DepthPlane.Z_DEFLECT_BAND
+
+
 func has_super_armor_poise() -> bool:
 	# Elites (ArmoredGuard, ShadowRonin) & hovering SkyTengu resist hitstun while poise holds;
 	# Light ground mobs (StrikerGrunt, BowAshigaru) carry a breakable Posture bar without super-armor!

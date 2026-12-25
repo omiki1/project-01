@@ -193,7 +193,7 @@ func _cast_next_volley() -> bool:
 		_append_zone({
 			"kind": ZONE_POINT,
 			"x": tx,
-			"surface_y": _surface_y_for(locked_x, locked_plane_y),
+			"surface_y": _surface_y_for(locked_x, locked_plane_y, locked_z),
 			"depth_z": locked_z,
 			"telegraph": POINT_TELEGRAPH_FRAMES,
 		})
@@ -233,10 +233,10 @@ func _select_next_lane_x() -> float:
 	return _lanes[_next_lane_index % maxi(1, _lanes.size())]
 
 
-func _surface_y_for(x: float, player_y: float) -> float:
+func _surface_y_for(x: float, player_y: float, locked_z: float = 0.0) -> float:
 	if player == null:
 		return FLOOR_Y
-	if player_y < FLOOR_Y - 24.0:
+	if player_y < FLOOR_Y - 24.0 and DepthPlane.is_in_platform_z(locked_z):
 		for raw_plat: Variant in player.active_platforms:
 			var plat: Dictionary = raw_plat
 			var px := float(plat.get("x", 0.0))
@@ -287,7 +287,7 @@ func _try_deflect_zone(zone: Dictionary) -> bool:
 	if player == null or player.state == PlayerController.State.DEAD or player.hitbox == null or not player.hitbox.active:
 		return false
 	var zone_z := float(zone.get("depth_z", 0.0))
-	if not DepthPlane.within_depth(player.depth_z, zone_z, 44.0):
+	if not DepthPlane.within_depth(player.depth_z, zone_z, DepthPlane.Z_DEFLECT_BAND):
 		return false
 	var hit_rect := DepthPlane.to_plane_rect(player.hitbox.get_world_rect().grow(12.0), player.depth_z)
 	var x := float(zone["x"])
@@ -304,7 +304,7 @@ func _fire_reflected_arrow(zone: Dictionary) -> void:
 	var zone_z := float(zone.get("depth_z", 0.0))
 	var origin_plane := Vector2(x, sy - 110.0)
 	var origin := Vector2(x, sy + zone_z - 110.0)
-	var target := _nearest_living_enemy(origin)
+	var target := _nearest_living_enemy(origin_plane, zone_z)
 	var dir := Vector2(0.0, -1.0)
 	var proj_depth_vel := 0.0
 	if target != null:
@@ -340,7 +340,7 @@ func _fire_reflected_arrow(zone: Dictionary) -> void:
 		floating_text.spawn_text("弹返落矢!", origin + Vector2(0.0, -34.0), Vector2(0.0, -54.0), Color(0.86, 0.98, 1.0), 17, 0.72, true)
 
 
-func _nearest_living_enemy(origin: Vector2) -> EnemyController:
+func _nearest_living_enemy(origin_plane: Vector2, origin_z: float) -> EnemyController:
 	var best: EnemyController = null
 	var best_d := 1.0e9
 	for child: Node in enemy_container.get_children():
@@ -349,7 +349,7 @@ func _nearest_living_enemy(origin: Vector2) -> EnemyController:
 		var enemy := child as EnemyController
 		if enemy.state == EnemyController.State.DEAD:
 			continue
-		var d := origin.distance_squared_to(enemy.global_position + Vector2(0.0, -56.0))
+		var d := Vector3(enemy.global_position.x - origin_plane.x, (enemy.get_plane_y() - 56.0) - origin_plane.y, enemy.depth_z - origin_z).length_squared()
 		if d < best_d:
 			best_d = d
 			best = enemy
@@ -360,7 +360,7 @@ func _resolve_point_hit(zone: Dictionary) -> bool:
 	if player == null or player.state == PlayerController.State.DEAD:
 		return false
 	var zone_z := float(zone.get("depth_z", 0.0))
-	if not DepthPlane.within_depth(player.depth_z, zone_z, 44.0):
+	if not DepthPlane.within_depth(player.depth_z, zone_z, DepthPlane.Z_DEFLECT_BAND):
 		return false
 	var x := float(zone["x"])
 	if absf(player.global_position.x - x) > POINT_RADIUS + 22.0:

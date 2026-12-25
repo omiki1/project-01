@@ -140,15 +140,27 @@ func focus_finisher(impact: Vector2) -> void:
 	_focus_time = 0.0
 
 
+func _compute_anchor_y(target_plane_y: float) -> float:
+	if target_plane_y > floor_y + 4.0:
+		return floor_y
+	# Blend L1 platform anchor gently (0.32x lift = ~38px) so the full 2.5D foreground deck stays cleanly above the bottom HUD bar.
+	if target_plane_y >= floor_y - 150.0 and target_plane_y < floor_y - 10.0:
+		return lerpf(floor_y, target_plane_y, 0.32)
+	return target_plane_y
+
+
 func snap_to_target() -> void:
 	if target_node == null:
 		return
 	var p := target_node.global_position
 	var target_plane_y := DepthPlane.get_plane_y(target_node)
 	var target_z := DepthPlane.get_depth_z(target_node)
-	_anchor_floor_y = target_plane_y if target_plane_y <= floor_y + 4.0 else floor_y
+	var is_grounded := true
+	if target_node is PlayerController:
+		is_grounded = (target_node as PlayerController).runtime.is_grounded
+	_anchor_floor_y = _compute_anchor_y(target_plane_y) if is_grounded else floor_y
 	_smoothed_anchor_y = _anchor_floor_y
-	global_position = Vector2(p.x + lookahead_x, _anchor_floor_y + base_camera_offset_y + target_z * 0.14)
+	global_position = Vector2(p.x + lookahead_x, _anchor_floor_y + base_camera_offset_y + target_z * 0.10)
 	offset = Vector2.ZERO
 	_focus_time = -1.0
 	_reward_time = -1.0
@@ -191,14 +203,14 @@ func _physics_process(delta: float) -> void:
 	if target_node is PlayerController:
 		is_grounded = (target_node as PlayerController).runtime.is_grounded
 	if is_grounded:
-		_anchor_floor_y = target_plane_y
+		_anchor_floor_y = _compute_anchor_y(target_plane_y)
 	elif target_plane_y > _anchor_floor_y + 48.0:
-		_anchor_floor_y = minf(floor_y, target_plane_y)
+		_anchor_floor_y = minf(floor_y, _compute_anchor_y(target_plane_y))
 	_smoothed_anchor_y = lerpf(_smoothed_anchor_y, _anchor_floor_y, minf(1.0, real_delta * 7.5))
 
 	var height_above_anchor := maxf(0.0, _smoothed_anchor_y - target_plane_y)
-	var extra_air_lift := maxf(0.0, height_above_anchor - 135.0) * 0.78
-	var desired_y := _smoothed_anchor_y + base_camera_offset_y + target_z * 0.14 - extra_air_lift + _lift_bias
+	var extra_air_lift := maxf(0.0, height_above_anchor - 150.0) * 0.72
+	var desired_y := _smoothed_anchor_y + base_camera_offset_y + target_z * 0.10 - extra_air_lift + _lift_bias
 	var desired := Vector2(target_pos.x + _smoothed_lookahead, desired_y)
 	if is_instance_valid(duel_target) and duel_target.state != EnemyController.State.DEAD:
 		var gap_x := duel_target.global_position.x - target_pos.x

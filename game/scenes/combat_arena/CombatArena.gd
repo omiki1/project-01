@@ -590,7 +590,7 @@ func _grant_prop_drop(item_id: StringName, world_pos: Vector2) -> void:
 		var meta := ProgressionManager.get_item_meta(item_id)
 		var col: Color = meta.get("color", Color("ffbe42"))
 		if floating_text != null:
-			floating_text.spawn_text("拾得一次性道具 · %s +1 [Q切]" % String(meta.get("short", "")), Vector2(world_pos.x, FLOOR_Y - 148.0), Vector2(0.0, -52.0), col, 16, 1.05, true)
+			floating_text.spawn_text("拾得一次性道具 · %s +1 [Q切]" % String(meta.get("short", "")), Vector2(world_pos.x, world_pos.y - 148.0), Vector2(0.0, -52.0), col, 16, 1.05, true)
 
 
 func _on_boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: StringName) -> void:
@@ -1259,7 +1259,6 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 	var type := EnemyController.Archetype.SHADOW_RONIN if id == ChapterBoss.Kind.SWORDMASTER else EnemyController.Archetype.ARMORED_GUARD
 	var boss := ChapterBoss.new()
 	_spawn_enemy(type, pos, boss)
-	boss.set_depth_z(0.0)
 	var rush_tier := boss_rush_index if (boss_rush_active and boss_rush_queue.size() > 1) else -1
 	boss.configure_duel(id, rush_tier)
 	boss.crimson_phase_started.connect(_on_crimson_phase)

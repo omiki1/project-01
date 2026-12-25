@@ -58,6 +58,7 @@ class SpriteFx:
 	var duration: float = 0.22
 	var tint: Color = Color.WHITE
 	var additive: bool = true
+	var bounce_floor_y: float = FLOOR_Y - 2.0
 
 
 class DelayedCut:
@@ -175,6 +176,7 @@ func spawn_sprite_fx(
 	sfx.pos = world_pos
 	sfx.vel = vel
 	sfx.gravity = gravity
+	sfx.bounce_floor_y = clampf(maxf(FLOOR_Y, world_pos.y + 42.0), FLOOR_Y + DepthPlane.MIN_Z, FLOOR_Y + DepthPlane.MAX_Z) - 2.0
 	sfx.facing = 1 if facing >= 0 else -1
 	sfx.scale = scale_vec
 	sfx.angle = angle_rad
@@ -405,14 +407,15 @@ func _on_prop_shattered(prop: Node, world_pos: Vector2, hit_dir: int) -> void:
 		spawn_shockwave(world_pos, 96.0, Color(0.36, 0.91, 0.71), 0.28)
 		spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 10, Color(0.88, 1.0, 0.94), Color(0.30, 0.86, 0.66))
 		return
+	var prop_floor_y := FLOOR_Y + DepthPlane.get_depth_z(prop)
 	if kind == BreakableProp.PropKind.OIL_BRAZIER:
-		spawn_sprite_fx(&"fx_fire_burst", Vector2(world_pos.x, FLOOR_Y - 34.0), hit_dir, Vector2(2.4, 2.4), 0.0, 0.42, Color(1.0, 0.86, 0.48, 0.96))
-		spawn_sprite_fx(&"fx_explosion_32", Vector2(world_pos.x, FLOOR_Y - 24.0), hit_dir, Vector2(3.2, 3.2), 0.0, 0.30, Color(1.0, 0.62, 0.20, 0.94))
+		spawn_sprite_fx(&"fx_fire_burst", Vector2(world_pos.x, prop_floor_y - 34.0), hit_dir, Vector2(2.4, 2.4), 0.0, 0.42, Color(1.0, 0.86, 0.48, 0.96))
+		spawn_sprite_fx(&"fx_explosion_32", Vector2(world_pos.x, prop_floor_y - 24.0), hit_dir, Vector2(3.2, 3.2), 0.0, 0.30, Color(1.0, 0.62, 0.20, 0.94))
 		spawn_spark_burst(world_pos, Vector2(float(hit_dir) * 160.0, -250.0), 10, Color(1.0, 0.92, 0.52), Color(1.0, 0.46, 0.12))
 		return
 	spawn_sprite_fx(&"fx_explosion_32", world_pos + Vector2(0.0, -12.0), hit_dir, Vector2(2.8, 2.8), 0.0, 0.28, Color(1.0, 0.74, 0.28, 0.94))
-	spawn_dust_ring(Vector2(world_pos.x, FLOOR_Y), 1.35)
-	spawn_spark_burst(Vector2(world_pos.x, FLOOR_Y - 46.0), Vector2(float(hit_dir) * 190.0, -280.0), 10, Color(1.0, 0.90, 0.48), Color(1.0, 0.48, 0.16))
+	spawn_dust_ring(Vector2(world_pos.x, prop_floor_y), 1.35)
+	spawn_spark_burst(Vector2(world_pos.x, prop_floor_y - 46.0), Vector2(float(hit_dir) * 190.0, -280.0), 10, Color(1.0, 0.90, 0.48), Color(1.0, 0.48, 0.16))
 
 
 func _on_bamboo_sprung(_actor: Node, world_pos: Vector2) -> void:
@@ -574,8 +577,8 @@ func _process(delta: float) -> void:
 			if sfx.vel != Vector2.ZERO or sfx.gravity != 0.0:
 				sfx.pos += sfx.vel * real_delta
 				sfx.vel.y += sfx.gravity * real_delta
-				if sfx.pos.y >= FLOOR_Y - 2.0 and sfx.vel.y > 0.0:
-					sfx.pos.y = FLOOR_Y - 2.0
+				if sfx.pos.y >= sfx.bounce_floor_y and sfx.vel.y > 0.0:
+					sfx.pos.y = sfx.bounce_floor_y
 					sfx.vel.y = -sfx.vel.y * 0.30
 					sfx.vel.x *= 0.65
 			alive_sfx.append(sfx)
@@ -591,7 +594,7 @@ func spawn_slash(world_rect: Rect2, facing: int, tag: StringName) -> void:
 	match tag:
 		&"launcher":
 			spawn_sprite_fx(&"slash_gold_burst", pos + Vector2(0.0, -8.0), f, Vector2(1.45 * sx, 1.50), -0.45 * float(f), 0.24, Color(1.0, 0.96, 0.82, 0.96))
-			spawn_spark_burst(Vector2(pos.x, minf(FLOOR_Y - 6.0, pos.y + 32.0)), Vector2(float(f) * 80.0, -320.0), 6, Color(1.0, 0.88, 0.45), Color(1.0, 0.40, 0.16))
+			spawn_spark_burst(Vector2(pos.x, minf(FLOOR_Y + DepthPlane.MAX_Z - 6.0, pos.y + 32.0)), Vector2(float(f) * 80.0, -320.0), 6, Color(1.0, 0.88, 0.45), Color(1.0, 0.40, 0.16))
 		&"heavy", &"slam":
 			spawn_sprite_fx(&"slash_gold_arc", pos, f, Vector2(1.55 * sx, 1.45 * sy), 0.15 * float(f) if tag == &"slam" else -0.10 * float(f), 0.25, Color(1.0, 0.95, 0.85, 0.95))
 			if tag == &"heavy":
@@ -610,8 +613,9 @@ func spawn_slash(world_rect: Rect2, facing: int, tag: StringName) -> void:
 		&"whirlwind":
 			spawn_sprite_fx(&"slash_cyan_arc", pos, f, Vector2(1.55, 1.48), 0.35 * float(f), 0.22, Color(0.84, 0.98, 1.0, 0.95))
 		&"otg_sweep":
-			spawn_sprite_fx(&"slash_gold_arc", Vector2(pos.x, FLOOR_Y - 18.0), f, Vector2(1.50, 1.10), 0.55 * float(f), 0.22, Color(1.0, 0.94, 0.80, 0.94))
-			spawn_spark_burst(Vector2(pos.x, FLOOR_Y - 4.0), Vector2(float(f) * 240.0, -190.0), 6, Color(1.0, 0.86, 0.44), Color(1.0, 0.38, 0.16))
+			var sweep_y := clampf(world_rect.end.y, FLOOR_Y + DepthPlane.MIN_Z - 320.0, FLOOR_Y + DepthPlane.MAX_Z)
+			spawn_sprite_fx(&"slash_gold_arc", Vector2(pos.x, sweep_y - 18.0), f, Vector2(1.50, 1.10), 0.55 * float(f), 0.22, Color(1.0, 0.94, 0.80, 0.94))
+			spawn_spark_burst(Vector2(pos.x, sweep_y - 4.0), Vector2(float(f) * 240.0, -190.0), 6, Color(1.0, 0.86, 0.44), Color(1.0, 0.38, 0.16))
 		&"flash_counter":
 			spawn_sprite_fx(&"slash_cyan_pierce", pos, f, Vector2(2.45, 1.38), -0.68 * float(f), 0.26, Color(0.86, 1.0, 1.0, 0.98))
 		&"light_up":
@@ -633,9 +637,10 @@ func spawn_impact_star(world_pos: Vector2, size_px: float, _core_col: Color, glo
 
 
 func spawn_slam_pillar(world_pos: Vector2) -> void:
-	var base := Vector2(world_pos.x, FLOOR_Y - 56.0)
+	var floor_y := clampf(world_pos.y, FLOOR_Y + DepthPlane.MIN_Z - 320.0, FLOOR_Y + DepthPlane.MAX_Z)
+	var base := Vector2(world_pos.x, floor_y - 56.0)
 	spawn_sprite_fx(&"fx_flame_pillar", base, 1, Vector2(3.8, 3.6), 0.0, 0.34, Color(1.0, 0.84, 0.46, 0.95))
-	spawn_sprite_fx(&"fx_fire_burst", Vector2(world_pos.x, FLOOR_Y - 22.0), 1, Vector2(2.2, 1.8), 0.0, 0.32, Color(1.0, 0.68, 0.28, 0.92))
+	spawn_sprite_fx(&"fx_fire_burst", Vector2(world_pos.x, floor_y - 22.0), 1, Vector2(2.2, 1.8), 0.0, 0.32, Color(1.0, 0.68, 0.28, 0.92))
 
 
 func spawn_charge_pulse(world_pos: Vector2, fully_ready: bool) -> void:
@@ -657,7 +662,7 @@ func spawn_shockwave(world_pos: Vector2, max_radius: float, col: Color, dur: flo
 
 
 func spawn_ground_crack(world_pos: Vector2, scale_f: float) -> void:
-	var pos := Vector2(world_pos.x, minf(world_pos.y, FLOOR_Y) - 6.0)
+	var pos := Vector2(world_pos.x, minf(world_pos.y, FLOOR_Y + DepthPlane.MAX_Z) - 6.0)
 	spawn_sprite_fx(&"fx_ground_halo", pos, 1, Vector2(3.0 * scale_f, 1.8 * scale_f), 0.0, 0.52, Color(1.0, 0.68, 0.30, 0.88))
 	spawn_sprite_fx(&"fx_dust_puff", pos, 1, Vector2(2.6 * scale_f, 1.5 * scale_f), 0.0, 0.45, Color(0.55, 0.52, 0.58, 0.72), false)
 
@@ -694,7 +699,7 @@ func spawn_spark_burst(origin: Vector2, bias_vel: Vector2, count: int, col_a: Co
 
 
 func spawn_dust_ring(world_pos: Vector2, scale_factor: float = 1.0) -> void:
-	var base := Vector2(world_pos.x, minf(world_pos.y, FLOOR_Y) - 10.0)
+	var base := Vector2(world_pos.x, minf(world_pos.y, FLOOR_Y + DepthPlane.MAX_Z) - 10.0)
 	for side: int in [-1, 1]:
 		spawn_sprite_fx(
 			&"fx_dust_puff",
