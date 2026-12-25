@@ -345,10 +345,11 @@ func _test_boss_rush(arena: CombatArena) -> void:
 	_check(arena.session.is_fighting() and arena.boss_rush_active and arena.boss_rush_queue.size() == 3 and first != null and first.kind == ChapterBoss.Kind.WARDEN, "Three-Saint Rush starts an independent Warden duel")
 	_check(
 		first != null and first.runtime.max_hp == 960 and first.runtime.max_poise == 185
-		and first.get_visual_scale() >= 4.5 and first.get_rendered_height_px() >= 180.0
+		and first.get_visual_scale() >= 2.35 and first.get_visual_scale() <= 2.65
+		and first.get_rendered_height_px() >= 92.0 and first.get_rendered_height_px() <= 104.0
 		and first.sprite_folder_used == "res://assets/sprites/boss_warden"
-		and first_box.x > player_box.x + 20.0 and first_box.y > player_box.y + 30.0,
-		"New giant Warden model loads dedicated sprite set with enlarged hurtbox and Tier 1 stats (960/185)"
+		and absf(first_box.x - player_box.x) <= 10.0 and absf(first_box.y - player_box.y) <= 10.0,
+		"Warden model matches player 1:1 stature (~97px) with matched hurtbox and Tier 1 stats (960/185)"
 	)
 	# Defeat Warden with 40 HP and one consumed Tea Elixir: next duel heals +35 and refills core items.
 	ProgressionManager.consume_item_charge(&"item_tea_elixir")
@@ -366,7 +367,7 @@ func _test_boss_rush(arena: CombatArena) -> void:
 		and second.sprite_folder_used == "res://assets/sprites/boss_kite"
 		and menu.bosses == 1 and actor.runtime.hp == 75 and ProgressionManager.get_item_charges(&"item_tea_elixir") == 3
 		and ProgressionManager.is_ultimate_unlocked(ProgressionManager.get_ultimate_for_boss(int(ChapterBoss.Kind.WARDEN))),
-		"Rush linearly escalates to giant Kite (1426/247), heals +35, refills items, and unlocks Warden's reward"
+		"Rush linearly escalates to 1:1 Kite (1426/247), heals +35, refills items, and unlocks Warden's reward"
 	)
 	# Defeat Kite as well; Swordmaster checkpoint must snapshot 2 defeated bosses and 75 HP.
 	actor.runtime.hp = 40
@@ -378,8 +379,9 @@ func _test_boss_rush(arena: CombatArena) -> void:
 		arena.boss_rush_index == 2 and third != null and third.kind == ChapterBoss.Kind.SWORDMASTER
 		and menu.bosses == 2 and actor.runtime.hp == 75 and third.runtime.max_hp == 2028 and third.runtime.max_poise == 325
 		and third.sprite_folder_used == "res://assets/sprites/boss_swordmaster"
-		and third.get_visual_scale() >= 5.0 and third.get_rendered_height_px() >= 205.0,
-		"Rush linearly peaks at giant Swordmaster (2028/325), 2 bosses cleared, and carried HP"
+		and third.get_visual_scale() >= 2.35 and third.get_visual_scale() <= 2.65
+		and third.get_rendered_height_px() >= 92.0 and third.get_rendered_height_px() <= 104.0,
+		"Rush linearly peaks at 1:1 Swordmaster (2028/325, ~97px), 2 bosses cleared, and carried HP"
 	)
 	# Die to Swordmaster; retry must restore the current-boss checkpoint, not restart from Warden.
 	actor.runtime.invuln_frames = 0
@@ -425,7 +427,7 @@ func _test_boss_rush(arena: CombatArena) -> void:
 		arena.session.is_fighting() and arena.session.wave == 12 and arena.boss_rush_active
 		and arena.boss_rush_queue.size() == 1 and solo != null and solo.kind == ChapterBoss.Kind.KITE
 		and solo.runtime.max_hp == 1240,
-		"Solo rematch launches only giant Kite (1240 HP) with a one-boss queue"
+		"Solo rematch launches only 1:1 Kite (1240 HP) with a one-boss queue"
 	)
 	actor.runtime.invuln_frames = 1000
 	if solo != null:

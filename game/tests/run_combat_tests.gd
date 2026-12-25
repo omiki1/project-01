@@ -1218,7 +1218,7 @@ func _run_all() -> void:
 		]
 	)
 
-	# T56 (Three-Saint Boss Rush): new dedicated CC0 Boss templates, enlarged ~2x models, strictly linear difficulty escalation & enraged combo branches!
+	# T56 (Three-Saint Boss Rush): dedicated CC0 Boss templates resized 1:1 to player stature, linear difficulty escalation & enraged combo branches!
 	ProgressionManager.reset_for_tests()
 	_arena.reset_arena(10)
 	await _step_frames(2)
@@ -1227,8 +1227,10 @@ func _run_all() -> void:
 		ChapterBoss.Kind.WARDEN, ChapterBoss.Kind.KITE, ChapterBoss.Kind.SWORDMASTER
 	]
 	var warden_h := rush_warden.get_rendered_height_px() if rush_warden != null else 0.0
+	var kite_h := 0.0
+	var sword_h := 0.0
 	var warden_profile_ok := rush_warden != null and rush_warden.runtime.max_hp == 960 and rush_warden.runtime.max_poise == 185 \
-		and rush_warden.sprite_folder_used == "res://assets/sprites/boss_warden" and warden_h >= 180.0 \
+		and rush_warden.sprite_folder_used == "res://assets/sprites/boss_warden" and warden_h >= 92.0 and warden_h <= 104.0 \
 		and rush_warden.animator.sprite.texture != null
 	var warden_combo_ok := false
 	var kite_fan_ok := false
@@ -1236,10 +1238,11 @@ func _run_all() -> void:
 	var kite_template_ok := false
 	var sword_combo_ok := false
 	var sword_template_ok := false
-	var giant_hurtboxes_ok := false
+	var player_matched_hurtboxes_ok := false
 	if rush_warden != null:
 		var p_size := _player.hurtbox.get_world_rect().size
-		giant_hurtboxes_ok = rush_warden.hurtbox.get_world_rect().size.x > p_size.x + 20.0 and rush_warden.hurtbox.get_world_rect().size.y > p_size.y + 30.0
+		var w_size := rush_warden.hurtbox.get_world_rect().size
+		player_matched_hurtboxes_ok = absf(w_size.x - p_size.x) <= 10.0 and absf(w_size.y - p_size.y) <= 10.0
 		rush_warden.runtime.hp = rush_warden.runtime.max_hp / 2
 		rush_warden._sequence = 0
 		_player.global_position = Vector2(rush_warden.global_position.x - 150.0, CombatArena.FLOOR_Y)
@@ -1250,8 +1253,9 @@ func _run_all() -> void:
 	await _step_frames(2)
 	var rush_kite := _arena.enemy_container.get_child(0) as ChapterBoss
 	if rush_kite != null:
+		kite_h = rush_kite.get_rendered_height_px()
 		kite_template_ok = rush_kite.sprite_folder_used == "res://assets/sprites/boss_kite" \
-			and rush_kite.get_rendered_height_px() > warden_h \
+			and kite_h >= 92.0 and kite_h <= 104.0 \
 			and rush_kite.runtime.max_hp == 1240 and rush_kite.runtime.max_poise == 215 \
 			and rush_kite.animator.sprite.texture != null
 		rush_kite.runtime.hp = rush_kite.runtime.max_hp / 2
@@ -1273,8 +1277,9 @@ func _run_all() -> void:
 	await _step_frames(2)
 	var rush_sword := _arena.enemy_container.get_child(0) as ChapterBoss
 	if rush_sword != null:
+		sword_h = rush_sword.get_rendered_height_px()
 		sword_template_ok = rush_sword.sprite_folder_used == "res://assets/sprites/boss_swordmaster" \
-			and rush_sword.get_rendered_height_px() >= 205.0 \
+			and sword_h >= 92.0 and sword_h <= 104.0 \
 			and rush_sword.runtime.max_hp == 1560 and rush_sword.runtime.max_poise == 250 \
 			and rush_sword.animator.sprite.texture != null
 		rush_sword.phase = 2
@@ -1282,7 +1287,7 @@ func _run_all() -> void:
 		_player.global_position = Vector2(rush_sword.global_position.x - 110.0, CombatArena.FLOOR_Y)
 		rush_sword._start_enemy_attack()
 		sword_combo_ok = rush_sword.is_enraged() and rush_sword.move == ChapterBoss.Move.CUT \
-			and rush_sword._followups == 2 and rush_sword.get_visual_scale() >= 5.0
+			and rush_sword._followups == 2 and rush_sword.get_visual_scale() >= 2.35 and rush_sword.get_visual_scale() <= 2.65
 	var linear_escalation_ok := ChapterBoss.get_rush_hp(0, 0) < ChapterBoss.get_rush_hp(1, 1) \
 		and ChapterBoss.get_rush_hp(1, 1) < ChapterBoss.get_rush_hp(2, 2) \
 		and ChapterBoss.get_rush_poise(0, 0) < ChapterBoss.get_rush_poise(1, 1) \
@@ -1291,9 +1296,10 @@ func _run_all() -> void:
 		and ChapterBoss.BASE_COOLDOWN_BY_KIND[1] > ChapterBoss.BASE_COOLDOWN_BY_KIND[2]
 	_assert(
 		rush_ok and warden_profile_ok and kite_template_ok and sword_template_ok and linear_escalation_ok
-		and giant_hurtboxes_ok and warden_combo_ok and kite_fan_ok and kite_dive_ok and sword_combo_ok,
-		"Boss Rush New CC0 Templates & Linear Scaling: Warden(960/185)->Kite(1240/215)->Swordmaster(1560/250) Rush(%d->%d->%d), models=186/196/212px" % [
-			ChapterBoss.get_rush_hp(0, 0), ChapterBoss.get_rush_hp(1, 1), ChapterBoss.get_rush_hp(2, 2)
+		and player_matched_hurtboxes_ok and warden_combo_ok and kite_fan_ok and kite_dive_ok and sword_combo_ok,
+		"Boss Rush 1:1 Player-Sized CC0 Templates & Linear Scaling: Warden(960/185)->Kite(1240/215)->Swordmaster(1560/250) Rush(%d->%d->%d), models=%.1f/%.1f/%.1fpx" % [
+			ChapterBoss.get_rush_hp(0, 0), ChapterBoss.get_rush_hp(1, 1), ChapterBoss.get_rush_hp(2, 2),
+			warden_h, kite_h, sword_h
 		]
 	)
 	ProgressionManager.reset_for_tests()
@@ -1895,6 +1901,107 @@ func _run_all() -> void:
 		"All 4 Tier-4 Capstones wired live: Flurry(%s/%s) Breaker(%s/%s) Aerial(%s/%s) Shadow(%s/%s/%s)" % [
 			flurry_resolve_ok, flurry_echo_ok, breaker_charge_ok, breaker_shock_ok,
 			air_quota_ok, aerial_flames_ok, shadow_charges_ok, shadow_expose_ok, shadow_pd_ok
+		]
+	)
+
+	# T72 (2.5D Side-Axis Locomotion, Painter's Sorting, Side-Dash, Z-Band Hit Isolation & Enemy Z Pursuit)
+	_arena.reset_arena(1)
+	await _step_frames(2)
+	var d25 := _arena.enemy_container.get_child(0) as EnemyController
+	d25.set_depth_z(0.0)
+	d25.global_position = Vector2(_player.global_position.x + 64.0, CombatArena.FLOOR_Y)
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, -1.0)
+	await _step_frames(30)
+	var back_z := _player.depth_z
+	var back_z_idx := _player.z_index
+	var back_clamp_ok := is_equal_approx(back_z, DepthPlane.MIN_Z) and back_z_idx < d25.z_index
+	# S+Space on back-lane main floor must jump cleanly (NOT false platform drop-through)
+	_player.set_test_axes(0.0, Vector2i(0, 1), false, 0.0)
+	_player.inject_test_input(&"jump", Vector2i(0, 1))
+	await _step_frames(8)
+	var back_jump_ok := not _player.runtime.is_grounded and _player.get_plane_y() < CombatArena.FLOOR_Y - 35.0
+	await _step_frames(46)
+	# Walk down to foreground edge and jump; painter's z_index must remain > center dummy even at peak altitude!
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 1.0)
+	await _step_frames(55)
+	var front_z := _player.depth_z
+	var front_z_idx := _player.z_index
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.inject_test_input(&"jump")
+	await _step_frames(12)
+	var front_sort_air_ok := is_equal_approx(front_z, DepthPlane.MAX_Z) and front_z_idx > d25.z_index and _player.z_index > d25.z_index
+	await _step_frames(42)
+	# Z-band melee isolation: player at z=+76 vs dummy at z=0 (|dz|=76 > 40) whiffs; aligned at z=0 hits!
+	_player.global_position = Vector2(d25.global_position.x - 62.0, CombatArena.FLOOR_Y + _player.depth_z)
+	var hp_before_far := d25.runtime.hp
+	_player.inject_test_input(&"attack_light")
+	await _step_frames(14)
+	var far_z_miss_ok := d25.runtime.hp == hp_before_far
+	_player.set_depth_z(0.0)
+	_player.inject_test_input(&"attack_light")
+	await _step_frames(14)
+	var aligned_z_hit_ok := d25.runtime.hp < hp_before_far
+	# Side-axis dash (W + L with no horizontal input) shifts cleanly along -Z
+	var z_pre_dash := _player.depth_z
+	_player.inject_test_input(&"dash", Vector2i(0, -1), 0.0, false, -1.0)
+	await _step_frames(12)
+	var side_dash_ok := _player.depth_z < z_pre_dash - 35.0
+	# StrikerGrunt pursues player across depth lanes
+	_arena.reset_arena(2)
+	await _step_frames(2)
+	var zg := _arena.enemy_container.get_child(0) as EnemyController
+	zg.set_depth_z(-44.0)
+	_player.set_depth_z(54.0)
+	var z_gap_before := absf(_player.depth_z - zg.depth_z)
+	await _step_frames(32)
+	var grunt_z_chase_ok := absf(_player.depth_z - zg.depth_z) < z_gap_before - 24.0
+	var plat_sort_ok := DepthPlane.actor_z_index(-35.0) < DepthPlane.PLATFORM_Z_INDEX \
+		and DepthPlane.actor_z_index(DepthPlane.PLATFORM_Z_MIN) >= DepthPlane.PLATFORM_Z_INDEX \
+		and DepthPlane.actor_z_index(DepthPlane.PLATFORM_Z_MAX) > DepthPlane.PLATFORM_Z_INDEX \
+		and _arena.arena_grid._platform_layer.z_index == DepthPlane.PLATFORM_Z_INDEX
+	_assert(
+		back_clamp_ok and back_jump_ok and front_sort_air_ok and far_z_miss_ok and aligned_z_hit_ok and side_dash_ok and grunt_z_chase_ok and plat_sort_ok,
+		"2.5D DepthPlane: clamp(%.0f..%.0f)=%s backJump=%s airSort=%s zMiss=%s zHit=%s sideDash=%s mobChase=%s platSort=%s" % [
+			back_z, front_z, back_clamp_ok, back_jump_ok, front_sort_air_ok, far_z_miss_ok, aligned_z_hit_ok, side_dash_ok, grunt_z_chase_ok, plat_sort_ok
+		]
+	)
+
+	# T73 (1:1 Boss Stature & 2.5D Boss Abilities: Magma Z-lock/sidestep, Phantom Mirage Z-warp, Staggered Minions)
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var b25_w := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.set_depth_z(-48.0)
+	b25_w.set_depth_z(24.0)
+	b25_w.move = ChapterBoss.Move.MAGMA_PILLARS
+	b25_w._prepare_strike(false)
+	var magma_z_lock_ok := is_equal_approx(b25_w.get_hazard_zone_depth_z(), -48.0)
+	# Sidestep out of Magma Pillars depth band (z: -48 -> +52, |dz|=100 > Z_AOE_BAND=58) -> zero damage!
+	_player.set_depth_z(52.0)
+	var hp_pre_magma := _player.runtime.hp
+	await _step_frames(b25_w.telegraph_frames + 4)
+	var magma_z_dodge_ok := _player.runtime.hp == hp_pre_magma
+	# Staggered 2.5D Boss minion summons
+	b25_w.trigger_boss_summon(true)
+	await _step_frames(2)
+	var minion_zs: Array[float] = []
+	for ch: Node in _arena.enemy_container.get_children():
+		if ch is EnemyController and (ch as EnemyController).is_boss_minion:
+			minion_zs.append((ch as EnemyController).depth_z)
+	var minion_stagger_ok := minion_zs.size() == 2 and absf(minion_zs[0] - minion_zs[1]) >= 20.0
+	# Swordmaster Phantom Mirage warps directly onto player's shifted depth_z
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	var b25_s := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.set_depth_z(56.0)
+	b25_s.set_depth_z(-40.0)
+	b25_s.move = ChapterBoss.Move.PHANTOM_MIRAGE
+	b25_s._prepare_strike(false)
+	await _step_frames(b25_s.telegraph_frames)
+	var mirage_z_warp_ok := absf(b25_s.depth_z - _player.depth_z) <= 2.0
+	_assert(
+		magma_z_lock_ok and magma_z_dodge_ok and minion_stagger_ok and mirage_z_warp_ok,
+		"2.5D Boss Mechanics: MagmaLock=%s MagmaZDodge=%s MinionZStagger=%s MirageZWarp=%s" % [
+			magma_z_lock_ok, magma_z_dodge_ok, minion_stagger_ok, mirage_z_warp_ok
 		]
 	)
 
