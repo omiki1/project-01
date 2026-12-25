@@ -569,7 +569,7 @@ func _draw_controls(pad: bool) -> void:
 	var x := 28.0
 	var controls: Array = GAMEPAD_ICONS
 	if not pad:
-		var move_cap := SettingsManager.get_action_key_label(&"move_left") + SettingsManager.get_action_key_label(&"move_right")
+		var move_cap := "W" + SettingsManager.get_action_key_label(&"move_left") + "S" + SettingsManager.get_action_key_label(&"move_right")
 		controls = [
 			[move_cap, &"move"],
 			[SettingsManager.get_action_key_label(&"jump"), &"jump"],

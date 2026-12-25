@@ -27,7 +27,7 @@ func _ready() -> void:
 	_panel.anchor_right = 1.0
 	_panel.anchor_top = 0.0
 	_panel.anchor_bottom = 0.0
-	_panel.offset_left = -430.0
+	_panel.offset_left = -460.0
 	_panel.offset_top = 14.0
 	_panel.offset_right = -18.0
 	_panel.offset_bottom = 225.0
@@ -106,8 +106,8 @@ func _process(_delta: float) -> void:
 	if enemy_container != null and enemy_container.get_child_count() > 0:
 		var e := enemy_container.get_child(0) as EnemyController
 		if e != null:
-			var h_m := maxf(0.0, (ArenaGridOverlay.FLOOR_Y - e.global_position.y) / ArenaGridOverlay.PIXELS_PER_METER)
-			target_txt = "%s | %s | HP:%d Poise:%d/%d\nJuggle:%d (%.2fx g) | Height:%.2fm" % [
+			var h_m := maxf(0.0, (DepthPlane.FLOOR_Y - DepthPlane.get_plane_y(e)) / ArenaGridOverlay.PIXELS_PER_METER)
+			target_txt = "%s | %s | HP:%d Poise:%d/%d\nJuggle:%d (%.2fx g) | Height:%.2fm | Z:%.0f" % [
 				e.get_archetype_label(),
 				e.get_state_name(),
 				e.runtime.hp,
@@ -116,11 +116,12 @@ func _process(_delta: float) -> void:
 				e.runtime.juggle_points,
 				e.runtime.juggle_gravity_scale(),
 				h_m,
+				e.depth_z,
 			]
 
 	_telemetry_label.text = (
 		"Tick: #%d | Speed: %s | Hitbox(F1): %s\n"
-		+ "Player: %s | Ground:%s | AirDash:%d | Hitstop:%df\n"
+		+ "Player: %s | Ground:%s | Z:%.0f | AirDash:%d | Hitstop:%df\n"
 		+ "Move: %s | Buffer: %s\n"
 		+ "Target[0]: %s"
 	) % [
@@ -129,6 +130,7 @@ func _process(_delta: float) -> void:
 		"ON" if CombatDirector.show_hitboxes else "OFF",
 		player.get_state_name(),
 		str(player.runtime.is_grounded),
+		player.depth_z,
 		player.runtime.air_dash_remaining,
 		player.runtime.hitstop_frames,
 		move_txt,

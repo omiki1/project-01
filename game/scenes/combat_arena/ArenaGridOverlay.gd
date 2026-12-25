@@ -72,7 +72,8 @@ func _ready() -> void:
 	add_child(_lake)
 
 	_fg_layer.owner_grid = self
-	_fg_layer.z_index = 26
+	_fg_layer.z_as_relative = false
+	_fg_layer.z_index = DepthPlane.FG_LAYER_Z_INDEX
 	_fg_layer.texture_filter = TEXTURE_FILTER_NEAREST
 	add_child(_fg_layer)
 
@@ -200,20 +201,24 @@ func sync_camera() -> void:
 func _draw() -> void:
 	if map_backdrop != null and map_backdrop.visible:
 		return
+	var deck_top := FLOOR_Y + DepthPlane.MIN_Z
+	var base_top := deck_top + 12.0
+	var chasm_bottom := FLOOR_Y + DepthPlane.MAX_Z + 20.0
+
 	# Distant landmark silhouette (Torii + 5-story pagoda on left-center ridge, clear of right bg pagoda!)
 	if has_torii_landmark and _torii_tex != null:
 		var lx := _view_x * 0.82 - 420.0
-		var ly := FLOOR_Y - 282.0
+		var ly := deck_top - 278.0
 		draw_texture_rect(_torii_tex, Rect2(lx, ly, 348.0, 290.0), false, biome_tint * Color(0.92, 0.92, 0.98, 0.86))
 		# Soft moonlit mist bank grounding the distant Torii & Pagoda bases along the lake waterline
-		draw_texture_rect(GLOW, Rect2(lx - 48.0, FLOOR_Y - 46.0, 444.0, 74.0), false, Color(0.64, 0.84, 1.0, 0.34) * biome_tint)
+		draw_texture_rect(GLOW, Rect2(lx - 48.0, deck_top - 42.0, 444.0, 74.0), false, Color(0.64, 0.84, 1.0, 0.34) * biome_tint)
 
 	# Midground swaying bamboo parallax for bamboo courtyard & broken bridge corridor
 	if has_bamboo_mid and _bamboo_tex != null:
 		var sway := sin(_time * 1.1) * 5.0
 		for i in range(-3, 4):
 			var bx := float(i) * 460.0 + roundf(_view_x * 0.45) + sway
-			draw_texture_rect(_bamboo_tex, Rect2(bx - 256.0, FLOOR_Y - 432.0, 512.0, 440.0), false, biome_tint * Color(0.88, 0.94, 0.96, 0.78))
+			draw_texture_rect(_bamboo_tex, Rect2(bx - 256.0, deck_top - 426.0, 512.0, 440.0), false, biome_tint * Color(0.88, 0.94, 0.96, 0.78))
 
 	# The shrine recedes more slowly than the playable ledges.
 	for side in [-1, 1]:
@@ -222,41 +227,27 @@ func _draw() -> void:
 	# Drifting lake mist ribbons
 	for i in range(5):
 		var x := wrapf(410.0 * i - _time * 13.0 + _view_x * 0.34, -1080.0, 1080.0)
-		var y := FLOOR_Y - 75.0 + 18.0 * sin(_time * 0.31 + i)
+		var y := deck_top - 42.0 + 16.0 * sin(_time * 0.31 + i)
 		draw_texture_rect(GLOW, Rect2(x - 360.0, y - 48.0, 720.0, 96.0), false, Color("b0deff37") * biome_tint)
 
 	# Main playable deck (with optional broken bridge misty chasm for C1 corridor!)
 	if has_bridge_gap:
 		# Keep the open gap transparent down to the animated moonlit lake below — NO opaque charcoal box!
-		draw_rect(Rect2(-2400.0, FLOOR_Y, 2400.0 + gap_start_x, 450.0), Color("05091a"))
-		draw_rect(Rect2(gap_end_x, FLOOR_Y, 2400.0 - gap_end_x, 450.0), Color("05091a"))
+		draw_rect(Rect2(-2400.0, base_top, 2400.0 + gap_start_x, 520.0), Color("05091a"))
+		draw_rect(Rect2(gap_end_x, base_top, 2400.0 - gap_end_x, 520.0), Color("05091a"))
 		# Soft moonlit mist ribbons hovering over the exposed water gap
-		draw_texture_rect(GLOW, Rect2(gap_start_x - 42.0, FLOOR_Y + 6.0, (gap_end_x - gap_start_x) + 84.0, 88.0), false, Color(0.62, 0.84, 1.0, 0.36 + 0.08 * sin(_time * 2.4)))
-		draw_texture_rect(GLOW, Rect2(gap_start_x - 24.0, FLOOR_Y + 54.0, (gap_end_x - gap_start_x) + 48.0, 96.0), false, Color(0.45, 0.72, 0.96, 0.24))
+		draw_texture_rect(GLOW, Rect2(gap_start_x - 42.0, deck_top + 8.0, (gap_end_x - gap_start_x) + 84.0, 124.0), false, Color(0.62, 0.84, 1.0, 0.36 + 0.08 * sin(_time * 2.4)))
+		draw_texture_rect(GLOW, Rect2(gap_start_x - 24.0, FLOOR_Y + 34.0, (gap_end_x - gap_start_x) + 48.0, 110.0), false, Color(0.45, 0.72, 0.96, 0.24))
 		_draw_deck_span(-current_half_width - 120.0, gap_start_x)
 		_draw_deck_span(gap_end_x, current_half_width + 120.0)
-		# Jagged splintered wooden plank ends & broken timber pilings framing the broken bridge naturally
-		for edge_x: float in [gap_start_x, gap_end_x]:
-			var inward := -1.0 if edge_x == gap_start_x else 1.0
-			# Vertical charred bridge piling beneath deck lip
-			draw_rect(Rect2(edge_x + (inward * 18.0 if inward < 0.0 else 0.0), FLOOR_Y + 6.0, 18.0, 170.0), Color("161322"))
-			draw_rect(Rect2(edge_x + (inward * 14.0 if inward < 0.0 else 2.0), FLOOR_Y + 6.0, 6.0, 170.0), Color("2e2230"))
-			# Splintered horizontal plank tips jutting raggedly into the chasm
-			var splinters := PackedVector2Array([
-				Vector2(edge_x + inward * 14.0, FLOOR_Y - 4.0),
-				Vector2(edge_x - inward * 18.0, FLOOR_Y - 2.0),
-				Vector2(edge_x - inward * 6.0, FLOOR_Y + 4.0),
-				Vector2(edge_x - inward * 24.0, FLOOR_Y + 10.0),
-				Vector2(edge_x - inward * 8.0, FLOOR_Y + 16.0),
-				Vector2(edge_x - inward * 14.0, FLOOR_Y + 22.0),
-				Vector2(edge_x + inward * 14.0, FLOOR_Y + 24.0),
-			])
-			draw_colored_polygon(splinters, Color("241a28"))
-			draw_polyline(splinters, Color("6c5560"), 1.6, true)
+		_draw_depth_deck_framing(-current_half_width - 120.0, gap_start_x)
+		_draw_depth_deck_framing(gap_end_x, current_half_width + 120.0)
+		_draw_chasm_edges(gap_start_x, gap_end_x, deck_top, chasm_bottom)
 	else:
-		draw_rect(Rect2(-2400.0, FLOOR_Y, 4800.0, 450.0), Color("05091a"))
+		draw_rect(Rect2(-2400.0, base_top, 4800.0, 520.0), Color("05091a"))
 		for i in range(-3, 4):
-			draw_texture(DECK, Vector2(i * 900 - 450, FLOOR_Y - 25), biome_tint)
+			draw_texture(DECK, Vector2(i * 900 - 450, deck_top), biome_tint)
+		_draw_depth_deck_framing(-2400.0, 2400.0)
 
 	# Elevated One-Way Wooden L1 & L2 Platforms
 	for plat: Dictionary in current_platforms:
@@ -274,21 +265,69 @@ func _draw() -> void:
 	if CombatDirector.show_hitboxes:
 		_draw_rulers()
 	if is_instance_valid(player_ref):
-		_draw_ground_shadow(player_ref.global_position, 35.0)
+		_draw_ground_shadow(player_ref, 34.0)
 	if is_instance_valid(enemy_container_ref):
 		for actor in enemy_container_ref.get_children():
 			if actor is Node2D:
-				_draw_ground_shadow(actor.global_position, 39.0)
+				var actor_node := actor as Node2D
+				_draw_ground_shadow(actor_node, _shadow_radius_for_actor(actor_node))
 
 
 func _draw_deck_span(x_min: float, x_max: float) -> void:
+	var deck_top := FLOOR_Y + DepthPlane.MIN_Z
 	var cursor := x_min
 	var deck_w := float(DECK.get_width())
 	var deck_h := float(DECK.get_height())
 	while cursor < x_max:
 		var seg_w := minf(deck_w, x_max - cursor)
-		draw_texture_rect_region(DECK, Rect2(cursor, FLOOR_Y - 25.0, seg_w, deck_h), Rect2(0.0, 0.0, seg_w, deck_h), biome_tint)
+		draw_texture_rect_region(DECK, Rect2(cursor, deck_top, seg_w, deck_h), Rect2(0.0, 0.0, seg_w, deck_h), biome_tint)
 		cursor += seg_w
+
+
+func _draw_depth_deck_framing(x_min: float, x_max: float) -> void:
+	var w := x_max - x_min
+	if w <= 0.0:
+		return
+	var back_y := FLOOR_Y + DepthPlane.MIN_Z
+	var front_y := FLOOR_Y + DepthPlane.MAX_Z + 4.0
+	# Back edge curb: subtle dark shadow edge + faint moonlit highlight
+	draw_rect(Rect2(x_min, back_y - 1.0, w, 3.0), Color(0.03, 0.05, 0.11, 0.74) * biome_tint)
+	draw_rect(Rect2(x_min, back_y + 2.0, w, 1.5), Color(0.68, 0.84, 1.0, 0.24) * biome_tint)
+	# Subtle center lane plank seam at FLOOR_Y
+	draw_rect(Rect2(x_min, FLOOR_Y - 0.5, w, 1.0), Color(0.03, 0.05, 0.12, 0.14))
+	draw_rect(Rect2(x_min, FLOOR_Y + 0.5, w, 1.0), Color(0.70, 0.86, 1.0, 0.11) * biome_tint)
+	# Front edge deck bevel: rim catchlight + crisp dark timber drop-off
+	draw_rect(Rect2(x_min, front_y - 1.5, w, 1.5), Color(0.70, 0.86, 1.0, 0.22) * biome_tint)
+	draw_rect(Rect2(x_min, front_y, w, 3.0), Color(0.03, 0.04, 0.10, 0.86))
+
+
+func _draw_chasm_edges(gap_s: float, gap_e: float, chasm_top: float, chasm_bottom: float) -> void:
+	var piling_h := (chasm_bottom - chasm_top) + 106.0
+	for edge_x: float in [gap_s, gap_e]:
+		var inward := -1.0 if is_equal_approx(edge_x, gap_s) else 1.0
+		# Vertical charred bridge piling beneath deck lip across full depth span
+		draw_rect(Rect2(edge_x + (inward * 18.0 if inward < 0.0 else 0.0), chasm_top + 4.0, 18.0, piling_h), Color("161322"))
+		draw_rect(Rect2(edge_x + (inward * 14.0 if inward < 0.0 else 2.0), chasm_top + 4.0, 6.0, piling_h), Color("2e2230"))
+		# Splintered horizontal plank tips jutting raggedly into the chasm across full depth
+		var splinters := PackedVector2Array([
+			Vector2(edge_x + inward * 14.0, chasm_top),
+			Vector2(edge_x - inward * 16.0, chasm_top + 4.0),
+			Vector2(edge_x - inward * 5.0, chasm_top + 14.0),
+			Vector2(edge_x - inward * 24.0, chasm_top + 26.0),
+			Vector2(edge_x - inward * 9.0, chasm_top + 38.0),
+			Vector2(edge_x - inward * 20.0, chasm_top + 52.0),
+			Vector2(edge_x - inward * 6.0, chasm_top + 64.0),
+			Vector2(edge_x - inward * 26.0, chasm_top + 78.0),
+			Vector2(edge_x - inward * 10.0, chasm_top + 92.0),
+			Vector2(edge_x - inward * 22.0, chasm_top + 106.0),
+			Vector2(edge_x - inward * 7.0, chasm_top + 120.0),
+			Vector2(edge_x - inward * 24.0, chasm_top + 134.0),
+			Vector2(edge_x - inward * 12.0, chasm_top + 148.0),
+			Vector2(edge_x - inward * 16.0, chasm_bottom),
+			Vector2(edge_x + inward * 14.0, chasm_bottom),
+		])
+		draw_colored_polygon(splinters, Color("241a28"))
+		draw_polyline(splinters, Color("6c5560"), 1.6, true)
 
 
 func _draw_foreground_framing(canvas: Node2D) -> void:
@@ -311,7 +350,7 @@ func _draw_foreground_framing(canvas: Node2D) -> void:
 
 func _draw_pavilion(side: int) -> void:
 	var offset_x := maxf(540.0, current_half_width - 122.0) * float(side) + roundf(_view_x * 0.44)
-	draw_set_transform(Vector2(offset_x, FLOOR_Y - 18.0), 0, Vector2(-side, 1))
+	draw_set_transform(Vector2(offset_x, FLOOR_Y + DepthPlane.MIN_Z + 12.0), 0, Vector2(-side, 1))
 	draw_texture(PAVILION, Vector2(-36, -458), Color("d3c8cf") * biome_tint)
 	var flicker := 0.34 + sin(_time * 4.1 + side) * 0.04
 	draw_texture_rect(GLOW, Rect2(88, -400, 150, 150), false, Color(1.0, 0.44, 0.09, flicker))
@@ -323,27 +362,37 @@ func _draw_platform(cx: float, py: float, width: float, tier: int) -> void:
 	draw_set_transform(Vector2(cx, py))
 	var half := width * 0.5
 	if tier <= 1:
-		var leg_h := FLOOR_Y - py
+		var leg_h := (FLOOR_Y + DepthPlane.PLATFORM_Z_MIN + 12.0) - py
 		var post_span := minf(64.0, half - 32.0)
 		for side in [-1, 1]:
 			var x: float = float(side) * post_span
-			draw_line(Vector2(x, 46), Vector2(x + side * 28, 12), Color("231929"), 9)
-			draw_line(Vector2(x, 46), Vector2(x + side * 28, 12), Color("66313a"), 3)
-			draw_texture_rect_region(DECK, Rect2(x - 9, 14, 18, leg_h - 20.0), Rect2(441, 107, 18, 97), biome_tint)
-			draw_rect(Rect2(x - 11, leg_h - 26.0, 22, 17), Color("15192a"))
-			draw_rect(Rect2(x - 11, leg_h - 26.0, 22, 2), Color("947153"))
+			var brace_y := minf(48.0, maxf(24.0, leg_h - 14.0))
+			draw_line(Vector2(x, brace_y), Vector2(x + side * 28, 18.0), Color("231929"), 9)
+			draw_line(Vector2(x, brace_y), Vector2(x + side * 28, 18.0), Color("66313a"), 3)
+			draw_texture_rect_region(DECK, Rect2(x - 9, 18, 18, maxf(12.0, leg_h - 24.0)), Rect2(441, 107, 18, 97), biome_tint)
+			draw_rect(Rect2(x - 14, leg_h - 2.0, 28, 5), Color(0.02, 0.03, 0.08, 0.55))
+			draw_rect(Rect2(x - 11, leg_h - 16.0, 22, 16), Color("15192a"))
+			draw_rect(Rect2(x - 11, leg_h - 16.0, 22, 2), Color("947153"))
 	else:
 		# L2 Hanging Rafter suspended cleanly all the way above viewport top (y < 0, never terminates in mid-sky!)
 		for side in [-1, 1]:
 			var sx := float(side) * (half - 24.0)
-			draw_line(Vector2(sx, -560.0), Vector2(sx, 2.0), Color("161a2a"), 5.0)
-			draw_line(Vector2(sx, -560.0), Vector2(sx, 2.0), Color("746276"), 1.6)
-	draw_texture_rect_region(DECK, Rect2(-half, -4, width, 23), Rect2(345, 54, minf(width, 260.0), 23), biome_tint)
-	draw_rect(Rect2(-half, 0, width, 1), Color("bfddff"))
-	draw_rect(Rect2(-half + 5, 18, width - 10, 3), Color("110e20"))
+			draw_line(Vector2(sx, -560.0), Vector2(sx, -8.0), Color("161a2a"), 5.0)
+			draw_line(Vector2(sx, -560.0), Vector2(sx, -8.0), Color("746276"), 1.6)
+	# 2.5D top wooden balcony deck (py - 12 back edge .. py + 8 front edge)
+	var sample_w := minf(width, 260.0)
+	draw_texture_rect_region(DECK, Rect2(-half, -12.0, width, 20.0), Rect2(345, 42, sample_w, 40), biome_tint)
+	draw_rect(Rect2(-half, -12.0, width, 2.0), Color(0.04, 0.06, 0.14, 0.72))
+	draw_rect(Rect2(-half, -10.0, width, 1.0), Color(0.72, 0.86, 1.0, 0.28) * biome_tint)
+	draw_rect(Rect2(-half, -2.0, width, 1.0), Color(0.03, 0.05, 0.12, 0.16))
+	draw_rect(Rect2(-half, 6.5, width, 1.5), Color("bfddff") * Color(1.0, 1.0, 1.0, 0.72))
+	# Dark timber fascia underneath (py + 8 .. py + 22)
+	draw_texture_rect_region(DECK, Rect2(-half, 8.0, width, 14.0), Rect2(345, 148, sample_w, 28), biome_tint * Color(0.78, 0.80, 0.88, 1.0))
+	draw_rect(Rect2(-half, 8.0, width, 2.0), Color("0d0b1a"))
+	draw_rect(Rect2(-half + 4.0, 19.5, width - 8.0, 2.5), Color("110e20"))
 	# Small pendant light marks pass-through ledge affordance
 	var lamp_side := -signf(cx) if absf(cx) > 10.0 else 1.0
-	var hook := Vector2(lamp_side * (half - 13.0), 18.0)
+	var hook := Vector2(lamp_side * (half - 13.0), 21.0)
 	var lamp := hook + Vector2(3.0 * sin(_time * 1.7 + cx), 21.0)
 	draw_line(hook, lamp, Color("351923"), 2)
 	draw_texture_rect_region(LANTERN, Rect2(lamp.round() - Vector2(11, 10), Vector2(22, 20)), Rect2(12, 22, 22, 20))
@@ -370,23 +419,44 @@ func _draw_motes() -> void:
 			draw_circle(Vector2(x, y), 1.5 * mote.w, Color(1, 0.87, 0.52, pulse))
 
 
-func _draw_ground_shadow(pos: Vector2, radius: float) -> void:
-	if has_bridge_gap and pos.x > gap_start_x + 8.0 and pos.x < gap_end_x - 8.0 and pos.y >= FLOOR_Y - 12.0:
+func _shadow_radius_for_actor(actor: Node2D) -> float:
+	if actor is EnemyController:
+		var enemy := actor as EnemyController
+		if not (enemy is ChapterBoss) and enemy.archetype == EnemyController.Archetype.ARMORED_GUARD:
+			return 40.0
+		return 36.0
+	return 34.0
+
+
+func _draw_ground_shadow(actor: Node2D, radius: float) -> void:
+	if not is_instance_valid(actor):
+		return
+	if actor is EnemyController and (actor as EnemyController).state == EnemyController.State.DEAD:
+		return
+	var x := actor.global_position.x
+	var z := DepthPlane.get_depth_z(actor)
+	var plane_y := DepthPlane.get_plane_y(actor)
+	if has_bridge_gap and x > gap_start_x + 8.0 and x < gap_end_x - 8.0 and plane_y >= FLOOR_Y - 12.0:
 		return
 	var surface := FLOOR_Y
-	for plat: Dictionary in current_platforms:
-		var px: float = float(plat.get("x", 0.0))
-		var py: float = float(plat.get("y", PLATFORM_Y))
-		var hw: float = float(plat.get("width", PLATFORM_WIDTH)) * 0.5
-		if pos.y <= py + 6.0 and absf(pos.x - px) <= hw:
-			surface = minf(surface, py)
-	var factor := clampf(1.0 - (surface - pos.y) / 360.0, 0.25, 1.0)
-	var extent := Vector2(radius * 1.5, 10) * factor
-	draw_texture_rect(GLOW, Rect2(Vector2(pos.x, surface + 2) - extent, extent * 2),
+	if DepthPlane.is_in_platform_z(z):
+		for plat: Dictionary in current_platforms:
+			var px: float = float(plat.get("x", 0.0))
+			var py: float = float(plat.get("y", PLATFORM_Y))
+			var hw: float = float(plat.get("width", PLATFORM_WIDTH)) * 0.5
+			if plane_y <= py + 6.0 and absf(x - px) <= hw:
+				surface = minf(surface, py)
+	if surface >= FLOOR_Y - 1.0 and has_bridge_gap and x > gap_start_x + 8.0 and x < gap_end_x - 8.0:
+		return
+	var factor := clampf(1.0 - (surface - plane_y) / 360.0, 0.25, 1.0)
+	var extent := Vector2(radius * 1.5, 10.0) * factor
+	draw_texture_rect(GLOW, Rect2(Vector2(x, surface + z + 2.0) - extent, extent * 2.0),
 		false, Color(0.01, 0.01, 0.06, factor))
 
 
 func _draw_rulers() -> void:
+	var back_y := FLOOR_Y + DepthPlane.MIN_Z
+	var front_y := FLOOR_Y + DepthPlane.MAX_Z
 	for meter in range(-14, 15):
 		var x := meter * PIXELS_PER_METER
 		if absf(x) <= current_half_width:
@@ -394,6 +464,8 @@ func _draw_rulers() -> void:
 	for meter in range(1, 7):
 		var y := FLOOR_Y - meter * PIXELS_PER_METER
 		draw_line(Vector2(-current_half_width, y), Vector2(current_half_width, y), Color("4c689640"), 1.0)
+	draw_line(Vector2(-current_half_width, back_y), Vector2(current_half_width, back_y), Color("66d4ff78"), 1.5)
+	draw_line(Vector2(-current_half_width, front_y), Vector2(current_half_width, front_y), Color("66d4ff78"), 1.5)
 	draw_line(Vector2(-current_half_width, FLOOR_Y), Vector2(current_half_width, FLOOR_Y), Color("70bfffcc"), 2.0)
 	for side in [-1, 1]:
-		draw_line(Vector2(current_half_width * float(side), CEILING_Y), Vector2(current_half_width * float(side), FLOOR_Y + 40), Color("f56a62cc"), 2.5)
+		draw_line(Vector2(current_half_width * float(side), CEILING_Y), Vector2(current_half_width * float(side), front_y + 12.0), Color("f56a62cc"), 2.5)
