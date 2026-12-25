@@ -634,14 +634,14 @@ func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
 			px = float(best_plat.get("x", px))
 			py = float(best_plat.get("y", FLOOR_Y))
 		var pos := Vector2(px, py)
-		var m := _spawn_enemy(kind, pos)
+		var m := _spawn_enemy(kind, pos, EnemyController.new(), spec)
 		m.is_boss_minion = true
 		var scaled_hp := maxi(65, int(round(float(m.runtime.max_hp) * 0.72)))
 		m.runtime.max_hp = scaled_hp
 		m.runtime.hp = scaled_hp
 		m._attack_cooldown_frames = 22
 		if slash_vfx != null:
-			slash_vfx.spawn_summon_portal(pos, b_col)
+			slash_vfx.spawn_summon_portal(m.global_position, b_col)
 		spawned += 1
 	if spawned > 0:
 		var call_titles := ["铁岳号令 · 焚灯亲卫援军!", "归羽啸空 · 妖鸦侍从降临!", "绯月召影 · 残影死士现身!"]
@@ -656,10 +656,10 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 	if not (boss is ChapterBoss) or boss.get_parent() != enemy_container:
 		return
 	var b := boss as ChapterBoss
-	var b_z := b.depth_z
+	var zone_z := b.get_hazard_zone_depth_z() if kind in [&"magma", &"judgement"] else b.depth_z
 	if kind == &"hammer_scorch" or kind == &"charge_trail":
 		for p: Vector2 in positions:
-			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, b_z)
+			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, zone_z)
 			if slash_vfx != null:
 				slash_vfx.spawn_slam_pillar(p)
 		return
@@ -668,7 +668,7 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 		CombatDirector.camera_impulse_requested.emit(0.56, 0.04, 0.0, Vector2(0.0, 12.0))
 		if not positions.is_empty():
 			var mid_p: Vector2 = positions[positions.size() >> 1]
-			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, b_z)
+			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, zone_z)
 	else:
 		CombatDirector.camera_impulse_requested.emit(0.52, 0.05, 0.0, Vector2(float(b.runtime.facing) * 10.0, 0.0))
 	var player_vulnerable := player != null and player.state != PlayerController.State.DEAD and player.hurtbox != null and player.hurtbox.monitorable
@@ -682,8 +682,8 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 				slash_vfx.spawn_judgement_burst(p, b.runtime.facing)
 		if hit_triggered or not player_vulnerable:
 			continue
-		var zone_rect := Rect2(p.x - 56.0, FLOOR_Y + b_z - 220.0, 112.0, 220.0) if is_magma else Rect2(p.x - 68.0, p.y - 68.0, 136.0, 136.0)
-		if DepthPlane.rects_hit_25d(zone_rect, b_z, player_hit_rect, player.depth_z, DepthPlane.Z_AOE_BAND):
+		var zone_rect := Rect2(p.x - 56.0, FLOOR_Y + zone_z - 220.0, 112.0, 220.0) if is_magma else Rect2(p.x - 68.0, p.y - 68.0, 136.0, 136.0)
+		if DepthPlane.rects_hit_25d(zone_rect, zone_z, player_hit_rect, player.depth_z, DepthPlane.Z_AOE_BAND):
 			if CombatDirector.hit_registry.register_hit(b.get_instance_id(), b.runtime.active_attack_instance_id, 7, player.get_instance_id()):
 				var eff := HitEffectData.new()
 				eff.damage = b.attack_damage
@@ -1259,6 +1259,7 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 	var type := EnemyController.Archetype.SHADOW_RONIN if id == ChapterBoss.Kind.SWORDMASTER else EnemyController.Archetype.ARMORED_GUARD
 	var boss := ChapterBoss.new()
 	_spawn_enemy(type, pos, boss)
+	boss.set_depth_z(0.0)
 	var rush_tier := boss_rush_index if (boss_rush_active and boss_rush_queue.size() > 1) else -1
 	boss.configure_duel(id, rush_tier)
 	boss.crimson_phase_started.connect(_on_crimson_phase)

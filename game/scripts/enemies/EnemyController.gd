@@ -1074,7 +1074,8 @@ func _launch_projectile(kind: Projectile.Kind, direction: Vector2, p_depth_vel: 
 	proj.prop_container = prop_container
 	proj.slash_vfx = slash_vfx
 	proj.arena_half_width = arena_half_width
-	proj.global_position = global_position + Vector2(float(runtime.facing) * 28.0, -86.0 if self is ChapterBoss else -56.0)
+	var launch_y := -74.0 if kind == Projectile.Kind.EMBER_ORB else -56.0
+	proj.global_position = global_position + Vector2(float(runtime.facing) * 28.0, launch_y)
 	projectile_container.add_child(proj)
 	CombatDirector.swing_started.emit(self, &"feather_dart" if kind != Projectile.Kind.ARROW else &"arrow")
 	if slash_vfx != null:
@@ -1537,7 +1538,7 @@ func _draw() -> void:
 	if show_overhead_health:
 		_draw_vitality(bar_w, top_y)
 	else:
-		top_y = -168.0
+		top_y = -118.0
 
 	if runtime.max_poise > 0 and (show_overhead_health or runtime.poise_broken_frames > 0):
 		if runtime.poise > 0:

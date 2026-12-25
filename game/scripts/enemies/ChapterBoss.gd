@@ -2,7 +2,8 @@ class_name ChapterBoss
 extends EnemyController
 
 ## Solo duel & Boss Rush chapter boss controller.
-## All 3 bosses feature dedicated CC0 templates, ~2x stature, melee + deflectable ranged attacks,
+## All 3 bosses feature dedicated CC0 templates, 1:1 player-matched stature (~96-98px),
+## full 2.5D depth-lane AI, melee + deflectable ranged attacks,
 ## and 100% sprite-sheet VFX telegraphs/auras (zero hand-drawn VFX geometry!).
 signal crimson_phase_started
 
@@ -57,8 +58,8 @@ const BOSS_SPRITE_FOLDERS: Array[String] = [
 ]
 const BOSS_FOOT_OFFSETS: Array[float] = [42.0, 17.0, 20.0]
 const BOSS_IDLE_PIXEL_HEIGHTS: Array[float] = [95.0, 36.0, 45.0]
-const SPRITE_SCALE_BY_KIND: Array[float] = [1.96, 5.45, 4.72]
-const HURTBOX_BY_KIND: Array[Vector2] = [Vector2(76.0, 140.0), Vector2(78.0, 146.0), Vector2(88.0, 162.0)]
+const SPRITE_SCALE_BY_KIND: Array[float] = [1.02, 2.68, 2.16]
+const HURTBOX_BY_KIND: Array[Vector2] = [Vector2(44.0, 96.0), Vector2(44.0, 96.0), Vector2(46.0, 98.0)]
 const RUSH_HP_MULTS: Array[float] = [1.00, 1.15, 1.30]
 const RUSH_POISE_MULTS: Array[float] = [1.00, 1.15, 1.30]
 const RUSH_SPEED_MULTS: Array[float] = [1.00, 1.10, 1.20]
@@ -118,6 +119,9 @@ var _followups := 0
 var _followup_move := -1
 var _takeoff := Vector2.ZERO
 var _landing := Vector2.ZERO
+var _takeoff_z: float = 0.0
+var _landing_z: float = 0.0
+var _zone_depth_z: float = 0.0
 var _zone_positions: Array[Vector2] = []
 var _mirage_warped: bool = false
 var _duel_ticks: int = 0
@@ -153,6 +157,10 @@ func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	_sequence = 0
 	_followups = 0
 	_followup_move = -1
+	_takeoff_z = depth_z
+	_landing_z = depth_z
+	_zone_depth_z = depth_z
+	depth_vel = 0.0
 	_zone_positions.clear()
 	_mirage_warped = false
 	_duel_ticks = 0
@@ -179,9 +187,13 @@ func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	if _body_shape != null and _body_shape.shape is RectangleShape2D:
 		var b_rect := (_body_shape.shape as RectangleShape2D).duplicate() as RectangleShape2D
 		var h_box: Vector2 = HURTBOX_BY_KIND[id]
-		b_rect.size = Vector2(h_box.x * 0.72, h_box.y * 0.90)
+		b_rect.size = Vector2(h_box.x * 0.82, h_box.y * 0.96)
 		_body_shape.shape = b_rect
 		_body_shape.position = Vector2(0.0, -b_rect.size.y * 0.5)
+
+
+func get_hazard_zone_depth_z() -> float:
+	return _zone_depth_z
 
 
 func get_archetype_label() -> String:
@@ -221,6 +233,7 @@ func step_combat_tick(delta: float) -> void:
 		_followups = 0
 		_enter_state(State.IDLE)
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
 		_followup_move = -1
 		runtime.poise = runtime.max_poise
 		runtime.poise_broken_frames = 0
@@ -265,40 +278,43 @@ func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
 	if absf(right_x - left_x) < 160.0:
 		left_x = clampf(-260.0, -arena_half_width + 78.0, arena_half_width - 78.0)
 		right_x = clampf(260.0, -arena_half_width + 78.0, arena_half_width - 78.0)
+	var anchor_z := target_player.depth_z if target_player != null else depth_z
+	var z_back := DepthPlane.clamp_z(anchor_z - 24.0)
+	var z_front := DepthPlane.clamp_z(anchor_z + 24.0)
 	var specs: Array = []
 	match kind:
 		Kind.WARDEN:
 			if is_enrage_wave:
 				specs = [
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR},
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": right_x, "y": FLOOR},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR, "z": z_back},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": right_x, "y": FLOOR, "z": z_front},
 				]
 			else:
 				specs = [
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR},
-					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": right_x, "y": ArenaGridOverlay.PLATFORM_Y},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR, "z": z_back},
+					{"kind": EnemyController.Archetype.BOW_ASHIGARU, "x": right_x, "y": ArenaGridOverlay.PLATFORM_Y, "z": 0.0},
 				]
 		Kind.KITE:
 			if is_enrage_wave:
 				specs = [
-					{"kind": EnemyController.Archetype.SKY_TENGU, "x": left_x, "y": FLOOR - 195.0},
-					{"kind": EnemyController.Archetype.SKY_TENGU, "x": right_x, "y": FLOOR - 205.0},
+					{"kind": EnemyController.Archetype.SKY_TENGU, "x": left_x, "y": FLOOR - 195.0, "z": z_back},
+					{"kind": EnemyController.Archetype.SKY_TENGU, "x": right_x, "y": FLOOR - 205.0, "z": z_front},
 				]
 			else:
 				specs = [
-					{"kind": EnemyController.Archetype.SKY_TENGU, "x": right_x, "y": FLOOR - 195.0},
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR},
+					{"kind": EnemyController.Archetype.SKY_TENGU, "x": right_x, "y": FLOOR - 195.0, "z": z_front},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR, "z": z_back},
 				]
 		Kind.SWORDMASTER:
 			if is_enrage_wave:
 				specs = [
-					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": left_x, "y": FLOOR},
-					{"kind": EnemyController.Archetype.SKY_TENGU, "x": right_x, "y": FLOOR - 195.0},
+					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": left_x, "y": FLOOR, "z": z_back},
+					{"kind": EnemyController.Archetype.SKY_TENGU, "x": right_x, "y": FLOOR - 195.0, "z": z_front},
 				]
 			else:
 				specs = [
-					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": right_x, "y": FLOOR},
-					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR},
+					{"kind": EnemyController.Archetype.SHADOW_RONIN, "x": right_x, "y": FLOOR, "z": z_front},
+					{"kind": EnemyController.Archetype.STRIKER_GRUNT, "x": left_x, "y": FLOOR, "z": z_back},
 				]
 	if animator != null:
 		animator.trigger_aura(COLORS[kind], 0.52)
@@ -306,56 +322,88 @@ func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
 
 
 func _get_attack_z_band() -> float:
-	return DepthPlane.Z_FULL_LANE_BAND if move == Move.MOON else DepthPlane.Z_HIT_BAND
+	if move == Move.MOON:
+		return DepthPlane.Z_FULL_LANE_BAND
+	if move in [Move.SWEEP, Move.HAMMER, Move.DIVE, Move.PHANTOM_MIRAGE]:
+		return 46.0
+	return DepthPlane.Z_HIT_BAND
+
+
+func _compute_projectile_depth_vel(plane_dist: float, proj_speed: float, target_z: float) -> float:
+	var flight_t := clampf(plane_dist / maxf(1.0, proj_speed), 0.12, 1.2)
+	return clampf((target_z - depth_z) / flight_t, -260.0, 260.0)
 
 
 func _tick_approach(delta: float) -> void:
 	if target_player == null or target_player.state == PlayerController.State.DEAD:
 		_enter_state(State.IDLE)
 		return
-	var gap := target_player.global_position - global_position
-	runtime.facing = 1 if gap.x >= 0 else -1
+	var gap_x := target_player.global_position.x - global_position.x
+	var gap_y := target_player.get_plane_y() - get_plane_y()
+	var gap_z := target_player.depth_z - depth_z
+	runtime.facing = 1 if gap_x >= 0.0 else -1
 	animator.set_facing(runtime.facing)
-	var distance := absf(gap.x)
+	var distance := absf(gap_x)
 	var flying := kind == Kind.KITE and runtime.poise > 0
 	var reach := 560.0 if flying or phase == 2 else 185.0
+	var needs_z_align := false
 	if kind == Kind.WARDEN:
 		var w_slot := _sequence % 5
 		if _sequence == 0:
-			reach = 310.0 if gap.y > -75 else 196.0
+			reach = 310.0 if gap_y > -75.0 else 196.0
 		elif w_slot in [2, 3, 4]:
 			reach = 580.0
 		else:
-			reach = 310.0 if w_slot == 0 and gap.y > -75 else 210.0
-	elif kind == Kind.SWORDMASTER and phase == 1 and (_sequence % 4) in [1, 2, 3]:
-		reach = 580.0
+			reach = 310.0 if w_slot == 0 and gap_y > -75.0 else 210.0
+		needs_z_align = (w_slot == 0 and gap_y > -75.0) or w_slot == 1 or w_slot == 3
+	elif kind == Kind.SWORDMASTER:
+		if phase == 1:
+			var p1_slot := _sequence % 4
+			if p1_slot in [1, 2, 3]:
+				reach = 580.0
+			needs_z_align = p1_slot == 0
+		else:
+			needs_z_align = (_sequence % 6) == 2
+	var on_elevated := (not flying) and _grounded_25d and get_plane_y() < FLOOR - 40.0
 	if flying:
-		var altitude := FLOOR - 190 + 22 * sin(CombatDirector.physics_frame * 0.08)
-		velocity.y = clampf((altitude - position.y) * 5, -360, 360)
+		var altitude := FLOOR - 190.0 + 22.0 * sin(CombatDirector.physics_frame * 0.08)
+		velocity.y = clampf((altitude - get_plane_y()) * 5.0, -360.0, 360.0)
 	else:
-		if _grounded_25d and get_plane_y() < FLOOR - 40 and gap.y > 60:
+		if on_elevated and gap_y > 60.0:
 			_drop_through_frames = 12
 			collision_mask = 1
-			position.y += 3
+			position.y += 3.0
+			on_elevated = false
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
-	var closing := distance > (245 if flying else 94)
+	var closing := distance > (245.0 if flying else 94.0)
 	var pressure_speed := move_speed * (1.10 if kind == Kind.SWORDMASTER and phase == 2 else 1.0)
 	velocity.x = runtime.facing * pressure_speed if closing else 0.0
-	animator.play(&"Jump" if flying else (&"Run" if closing else &"Idle"))
+	var goal_z := target_player.depth_z
+	if on_elevated:
+		goal_z = clampf(goal_z, DepthPlane.PLATFORM_Z_MIN + 4.0, DepthPlane.PLATFORM_Z_MAX - 4.0)
+	var track_dz := goal_z - depth_z
+	if absf(track_dz) > 14.0:
+		depth_vel = clampf(track_dz * 5.0, -pressure_speed * 0.62, pressure_speed * 0.62)
+	else:
+		depth_vel = move_toward(depth_vel, 0.0, 1600.0 * delta)
+	animator.play(&"Jump" if flying else (&"Run" if (closing or absf(track_dz) > 18.0) else &"Idle"))
 	if _attack_cooldown_frames > 0 or distance > reach or (not flying and not _grounded_25d):
+		return
+	if needs_z_align and absf(gap_z) > DepthPlane.Z_HIT_BAND * 0.95:
 		return
 	if CombatDirector.request_attack_token(get_instance_id(), true, true):
 		_start_enemy_attack()
 
 
 func _start_enemy_attack() -> void:
-	var gap := target_player.global_position - global_position
+	var gap_x := target_player.global_position.x - global_position.x
+	var gap_y := target_player.get_plane_y() - get_plane_y()
 	_followups = 0
 	_followup_move = -1
 	match kind:
 		Kind.WARDEN:
 			var w_slot := _sequence % 5
-			if w_slot == 0 and gap.y > -75:
+			if w_slot == 0 and gap_y > -75.0:
 				move = Move.SWEEP
 			elif w_slot == 1:
 				move = Move.HAMMER
@@ -384,7 +432,7 @@ func _start_enemy_attack() -> void:
 				move = Move.DIVE
 				_followups = 2 if is_enraged() else 0
 			elif k_slot == 1:
-				move = Move.FAN if (runtime.poise > 0 or absf(gap.x) > 220.0) else Move.DIVE
+				move = Move.FAN if (runtime.poise > 0 or absf(gap_x) > 220.0) else Move.DIVE
 			elif k_slot == 2:
 				move = Move.GALE_VORTEX
 			else:
@@ -437,11 +485,15 @@ func _tempo_scale() -> float:
 
 func _prepare_strike(chained: bool) -> void:
 	velocity = Vector2.ZERO
+	depth_vel = 0.0
+	_aim_depth_vel = 0.0
 	_ranged_shot_queued = false
 	_zone_positions.clear()
 	_mirage_warped = false
 	var aim := target_player.global_position
-	runtime.facing = 1 if aim.x >= position.x else -1
+	var aim_plane := Vector2(aim.x, target_player.get_plane_y())
+	var my_plane := Vector2(global_position.x, get_plane_y())
+	runtime.facing = 1 if aim.x >= global_position.x else -1
 	animator.set_facing(runtime.facing)
 	var tempo := _tempo_scale()
 	active_frames = 6
@@ -450,55 +502,60 @@ func _prepare_strike(chained: bool) -> void:
 	match move:
 		Move.SWEEP:
 			var w := maxi(24, int(round((30.0 if chained else 42.0) * tempo)))
-			_set_strike(w, 20 if chained else 24, Vector2(490, 54), Vector2(226, -27))
+			_set_strike(w, 20 if chained else 24, Vector2(380, 48), Vector2(174, -24))
 			atk_anim = &"Attack1"
 		Move.HAMMER:
 			var w := maxi(22, int(round((26.0 if chained else 34.0) * tempo)))
-			_set_strike(w, 26 if chained else 32, Vector2(286, 248), Vector2(132, -124))
+			_set_strike(w, 26 if chained else 32, Vector2(210, 165), Vector2(98, -82))
 			atk_anim = &"Attack2"
 		Move.DIVE:
-			_takeoff = global_position
-			_landing = Vector2(clampf(aim.x, -arena_half_width + 50, arena_half_width - 50), FLOOR)
+			_takeoff = my_plane
+			_takeoff_z = depth_z
+			_landing = Vector2(clampf(aim.x, -arena_half_width + 50.0, arena_half_width - 50.0), FLOOR)
+			_landing_z = target_player.depth_z
 			var w := maxi(24, int(round((28.0 if chained else 46.0) * tempo)))
-			_set_strike(w, 22 if chained else 28, Vector2(204, 168), Vector2(0, -84))
+			_set_strike(w, 22 if chained else 28, Vector2(168, 132), Vector2(0, -66))
 			recovery_frames = maxi(32, int(round(48.0 * tempo)))
 			_drop_through_frames = telegraph_frames + active_frames + 2
 			collision_mask = 1
 			atk_anim = &"Attack2" if kind == Kind.SWORDMASTER else &"Attack1"
 		Move.CUT:
-			var high := aim.y < position.y - 80
-			var height := 252.0 if high else 142.0
+			var high := aim_plane.y < my_plane.y - 80.0
+			var height := 196.0 if high else 118.0
 			var w := maxi(18, int(round((20.0 if chained else 27.0) * tempo)))
-			_set_strike(w, 18 if chained else 24, Vector2(268, height), Vector2(114, -height / 2))
+			_set_strike(w, 18 if chained else 24, Vector2(210, height), Vector2(92, -height / 2))
 			atk_anim = &"Attack2" if chained else &"Attack1"
 		Move.FAN:
 			_ranged_shot_queued = true
-			var fan_raw := (aim + Vector2(0.0, -54.0)) - (global_position + Vector2(float(runtime.facing) * 28.0, -86.0))
+			var fan_raw := (aim_plane + Vector2(0.0, -48.0)) - (my_plane + Vector2(float(runtime.facing) * 28.0, -56.0))
 			_aim_dir = fan_raw.normalized() if fan_raw.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
+			_aim_depth_vel = _compute_projectile_depth_vel(fan_raw.length(), 540.0, target_player.depth_z)
 			var w := maxi(28, int(round(38.0 * tempo)))
 			_set_strike(w, 12, Vector2.ZERO, Vector2.ZERO)
 			atk_anim = &"Attack1"
 		Move.EMBER_ORB:
 			_ranged_shot_queued = true
-			var orb_raw := (aim + Vector2(0.0, -54.0)) - (global_position + Vector2(float(runtime.facing) * 28.0, -86.0))
+			var orb_raw := (aim_plane + Vector2(0.0, -58.0)) - (my_plane + Vector2(float(runtime.facing) * 28.0, -74.0))
 			_aim_dir = orb_raw.normalized() if orb_raw.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
+			_aim_depth_vel = _compute_projectile_depth_vel(orb_raw.length(), 520.0, target_player.depth_z)
 			var w := maxi(26, int(round(34.0 * tempo)))
 			_set_strike(w, 18, Vector2.ZERO, Vector2.ZERO)
 			atk_anim = &"Attack1"
 		Move.MOON_WAVE:
 			_ranged_shot_queued = true
 			_aim_dir = Vector2(float(runtime.facing), 0.0)
+			_aim_depth_vel = _compute_projectile_depth_vel(absf(aim.x - global_position.x), 640.0, target_player.depth_z)
 			var w := maxi(22, int(round(30.0 * tempo)))
 			_set_strike(w, 20, Vector2.ZERO, Vector2.ZERO)
 			atk_anim = &"Attack3"
 		Move.MOON:
 			var w := maxi(50, int(round(64.0 * tempo)))
-			_set_strike(w, 40, Vector2(arena_half_width * 2, 104), Vector2(-position.x * runtime.facing, FLOOR - position.y - 52))
+			_set_strike(w, 40, Vector2(arena_half_width * 2, 104), Vector2(-position.x * runtime.facing, FLOOR - get_plane_y() - 52.0))
 			recovery_frames = maxi(40, int(round(54.0 * tempo)))
 			atk_anim = &"Attack3"
 		Move.FLAME_CHARGE:
 			var w := maxi(26, int(round((26.0 if chained else 34.0) * tempo)))
-			_set_strike(w, 26, Vector2(142, 128), Vector2(36, -64))
+			_set_strike(w, 26, Vector2(106, 96), Vector2(26, -48))
 			active_frames = 22
 			recovery_frames = maxi(24, int(round(32.0 * tempo)))
 			atk_anim = &"Run"
@@ -507,11 +564,12 @@ func _prepare_strike(chained: bool) -> void:
 			_set_strike(w, 28, Vector2.ZERO, Vector2.ZERO)
 			active_frames = 10
 			recovery_frames = maxi(26, int(round(34.0 * tempo)))
+			_zone_depth_z = target_player.depth_z
 			var offsets: Array = [-265.0, -90.0, 90.0, 265.0] if is_enraged() else [-190.0, 0.0, 190.0]
 			for ox_raw in offsets:
 				var ox := float(ox_raw)
 				var px := clampf(aim.x + ox, -arena_half_width + 64.0, arena_half_width - 64.0)
-				_zone_positions.append(Vector2(px, FLOOR))
+				_zone_positions.append(Vector2(px, FLOOR + _zone_depth_z))
 			atk_anim = &"Attack2"
 		Move.GALE_VORTEX:
 			_ranged_shot_queued = true
@@ -522,10 +580,14 @@ func _prepare_strike(chained: bool) -> void:
 			atk_anim = &"Attack1"
 		Move.SKY_BARRAGE:
 			_ranged_shot_queued = true
-			_takeoff = global_position
+			_takeoff = my_plane
+			_takeoff_z = depth_z
 			var perch_x := clampf(aim.x - float(runtime.facing) * 280.0, -arena_half_width + 72.0, arena_half_width - 72.0)
 			_landing = Vector2(perch_x, FLOOR - 245.0)
-			_aim_dir = Vector2(float(runtime.facing) * 0.45, 0.89).normalized()
+			_landing_z = target_player.depth_z
+			var sb_raw := (aim_plane + Vector2(0.0, -48.0)) - (_landing + Vector2(0.0, -56.0))
+			_aim_dir = sb_raw.normalized() if sb_raw.length_squared() > 1.0 else Vector2(float(runtime.facing) * 0.45, 0.89).normalized()
+			_aim_depth_vel = _compute_projectile_depth_vel(sb_raw.length(), 540.0, target_player.depth_z)
 			var w := maxi(28, int(round(36.0 * tempo)))
 			_set_strike(w, 13, Vector2.ZERO, Vector2.ZERO)
 			active_frames = 18
@@ -536,6 +598,7 @@ func _prepare_strike(chained: bool) -> void:
 			_set_strike(w, 26 if phase < 2 else 30, Vector2.ZERO, Vector2.ZERO)
 			active_frames = 8
 			recovery_frames = maxi(24, int(round(32.0 * tempo)))
+			_zone_depth_z = target_player.depth_z
 			var jc_offsets: Array[Vector2] = [
 				Vector2(0.0, -64.0),
 				Vector2(-168.0, -68.0),
@@ -546,13 +609,13 @@ func _prepare_strike(chained: bool) -> void:
 			for off: Vector2 in jc_offsets:
 				var jp := Vector2(
 					clampf(aim.x + off.x, -arena_half_width + 64.0, arena_half_width - 64.0),
-					minf(FLOOR - 48.0, aim.y + off.y)
+					minf(FLOOR - 48.0, aim_plane.y + off.y) + _zone_depth_z
 				)
 				_zone_positions.append(jp)
 			atk_anim = &"Attack3"
 		Move.PHANTOM_MIRAGE:
 			var w := maxi(24, int(round(34.0 * tempo)))
-			_set_strike(w, 24 if phase < 2 else 28, Vector2(276, 132), Vector2(106, -66))
+			_set_strike(w, 24 if phase < 2 else 28, Vector2(220, 112), Vector2(90, -56))
 			active_frames = 7
 			recovery_frames = maxi(20, int(round(26.0 * tempo)))
 			atk_anim = &"Attack2"
@@ -572,31 +635,56 @@ func _tick_attack_telegraph(delta: float) -> void:
 	super._tick_attack_telegraph(delta)
 	if move in [Move.FAN, Move.EMBER_ORB, Move.MOON_WAVE, Move.MAGMA_PILLARS, Move.JUDGEMENT_CUT]:
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
+		if move in [Move.FAN, Move.EMBER_ORB, Move.MOON_WAVE] and not _aim_locked and target_player != null:
+			var launch_y := -74.0 if move == Move.EMBER_ORB else -56.0
+			var target_y := -58.0 if move == Move.EMBER_ORB else -48.0
+			var origin_plane := Vector2(global_position.x + float(runtime.facing) * 28.0, get_plane_y() + launch_y)
+			var target_plane := Vector2(target_player.global_position.x, target_player.get_plane_y() + target_y)
+			var raw_dir := target_plane - origin_plane
+			var p_speed := 520.0 if move == Move.EMBER_ORB else (640.0 if move == Move.MOON_WAVE else 540.0)
+			if move == Move.MOON_WAVE:
+				_aim_dir = Vector2(float(runtime.facing), 0.0)
+			else:
+				_aim_dir = raw_dir.normalized() if raw_dir.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
+			_aim_depth_vel = _compute_projectile_depth_vel(raw_dir.length(), p_speed, target_player.depth_z)
 	elif move == Move.FLAME_CHARGE:
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
 		if _state_frame % 4 == 0 and animator != null:
 			animator.trigger_aura(Color("ff7a28"), 0.25)
 	elif move == Move.GALE_VORTEX:
 		var hover_y := FLOOR - 175.0
-		velocity = Vector2(0.0, clampf((hover_y - global_position.y) * 5.0, -320.0, 320.0))
+		velocity = Vector2(0.0, clampf((hover_y - get_plane_y()) * 5.0, -320.0, 320.0))
+		depth_vel = 0.0
 		if target_player != null and target_player.state != PlayerController.State.DEAD and target_player.state != PlayerController.State.DASH:
 			var pull_dx := global_position.x - target_player.global_position.x
 			if absf(pull_dx) > 64.0 and absf(pull_dx) < 520.0:
 				var pull_step := signf(pull_dx) * (235.0 if is_enraged() else 185.0) * delta
 				target_player.global_position.x = clampf(target_player.global_position.x + pull_step, -arena_half_width + 36.0, arena_half_width - 36.0)
+			var pull_dz := depth_z - target_player.depth_z
+			if absf(pull_dz) > 18.0 and absf(pull_dx) < 520.0:
+				var pull_z_step := signf(pull_dz) * minf(absf(pull_dz), 125.0 * delta)
+				target_player.set_depth_z(target_player.depth_z + pull_z_step)
 		if _state_frame % 12 == 1 and slash_vfx != null:
-			slash_vfx.spawn_gale_vortex(global_position + Vector2(0.0, -74.0))
+			slash_vfx.spawn_gale_vortex(global_position + Vector2(0.0, -52.0))
 	elif move == Move.SKY_BARRAGE:
 		var t_sb := float(_state_frame) / float(maxi(1, telegraph_frames)) if state == State.ATTACK_TELEGRAPH else 1.0
-		var next_sb := _takeoff.lerp(_landing, smoothstep(0.0, 1.0, t_sb))
-		velocity = (next_sb - global_position) / maxf(delta, 0.001)
+		var s_sb := smoothstep(0.0, 1.0, t_sb)
+		var next_sb := _takeoff.lerp(_landing, s_sb)
+		var my_plane_sb := Vector2(global_position.x, get_plane_y())
+		velocity = (next_sb - my_plane_sb) / maxf(delta, 0.001)
+		var next_z_sb := lerpf(_takeoff_z, _landing_z, s_sb)
+		depth_vel = (next_z_sb - depth_z) / maxf(delta, 0.001)
 		if target_player != null:
 			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
 			animator.set_facing(runtime.facing)
-			var raw_sb := (target_player.global_position + Vector2(0.0, -48.0)) - (global_position + Vector2(0.0, -56.0))
+			var raw_sb := Vector2(target_player.global_position.x, target_player.get_plane_y() - 48.0) - Vector2(global_position.x, get_plane_y() - 56.0)
 			_aim_dir = raw_sb.normalized() if raw_sb.length_squared() > 1.0 else Vector2(float(runtime.facing) * 0.45, 0.89).normalized()
+			_aim_depth_vel = _compute_projectile_depth_vel(raw_sb.length(), 540.0, target_player.depth_z)
 	elif move == Move.PHANTOM_MIRAGE:
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
 		if not _mirage_warped and state == State.ATTACK_TELEGRAPH and _state_frame >= maxi(4, int(round(float(telegraph_frames) * 0.46))) and target_player != null:
 			_mirage_warped = true
 			var from_pos := global_position
@@ -605,7 +693,8 @@ func _tick_attack_telegraph(delta: float) -> void:
 				-arena_half_width + 72.0,
 				arena_half_width - 72.0
 			)
-			global_position = Vector2(behind_x, FLOOR)
+			set_depth_z(target_player.depth_z)
+			global_position = Vector2(behind_x, FLOOR + depth_z)
 			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
 			animator.set_facing(runtime.facing)
 			reset_physics_interpolation()
@@ -613,19 +702,22 @@ func _tick_attack_telegraph(delta: float) -> void:
 				afterimage_pool.spawn_ghost(animator.sprite, COLORS[kind], 0.28)
 			if slash_vfx != null:
 				slash_vfx.spawn_blink_streak(from_pos, global_position, COLORS[kind])
-			CombatDirector.telegraph_pinged.emit(self, global_position + Vector2(0.0, -90.0))
+			CombatDirector.telegraph_pinged.emit(self, global_position + Vector2(0.0, -56.0))
 	elif move == Move.DIVE:
-		var t := float(_state_frame) / telegraph_frames if state == State.ATTACK_TELEGRAPH else 1.0
-		var peak := Vector2(_landing.x, FLOOR - 258)
+		var t := float(_state_frame) / float(maxi(1, telegraph_frames)) if state == State.ATTACK_TELEGRAPH else 1.0
+		var peak := Vector2(_landing.x, FLOOR - 258.0)
 		var next := _takeoff.lerp(peak, smoothstep(0.0, 0.62, t)).lerp(_landing, smoothstep(0.74, 1.0, t))
-		velocity = (next - global_position) / delta
+		var my_plane := Vector2(global_position.x, get_plane_y())
+		velocity = (next - my_plane) / maxf(delta, 0.001)
+		var next_z := lerpf(_takeoff_z, _landing_z, smoothstep(0.0, 1.0, t))
+		depth_vel = (next_z - depth_z) / maxf(delta, 0.001)
 		if t > 0.72 and _state_frame % 2 == 0 and afterimage_pool != null:
 			afterimage_pool.spawn_ghost(animator.sprite, COLORS[kind], 0.16)
 
 
 func get_upcoming_attack_rect() -> Rect2:
 	if move == Move.DIVE:
-		return Rect2(_landing + Vector2(0.0, attack_box_offset.y) - attack_box_size * 0.5, attack_box_size)
+		return Rect2(Vector2(_landing.x, FLOOR + _landing_z + attack_box_offset.y) - attack_box_size * 0.5, attack_box_size)
 	if move in [Move.MAGMA_PILLARS, Move.JUDGEMENT_CUT] and not _zone_positions.is_empty():
 		var best := _zone_positions[0]
 		if target_player != null:
@@ -637,7 +729,7 @@ func get_upcoming_attack_rect() -> Rect2:
 					best_d = d
 					best = zp
 		if move == Move.MAGMA_PILLARS:
-			return Rect2(best.x - 58.0, FLOOR - 220.0, 116.0, 220.0)
+			return Rect2(best.x - 58.0, FLOOR + _zone_depth_z - 220.0, 116.0, 220.0)
 		return Rect2(best.x - 72.0, best.y - 72.0, 144.0, 144.0)
 	return super.get_upcoming_attack_rect()
 
@@ -645,6 +737,7 @@ func get_upcoming_attack_rect() -> Rect2:
 func _tick_attack_active(delta: float) -> void:
 	if move == Move.MAGMA_PILLARS or move == Move.JUDGEMENT_CUT:
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
 		animator.set_normalized_frame(0.78)
 		if _state_frame == 1:
 			CombatDirector.boss_hazard_pillar_requested.emit(self, _zone_positions.duplicate(), &"magma" if move == Move.MAGMA_PILLARS else &"judgement")
@@ -654,13 +747,15 @@ func _tick_attack_active(delta: float) -> void:
 		return
 	if move == Move.SKY_BARRAGE:
 		velocity = Vector2(float(runtime.facing) * 400.0, 0.0)
+		depth_vel = 0.0
 		animator.set_normalized_frame(0.78)
 		if _state_frame == 1:
 			_fire_projectile()
 		elif _state_frame in [5, 10, 15] and target_player != null:
-			var aim_vec := (target_player.global_position + Vector2(0.0, -48.0)) - (global_position + Vector2(0.0, -52.0))
+			var aim_vec := Vector2(target_player.global_position.x, target_player.get_plane_y() - 48.0) - Vector2(global_position.x, get_plane_y() - 56.0)
 			var dir := aim_vec.normalized() if aim_vec.length_squared() > 1.0 else Vector2(float(runtime.facing) * 0.45, 0.89).normalized()
-			_launch_projectile(Projectile.Kind.FEATHER_DART, dir)
+			_aim_depth_vel = _compute_projectile_depth_vel(aim_vec.length(), 540.0, target_player.depth_z)
+			_launch_projectile(Projectile.Kind.FEATHER_DART, dir, _aim_depth_vel)
 		if _state_frame % 3 == 0 and afterimage_pool != null:
 			afterimage_pool.spawn_ghost(animator.sprite, COLORS[kind], 0.16)
 		if _state_frame >= active_frames:
@@ -671,23 +766,26 @@ func _tick_attack_active(delta: float) -> void:
 		return
 	if move == Move.DIVE:
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
 		if _state_frame == 1 and slash_vfx != null:
-			slash_vfx.spawn_dust_ring(global_position, 1.25)
+			slash_vfx.spawn_dust_ring(global_position, 1.05)
 	elif move == Move.HAMMER and _state_frame == 1:
-		var impact_pt := Vector2(clampf(global_position.x + float(runtime.facing) * 132.0, -arena_half_width + 64.0, arena_half_width - 64.0), FLOOR)
+		var impact_pt := Vector2(clampf(global_position.x + float(runtime.facing) * 98.0, -arena_half_width + 64.0, arena_half_width - 64.0), FLOOR + depth_z)
 		CombatDirector.boss_hazard_pillar_requested.emit(self, [impact_pt], &"hammer_scorch")
 	elif move == Move.FLAME_CHARGE:
 		if _state_frame % 3 == 0 and afterimage_pool != null:
 			afterimage_pool.spawn_ghost(animator.sprite, Color("ff7828"), 0.22)
 		if _state_frame == 1 and slash_vfx != null:
-			slash_vfx.spawn_dust_ring(global_position, 1.35)
+			slash_vfx.spawn_dust_ring(global_position, 1.1)
 		if _state_frame == 12:
-			CombatDirector.boss_hazard_pillar_requested.emit(self, [Vector2(global_position.x, FLOOR)], &"charge_trail")
+			CombatDirector.boss_hazard_pillar_requested.emit(self, [Vector2(global_position.x, FLOOR + depth_z)], &"charge_trail")
 	super._tick_attack_active(delta)
 	if state == State.ATTACK_ACTIVE and move == Move.FLAME_CHARGE:
 		velocity = Vector2(float(runtime.facing) * (700.0 if is_enraged() else 620.0), 0.0)
+		depth_vel = 0.0
 	elif move in [Move.FAN, Move.EMBER_ORB, Move.MOON_WAVE, Move.GALE_VORTEX]:
 		velocity = Vector2.ZERO
+		depth_vel = 0.0
 
 
 func _fire_projectile() -> void:
@@ -695,25 +793,25 @@ func _fire_projectile() -> void:
 		Move.EMBER_ORB:
 			var angles: Array = ENRAGED_EMBER_ANGLES if is_enraged() else EMBER_ANGLES
 			for angle: float in angles:
-				_launch_projectile(Projectile.Kind.EMBER_ORB, _aim_dir.rotated(angle))
+				_launch_projectile(Projectile.Kind.EMBER_ORB, _aim_dir.rotated(angle), _aim_depth_vel)
 		Move.MOON_WAVE:
 			var angles: Array = ENRAGED_MOON_WAVE_ANGLES if phase >= 2 else MOON_WAVE_ANGLES
 			var horiz := Vector2(float(runtime.facing), 0.0)
 			for angle: float in angles:
-				_launch_projectile(Projectile.Kind.MOON_WAVE, horiz.rotated(angle))
+				_launch_projectile(Projectile.Kind.MOON_WAVE, horiz.rotated(angle), _aim_depth_vel)
 		Move.GALE_VORTEX:
 			if slash_vfx != null:
-				slash_vfx.spawn_gale_vortex(global_position + Vector2(0.0, -74.0))
+				slash_vfx.spawn_gale_vortex(global_position + Vector2(0.0, -52.0))
 			var v_angles: Array = ENRAGED_VORTEX_ANGLES if is_enraged() else VORTEX_ANGLES
 			for angle: float in v_angles:
-				_launch_projectile(Projectile.Kind.FEATHER_DART, Vector2.RIGHT.rotated(angle))
+				_launch_projectile(Projectile.Kind.FEATHER_DART, Vector2.RIGHT.rotated(angle), 0.0)
 		Move.SKY_BARRAGE:
 			var dir := _aim_dir if _aim_dir.length_squared() > 0.1 else Vector2(float(runtime.facing) * 0.45, 0.89).normalized()
-			_launch_projectile(Projectile.Kind.FEATHER_DART, dir)
+			_launch_projectile(Projectile.Kind.FEATHER_DART, dir, _aim_depth_vel)
 		_:
 			var angles: Array = ENRAGED_FAN_ANGLES if is_enraged() else FAN_ANGLES
 			for angle: float in angles:
-				_launch_projectile(Projectile.Kind.FEATHER_DART, _aim_dir.rotated(angle))
+				_launch_projectile(Projectile.Kind.FEATHER_DART, _aim_dir.rotated(angle), _aim_depth_vel)
 
 
 func _tick_attack_recovery(delta: float) -> void:
@@ -745,22 +843,22 @@ func _draw() -> void:
 	if state == State.DEAD:
 		return
 	var accent: Color = COLORS[kind]
-	var center := Vector2(0, -96)
+	var center := Vector2(0, -52)
 	var f_frame := CombatDirector.physics_frame
 
 	# Textured ground shadow + Boss animated pixel vortex aura (zero hand-drawn geometry!)
 	if _grounded_25d or absf(get_plane_y() - FLOOR) < 42.0:
-		draw_texture_rect(GLOW_TEX, Rect2(-74.0, -14.0, 148.0, 28.0), false, Color(0.03, 0.04, 0.08, 0.62))
+		draw_texture_rect(GLOW_TEX, Rect2(-42.0, -9.0, 84.0, 18.0), false, Color(0.03, 0.04, 0.08, 0.62))
 	var aura_f := (f_frame / 6) % 4
-	var aura_scale := Vector2(5.4, 5.4) if is_enraged() else Vector2(4.4, 4.4)
+	var aura_scale := Vector2(3.0, 3.0) if is_enraged() else Vector2(2.5, 2.5)
 	_draw_sheet_frame(VORTEX_TEX, 4, aura_f, center, aura_scale, float(f_frame) * 0.015, Color(accent.r, accent.g, accent.b, 0.36 if is_enraged() else 0.22))
 	if kind == Kind.WARDEN:
 		for i in range(4):
 			var oa := float(f_frame) * 0.035 + TAU * float(i) / 4.0
-			var op := center + Vector2(cos(oa) * 96.0, sin(oa) * 48.0)
-			_draw_sheet_frame(EMBER_TEX, 4, (f_frame / 5 + i) % 4, op, Vector2(1.4, 1.4), oa + PI * 0.5, Color(1.0, 0.88, 0.55, 0.78))
+			var op := center + Vector2(cos(oa) * 52.0, sin(oa) * 26.0)
+			_draw_sheet_frame(EMBER_TEX, 4, (f_frame / 5 + i) % 4, op, Vector2(1.0, 1.0), oa + PI * 0.5, Color(1.0, 0.88, 0.55, 0.78))
 	elif kind == Kind.SWORDMASTER and phase >= 2:
-		_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, center, Vector2(6.2, 6.2), 0.0, Color(accent.r, accent.g, accent.b, 0.42))
+		_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, center, Vector2(3.4, 3.4), 0.0, Color(accent.r, accent.g, accent.b, 0.42))
 
 	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
 		_draw_warning()
@@ -781,31 +879,31 @@ func _draw_warning() -> void:
 			_draw_ranged_forecast(MOON_TEX, 4, ENRAGED_MOON_WAVE_ANGLES if phase >= 2 else MOON_WAVE_ANGLES, Vector2(float(runtime.facing), 0.0), Color("ff4d6d"), t, active, Vector2(2.8, 3.6))
 		Move.SWEEP:
 			var rect := _local_attack_rect()
-			var tiles := 7
+			var tiles := 6
 			for i in range(tiles):
 				var u := (float(i) + 0.5) / float(tiles)
-				var wx := lerpf(rect.position.x + 24.0, rect.end.x - 24.0, u)
+				var wx := lerpf(rect.position.x + 20.0, rect.end.x - 20.0, u)
 				var wf := (f_frame / 4 + i) % 4
-				_draw_sheet_frame(FIRE_WALL_TEX, 4, wf, Vector2(wx, rect.end.y - 24.0), Vector2(2.6, 1.9 + 0.5 * t), 0.0, Color(accent.r, accent.g, accent.b, 0.34 + 0.46 * t))
+				_draw_sheet_frame(FIRE_WALL_TEX, 4, wf, Vector2(wx, rect.end.y - 18.0), Vector2(1.9, 1.35 + 0.35 * t), 0.0, Color(accent.r, accent.g, accent.b, 0.34 + 0.46 * t))
 		Move.HAMMER:
 			var rect := _local_attack_rect()
-			var hc := Vector2(rect.get_center().x, rect.end.y - 10.0)
+			var hc := Vector2(rect.get_center().x, rect.end.y - 8.0)
 			var hf := clampi(int(floor(t * 4.0)), 0, 3)
-			_draw_sheet_frame(HALO_TEX, 4, hf, hc, Vector2(7.6 * (0.75 + 0.25 * t), 2.8), 0.0, Color(accent.r, accent.g, accent.b, 0.42 + 0.46 * t))
-			_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 4) % 4, hc + Vector2(0.0, -32.0), Vector2(2.8, 2.8), 0.0, Color(1.0, 0.90, 0.56, 0.40 + 0.52 * t))
+			_draw_sheet_frame(HALO_TEX, 4, hf, hc, Vector2(5.4 * (0.75 + 0.25 * t), 2.0), 0.0, Color(accent.r, accent.g, accent.b, 0.42 + 0.46 * t))
+			_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 4) % 4, hc + Vector2(0.0, -24.0), Vector2(2.0, 2.0), 0.0, Color(1.0, 0.90, 0.56, 0.40 + 0.52 * t))
 		Move.DIVE:
-			var dc := to_local(_landing + Vector2(0.0, -8.0))
+			var dc := to_local(Vector2(_landing.x, FLOOR + _landing_z - 8.0))
 			var df := (f_frame / 4) % 4
-			_draw_sheet_frame(HALO_TEX, 4, df, dc, Vector2(5.8 * (0.76 + 0.24 * t), 2.4), 0.0, Color(accent.r, accent.g, accent.b, 0.44 + 0.46 * t))
-			_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, dc + Vector2(0.0, -40.0 * (1.0 - t)), Vector2(2.6, 2.6), 0.0, Color(1.0, 0.94, 0.72, 0.35 + 0.55 * t))
+			_draw_sheet_frame(HALO_TEX, 4, df, dc, Vector2(4.2 * (0.76 + 0.24 * t), 1.8), 0.0, Color(accent.r, accent.g, accent.b, 0.44 + 0.46 * t))
+			_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, dc + Vector2(0.0, -32.0 * (1.0 - t)), Vector2(1.9, 1.9), 0.0, Color(1.0, 0.94, 0.72, 0.35 + 0.55 * t))
 		Move.CUT:
 			var rect := _local_attack_rect()
 			var cf := clampi(int(floor(t * 6.0)), 0, 5)
 			var slash_tex := SLASH_RED_TEX if kind == Kind.SWORDMASTER else SLASH_GOLD_TEX
-			_draw_sheet_frame(slash_tex, 6, cf, rect.get_center(), Vector2(float(runtime.facing) * 2.2, 2.0), 0.0, Color(accent.r, accent.g, accent.b, 0.32 + 0.58 * t))
+			_draw_sheet_frame(slash_tex, 6, cf, rect.get_center(), Vector2(float(runtime.facing) * 1.65, 1.5), 0.0, Color(accent.r, accent.g, accent.b, 0.32 + 0.58 * t))
 		Move.MOON:
-			var xa := to_local(Vector2(-arena_half_width - 40.0, FLOOR))
-			var xb := to_local(Vector2(arena_half_width + 40.0, FLOOR))
+			var xa := to_local(Vector2(-arena_half_width - 40.0, FLOOR + depth_z))
+			var xb := to_local(Vector2(arena_half_width + 40.0, FLOOR + depth_z))
 			var segs := 14
 			for i in range(segs):
 				var u := (float(i) + 0.5) / float(segs)
@@ -816,10 +914,10 @@ func _draw_warning() -> void:
 			var f3 := floori(float(f_frame) / 3.0)
 			var lane_segs := 6
 			for i in range(lane_segs):
-				var lx := float(runtime.facing) * (62.0 + float(i) * 64.0)
+				var lx := float(runtime.facing) * (46.0 + float(i) * 52.0)
 				var lf := (f3 + i) % 4
-				_draw_sheet_frame(FIRE_WALL_TEX, 4, lf, Vector2(lx, -38.0), Vector2(2.4, 2.2 + 0.6 * t), 0.0, Color(1.0, 0.56, 0.22, 0.32 + 0.48 * t))
-			_draw_sheet_frame(GLINT_TEX, 4, f3 % 4, Vector2(float(runtime.facing) * 44.0, -76.0), Vector2(3.0 + t * 1.4, 3.0 + t * 1.4), 0.0, Color(1.0, 0.88, 0.44, 0.55 + 0.42 * t))
+				_draw_sheet_frame(FIRE_WALL_TEX, 4, lf, Vector2(lx, -28.0), Vector2(1.75, 1.6 + 0.42 * t), 0.0, Color(1.0, 0.56, 0.22, 0.32 + 0.48 * t))
+			_draw_sheet_frame(GLINT_TEX, 4, f3 % 4, Vector2(float(runtime.facing) * 32.0, -52.0), Vector2(2.1 + t * 0.9, 2.1 + t * 0.9), 0.0, Color(1.0, 0.88, 0.44, 0.55 + 0.42 * t))
 		Move.MAGMA_PILLARS:
 			var f3_m := floori(float(f_frame) / 3.0)
 			var f4_m := f_frame >> 2
@@ -831,8 +929,8 @@ func _draw_warning() -> void:
 				_draw_sheet_frame(GLINT_TEX, 4, (f3_m + pi) % 4, lc + Vector2(0.0, -56.0), Vector2(2.0 + t * 1.4, 2.0 + t * 1.4), 0.0, Color(1.0, 0.92, 0.56, 0.45 + 0.50 * t))
 		Move.GALE_VORTEX:
 			var f3_g := floori(float(f_frame) / 3.0)
-			_draw_sheet_frame(VORTEX_TEX, 4, f3_g % 4, Vector2(0.0, -84.0), Vector2(3.8 + t * 1.1, 3.8 + t * 1.1), float(f_frame) * 0.14, Color(0.32, 0.88, 1.0, 0.22 + 0.26 * t))
-			_draw_sheet_frame(RING_TEX, 4, (f_frame >> 2) % 4, Vector2(0.0, -84.0), Vector2(6.8 * (1.22 - 0.52 * t), 6.8 * (1.22 - 0.52 * t)), 0.0, Color(0.58, 0.96, 1.0, 0.28 + 0.36 * t))
+			_draw_sheet_frame(VORTEX_TEX, 4, f3_g % 4, Vector2(0.0, -52.0), Vector2(2.6 + t * 0.8, 2.6 + t * 0.8), float(f_frame) * 0.14, Color(0.32, 0.88, 1.0, 0.22 + 0.26 * t))
+			_draw_sheet_frame(RING_TEX, 4, (f_frame >> 2) % 4, Vector2(0.0, -52.0), Vector2(4.6 * (1.22 - 0.52 * t), 4.6 * (1.22 - 0.52 * t)), 0.0, Color(0.58, 0.96, 1.0, 0.28 + 0.36 * t))
 		Move.SKY_BARRAGE:
 			_draw_ranged_forecast(DART_TEX, 5, [-0.18, 0.0, 0.18], _aim_dir, accent, t, active, Vector2(2.1, 1.9))
 		Move.JUDGEMENT_CUT:
@@ -845,14 +943,15 @@ func _draw_warning() -> void:
 		Move.PHANTOM_MIRAGE:
 			var rect_pm := _local_attack_rect()
 			var pf := clampi(int(floor(t * 6.0)), 0, 5)
-			_draw_sheet_frame(SLASH_RED_TEX, 6, pf, rect_pm.get_center(), Vector2(float(runtime.facing) * 2.4, 1.9), 0.0, Color(1.0, 0.28, 0.44, 0.35 + 0.60 * t))
-			_draw_sheet_frame(GLINT_TEX, 4, floori(float(f_frame) / 3.0) % 4, Vector2(float(runtime.facing) * 48.0, -76.0), Vector2(2.8, 2.8), 0.0, Color(1.0, 0.88, 0.72, 0.50 + 0.45 * t))
+			_draw_sheet_frame(SLASH_RED_TEX, 6, pf, rect_pm.get_center(), Vector2(float(runtime.facing) * 1.75, 1.4), 0.0, Color(1.0, 0.28, 0.44, 0.35 + 0.60 * t))
+			_draw_sheet_frame(GLINT_TEX, 4, floori(float(f_frame) / 3.0) % 4, Vector2(float(runtime.facing) * 34.0, -52.0), Vector2(2.0, 2.0), 0.0, Color(1.0, 0.88, 0.72, 0.50 + 0.45 * t))
 
 
 func _draw_ranged_forecast(tex: Texture2D, frames: int, angles: Array, base_dir: Vector2, col: Color, t: float, active: bool, s_vec: Vector2) -> void:
-	var origin := Vector2(float(runtime.facing) * 28.0, -86.0)
+	var launch_y := -74.0 if move == Move.EMBER_ORB else -56.0
+	var origin := Vector2(float(runtime.facing) * 22.0, launch_y)
 	var f_frame := CombatDirector.physics_frame
-	_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3) % 4, origin, Vector2(2.4 + t * 1.4, 2.4 + t * 1.4), 0.0, Color(col.r, col.g, col.b, 0.52 + 0.45 * t))
+	_draw_sheet_frame(GLINT_TEX, 4, (f_frame / 3) % 4, origin, Vector2(1.7 + t * 0.9, 1.7 + t * 0.9), 0.0, Color(col.r, col.g, col.b, 0.52 + 0.45 * t))
 	for j in range(angles.size()):
 		var dir := base_dir.rotated(float(angles[j]))
 		if dir.length_squared() < 0.001:
