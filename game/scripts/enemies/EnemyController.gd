@@ -124,8 +124,14 @@ var _spam_pressure_count: int = 0
 var _spam_decay_frames: int = 0
 var _hover_base_y: float = 370.0
 var _dive_velocity: Vector2 = Vector2.ZERO
+var _dive_depth_vel: float = 0.0
 var _aim_dir: Vector2 = Vector2.LEFT
+var _aim_depth_vel: float = 0.0
 var _aim_locked: bool = false
+var depth_z: float = 0.0
+var depth_vel: float = 0.0
+var _grounded_25d: bool = false
+var _on_wall_25d: bool = false
 var _ranged_shot_queued: bool = false
 var _bow_backhop_cooldown: int = 0
 var _reward_dart_dir: int = 1
@@ -159,7 +165,62 @@ var afterimage_pool: AfterimagePool = null
 var prop_container: Node = null
 var projectile_container: Node = null
 var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
+var plane_bounds: DepthPlane.ArenaBounds = null
 var show_overhead_health := true
+
+
+func set_depth_z(new_z: float) -> void:
+	var plane_y := global_position.y - depth_z
+	depth_z = DepthPlane.clamp_z(new_z)
+	global_position.y = plane_y + depth_z
+	z_index = DepthPlane.actor_z_index(depth_z)
+
+
+func get_plane_y() -> float:
+	return global_position.y - depth_z
+
+
+func is_grounded_25d() -> bool:
+	return _grounded_25d
+
+
+func _get_attack_z_band() -> float:
+	return DepthPlane.Z_HIT_BAND
+
+
+func _get_effective_bounds() -> DepthPlane.ArenaBounds:
+	if plane_bounds != null:
+		return plane_bounds
+	var fb := DepthPlane.ArenaBounds.new()
+	fb.half_width = arena_half_width
+	if target_player != null:
+		fb.platforms = target_player.active_platforms
+	return fb
+
+
+func _step_body_25d(delta: float) -> void:
+	var bounds := _get_effective_bounds()
+	var res := DepthPlane.resolve_step_25d(
+		global_position.x,
+		get_plane_y(),
+		depth_z,
+		velocity.x,
+		velocity.y,
+		depth_vel,
+		delta,
+		20.0,
+		bounds,
+		_drop_through_frames <= 0,
+		_grounded_25d and runtime.is_grounded,
+		true
+	)
+	depth_z = float(res["depth_z"])
+	global_position = Vector2(float(res["x"]), float(res["plane_y"]) + depth_z)
+	velocity.x = float(res["vx"])
+	velocity.y = float(res["vy"])
+	_grounded_25d = bool(res["grounded"])
+	_on_wall_25d = bool(res["on_wall"])
+	z_index = DepthPlane.actor_z_index(depth_z)
 
 
 func _ready() -> void:
@@ -195,7 +256,7 @@ func _ready() -> void:
 	CombatDirector.debug_flags_changed.connect(queue_redraw)
 
 
-func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bool = false) -> void:
+func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bool = false, p_spawn_z: float = 0.0) -> void:
 	var bounty_flag := p_force_bounty
 	if p_type == Archetype.REWARD_SPRITE:
 		bounty_flag = true
@@ -206,8 +267,13 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bo
 	is_reward_bounty = bounty_flag
 	is_arrow_caller = false
 	archetype = p_type
-	spawn_position = p_spawn
-	global_position = p_spawn
+	depth_z = DepthPlane.clamp_z(p_spawn_z)
+	depth_vel = 0.0
+	_aim_depth_vel = 0.0
+	_dive_depth_vel = 0.0
+	var screen_spawn := Vector2(p_spawn.x, p_spawn.y + depth_z)
+	spawn_position = screen_spawn
+	global_position = screen_spawn
 	velocity = Vector2.ZERO
 	state = State.IDLE
 	_state_frame = 0
@@ -228,6 +294,8 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bo
 	_break_pip_pop_frames = 0
 	_hover_base_y = minf(p_spawn.y, CombatArena.FLOOR_Y - 190.0)
 	collision_mask = (1 << 0) | (1 << 8)
+	_on_wall_25d = false
+	z_index = DepthPlane.actor_z_index(depth_z)
 	CombatDirector.release_attack_token(get_instance_id())
 	CombatDirector.release_ranged_token(get_instance_id())
 
@@ -343,6 +411,17 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bo
 		hitbox.deactivate()
 	if hurtbox != null:
 		hurtbox.set_vulnerable(true)
+	_grounded_25d = false
+	if archetype != Archetype.SKY_TENGU:
+		if absf(p_spawn.y - DepthPlane.FLOOR_Y) <= 8.0:
+			_grounded_25d = true
+		elif DepthPlane.is_in_platform_z(depth_z):
+			var bounds_chk := _get_effective_bounds()
+			for plat: Dictionary in bounds_chk.platforms:
+				if absf(p_spawn.y - float(plat.get("y", -9999.0))) <= 8.0:
+					_grounded_25d = true
+					break
+	runtime.is_grounded = _grounded_25d
 	reset_physics_interpolation()
 
 
@@ -469,6 +548,7 @@ func step_combat_tick(delta: float) -> void:
 			_tick_wakeup(delta)
 		State.DEAD:
 			velocity.x = move_toward(velocity.x, 0.0, 1200.0 * delta)
+			depth_vel = move_toward(depth_vel, 0.0, 1400.0 * delta)
 			velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 			_dead_cleanup_frames += 1
 			if animator != null and animator.sprite != null and _dead_cleanup_frames > 28:
@@ -479,17 +559,18 @@ func step_combat_tick(delta: float) -> void:
 				return
 
 	var pre_move_vx := velocity.x
-	move_and_slide()
-	var now_floor := is_on_floor()
+	_step_body_25d(delta)
+	var now_floor := _grounded_25d
 	runtime.is_grounded = now_floor
 
 	# Wall-Bounce! Heavy knockback slamming into left/right arena walls rebounds cleanly back into combat.
-	if _wall_bounce_armed and not _wall_bounce_used and is_on_wall() and absf(pre_move_vx) >= 180.0 and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED]:
+	if _wall_bounce_armed and not _wall_bounce_used and _on_wall_25d and absf(pre_move_vx) >= 180.0 and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED]:
 		_wall_bounce_used = true
 		_wall_bounce_armed = false
 		var normal_x := -1.0 if pre_move_vx > 0.0 else 1.0
 		velocity = Vector2(normal_x * 260.0, -390.0)
 		runtime.is_grounded = false
+		_grounded_25d = false
 		runtime.hitstop_frames = maxi(runtime.hitstop_frames, SettingsManager.scale_hitstop(5))
 		_enter_state(State.AIR_JUGGLED)
 		CombatDirector.wall_bounced.emit(self, global_position + Vector2(0.0, -52.0), normal_x)
@@ -504,15 +585,16 @@ func step_combat_tick(delta: float) -> void:
 			var prop := p_child as BreakableProp
 			if prop.prop_kind == BreakableProp.PropKind.BAMBOO_SPRING and prop.spring_cooldown_frames <= 0 \
 				and state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE, State.SLAMMED_FALL] \
-				and my_rect.intersects(prop.get_world_rect()):
+				and DepthPlane.rects_hit_25d(my_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
 				if prop.trigger_spring(self):
 					velocity.y = -720.0
 					runtime.is_grounded = false
+					_grounded_25d = false
 					_enter_state(State.LAUNCHED)
 					break
 			elif not prop.broken and prop.is_destructible() and absf(pre_move_vx) >= 165.0 \
 				and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE] \
-				and my_rect.intersects(prop.get_world_rect()):
+				and DepthPlane.rects_hit_25d(my_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
 				prop.take_hit(2, 1 if pre_move_vx > 0.0 else -1)
 				break
 
@@ -525,6 +607,7 @@ func step_combat_tick(delta: float) -> void:
 				velocity.y = -360.0 # ~0.9x character height crisp bounce
 				velocity.x *= 0.45
 				runtime.is_grounded = false
+				_grounded_25d = false
 				_enter_state(State.GROUND_BOUNCE)
 				CombatDirector.ground_bounced.emit(self, global_position)
 			else:
@@ -552,7 +635,8 @@ func step_combat_tick(delta: float) -> void:
 
 func _tick_idle(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
-	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	depth_vel = 0.0 if archetype == Archetype.TRAINING_DUMMY else move_toward(depth_vel, 0.0, 1600.0 * delta)
+	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"Idle")
 
 	if archetype == Archetype.TRAINING_DUMMY:
@@ -569,7 +653,7 @@ func _tick_approach(delta: float) -> void:
 		_enter_state(State.IDLE)
 		return
 	var dx := target_player.global_position.x - global_position.x
-	var dy := target_player.global_position.y - global_position.y # negative when player is higher
+	var dy := target_player.get_plane_y() - get_plane_y() # negative when player is higher
 	runtime.facing = 1 if dx >= 0.0 else -1
 	animator.set_facing(runtime.facing)
 
@@ -589,22 +673,41 @@ func _tick_approach(delta: float) -> void:
 		return
 
 	# Drop down through elevated one-way platform if player is below
-	if is_on_floor() and global_position.y < CombatArena.FLOOR_Y - 40.0 and dy > 60.0 and _drop_through_frames <= 0:
+	var my_plane_y := get_plane_y()
+	var on_elevated := _grounded_25d and my_plane_y < CombatArena.FLOOR_Y - 40.0
+	if on_elevated and dy > 60.0 and _drop_through_frames <= 0:
 		_drop_through_frames = 10
 		collision_mask = 1 << 0
 		global_position.y += 3.0
 		velocity.y = 120.0
+		depth_vel = 0.0
+		runtime.is_grounded = false
+		_grounded_25d = false
 		return
 
 	# Vertical Leap AI: StrikerGrunt & ShadowRonin leap onto elevated platforms or intercept high players!
 	var can_leap_archetype := archetype in [Archetype.STRIKER_GRUNT, Archetype.SHADOW_RONIN]
-	if can_leap_archetype and is_on_floor() and _jump_cooldown_frames <= 0 and dy < -76.0 and absf(dx) <= 220.0 and absf(dx) >= 20.0:
+	if can_leap_archetype and _grounded_25d and _jump_cooldown_frames <= 0 and dy < -76.0 and absf(dx) <= 220.0 and absf(dx) >= 20.0:
 		_enter_state(State.JUMP_TELEGRAPH)
 		return
 
-	# Keep pursuing player's landing X even while player is airborne (AC-07 Ninja Gaiden crowd pressure!)
-	if absf(dx) > attack_range * 0.85:
-		velocity.x = float(runtime.facing) * move_speed
+	# 2.5D side-axis pursuit (stay on platform Z band while standing on an elevated eave)
+	var goal_z := target_player.depth_z
+	if on_elevated:
+		goal_z = clampf(goal_z, DepthPlane.PLATFORM_Z_MIN + 4.0, DepthPlane.PLATFORM_Z_MAX - 4.0)
+	var dz := goal_z - depth_z
+	if absf(dz) > 16.0:
+		depth_vel = move_toward(depth_vel, signf(dz) * move_speed * 0.65, 1600.0 * delta)
+	else:
+		depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
+
+	# Keep pursuing player's landing X & Z even while player is airborne (AC-07 Ninja Gaiden crowd pressure!)
+	var in_z_range := DepthPlane.within_depth(depth_z, target_player.depth_z, DepthPlane.Z_HIT_BAND * 0.90)
+	if absf(dx) > attack_range * 0.85 or not in_z_range:
+		if absf(dx) > attack_range * 0.85:
+			velocity.x = float(runtime.facing) * move_speed
+		else:
+			velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
 		animator.play(&"Run")
 	else:
 		var player_reachable_y := absf(dy) < 72.0
@@ -621,40 +724,52 @@ func _tick_approach(delta: float) -> void:
 			velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
 			animator.play(&"Idle")
 
-	# Lateral crowd-spacing repulsion: prevent melee mobs from overlapping onto one blob
-	var sep_vx := _compute_sibling_repulsion_vx()
-	if absf(sep_vx) > 0.1:
-		velocity.x += sep_vx
+	# 2.5D (X, Z) crowd-spacing repulsion: spread enemy packs naturally across depth lanes
+	var sep := _compute_sibling_repulsion_xz()
+	if absf(sep.x) > 0.1:
+		velocity.x += sep.x
+	if absf(sep.y) > 0.1:
+		if not (on_elevated and ((depth_z <= DepthPlane.PLATFORM_Z_MIN + 6.0 and sep.y < 0.0) or (depth_z >= DepthPlane.PLATFORM_Z_MAX - 6.0 and sep.y > 0.0))):
+			depth_vel += sep.y
 
-	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 
 
-func _compute_sibling_repulsion_vx() -> float:
+func _compute_sibling_repulsion_xz() -> Vector2:
 	var parent := get_parent()
 	if parent == null:
-		return 0.0
-	var push := 0.0
+		return Vector2.ZERO
+	var push := Vector2.ZERO
+	var my_py := get_plane_y()
 	for sibling: Node in parent.get_children():
 		if sibling == self or not (sibling is EnemyController):
 			continue
 		var other := sibling as EnemyController
 		if other.state == State.DEAD or other.archetype == Archetype.SKY_TENGU:
 			continue
-		if absf(other.global_position.y - global_position.y) > 48.0:
+		if absf(other.get_plane_y() - my_py) > 48.0:
 			continue
 		var sdx := global_position.x - other.global_position.x
-		var dist := absf(sdx)
-		if dist < 44.0:
-			var sign_x := 1.0 if sdx >= 0.0 else -1.0
-			if dist < 1.0:
-				sign_x = 1.0 if get_instance_id() > other.get_instance_id() else -1.0
-			push += sign_x * (44.0 - dist) * 3.8
-	return clampf(push, -140.0, 140.0)
+		var sdz := depth_z - other.depth_z
+		var dist_vec := Vector2(sdx, sdz * 1.15)
+		var dist := dist_vec.length()
+		if dist < 48.0:
+			var dir := dist_vec / dist if dist >= 1.0 else Vector2(
+				1.0 if get_instance_id() > other.get_instance_id() else -1.0,
+				0.65 if (get_instance_id() % 2 == 0) else -0.65
+			).normalized()
+			var mag := (48.0 - dist) * 3.8
+			push.x += dir.x * mag
+			push.y += dir.y * mag * 0.85
+	return Vector2(clampf(push.x, -140.0, 140.0), clampf(push.y, -110.0, 110.0))
 
 
 func _tick_sky_tengu_approach(delta: float, dx: float, _dy: float) -> void:
 	var hover_target_y := _hover_base_y + sin(float(CombatDirector.physics_frame) * 0.08 + float(get_instance_id() % 7)) * 16.0
-	velocity.y = clampf((hover_target_y - global_position.y) * 5.2, -260.0, 260.0)
+	var my_plane_y := get_plane_y()
+	velocity.y = clampf((hover_target_y - my_plane_y) * 5.2, -260.0, 260.0)
+	var dz := target_player.depth_z - depth_z
+	depth_vel = move_toward(depth_vel, clampf(dz * 3.2, -move_speed * 0.75, move_speed * 0.75), 900.0 * delta)
 	var adx := absf(dx)
 	if adx > 240.0:
 		velocity.x = move_toward(velocity.x, float(runtime.facing) * move_speed, 900.0 * delta)
@@ -664,7 +779,7 @@ func _tick_sky_tengu_approach(delta: float, dx: float, _dy: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
 	animator.play(&"Jump")
 
-	if _attack_cooldown_frames <= 0 and absf(global_position.y - hover_target_y) < 65.0:
+	if _attack_cooldown_frames <= 0 and absf(my_plane_y - hover_target_y) < 65.0:
 		if adx <= 300.0 and CombatDirector.request_attack_token(get_instance_id(), false):
 			_ranged_shot_queued = false
 			_start_enemy_attack()
@@ -675,14 +790,17 @@ func _tick_sky_tengu_approach(delta: float, dx: float, _dy: float) -> void:
 
 func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
 	var adx := absf(dx)
+	var on_elevated := get_plane_y() < CombatArena.FLOOR_Y - 24.0
 	# Evasive back-hop if player rushes into melee range!
-	if is_on_floor() and adx <= 115.0 and _bow_backhop_cooldown <= 0:
+	if _grounded_25d and adx <= 115.0 and _bow_backhop_cooldown <= 0:
 		var away := -runtime.facing
 		var margin := arena_half_width - 96.0
 		if not ((away < 0 and global_position.x < -margin) or (away > 0 and global_position.x > margin)):
 			_bow_backhop_cooldown = 68
 			velocity = Vector2(float(away) * 380.0, -240.0)
+			depth_vel = 0.0
 			runtime.is_grounded = false
+			_grounded_25d = false
 			_enter_state(State.LEAPING)
 			return
 
@@ -690,12 +808,22 @@ func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
 		# Arrow callers hold their post and channel the rain; CombatArena's ArrowRainController
 		# owns their volley cadence. They never request a normal ranged token.
 		velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
+		depth_vel = move_toward(depth_vel, 0.0, 1600.0 * delta)
 		if target_player != null and absf(dx) > 4.0:
 			runtime.facing = 1 if dx > 0.0 else -1
 			animator.set_facing(runtime.facing)
 		animator.play(&"Idle")
-		velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 		return
+
+	if on_elevated:
+		depth_vel = move_toward(depth_vel, 0.0, 1600.0 * delta)
+	else:
+		var dz := target_player.depth_z - depth_z
+		if absf(dz) > 22.0:
+			depth_vel = move_toward(depth_vel, signf(dz) * move_speed * 0.48, 1200.0 * delta)
+		else:
+			depth_vel = move_toward(depth_vel, 0.0, 1600.0 * delta)
 
 	if adx > attack_range:
 		velocity.x = float(runtime.facing) * move_speed
@@ -703,12 +831,12 @@ func _tick_bow_ashigaru_approach(delta: float, dx: float, _dy: float) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, 1600.0 * delta)
 		animator.play(&"Idle")
-		if _attack_cooldown_frames <= 0 and adx >= 85.0 and is_on_floor():
+		if _attack_cooldown_frames <= 0 and adx >= 85.0 and _grounded_25d:
 			if CombatDirector.request_ranged_token(get_instance_id()):
 				_ranged_shot_queued = true
 				_start_enemy_attack()
 
-	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 
 
 func _tick_reward_sprite_approach(delta: float, dx: float, _dy: float) -> void:
@@ -730,11 +858,18 @@ func _tick_reward_sprite_approach(delta: float, dx: float, _dy: float) -> void:
 	runtime.facing = _reward_dart_dir
 	animator.set_facing(runtime.facing)
 	velocity.x = move_toward(velocity.x, float(_reward_dart_dir) * move_speed, 1800.0 * delta)
-	if is_on_floor():
+	var weave_z := clampf(
+		sin(float(CombatDirector.physics_frame) * 0.045 + float(get_instance_id() % 11)) * 46.0,
+		DepthPlane.MIN_Z + 12.0,
+		DepthPlane.MAX_Z - 12.0
+	)
+	depth_vel = move_toward(depth_vel, clampf((weave_z - depth_z) * 2.8, -145.0, 145.0), 1200.0 * delta)
+	if _grounded_25d:
 		if _reward_hop_cd <= 0 and adx < 240.0:
 			_reward_hop_cd = 62
 			velocity.y = -470.0
 			runtime.is_grounded = false
+			_grounded_25d = false
 			animator.play(&"Jump")
 			if afterimage_pool != null and animator != null:
 				afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.88, 0.36, 0.72), 0.22)
@@ -750,7 +885,8 @@ func _tick_reward_sprite_approach(delta: float, dx: float, _dy: float) -> void:
 
 func _tick_jump_telegraph(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
-	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
+	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"Idle")
 	animator.set_squash_stretch(1.24, 0.76, runtime.facing)
 	if _state_frame >= 7:
@@ -760,6 +896,7 @@ func _tick_jump_telegraph(delta: float) -> void:
 			animator.set_facing(runtime.facing)
 		velocity = Vector2(float(runtime.facing) * 265.0, -685.0)
 		runtime.is_grounded = false
+		_grounded_25d = false
 		_jump_cooldown_frames = 45
 		if slash_vfx != null:
 			slash_vfx.spawn_dust_ring(global_position, 0.65)
@@ -768,8 +905,13 @@ func _tick_jump_telegraph(delta: float) -> void:
 
 func _tick_leaping(delta: float) -> void:
 	velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	if target_player != null and target_player.get_plane_y() < CombatArena.FLOOR_Y - 40.0:
+		var plat_z := clampf(target_player.depth_z, DepthPlane.PLATFORM_Z_MIN + 4.0, DepthPlane.PLATFORM_Z_MAX - 4.0)
+		depth_vel = move_toward(depth_vel, clampf((plat_z - depth_z) * 4.0, -180.0, 180.0), 1200.0 * delta)
+	else:
+		depth_vel = move_toward(depth_vel, 0.0, 1200.0 * delta)
 	animator.play(&"Jump" if velocity.y < 0.0 else &"Fall")
-	if is_on_floor() and _state_frame >= 6:
+	if _grounded_25d and _state_frame >= 6:
 		if slash_vfx != null:
 			slash_vfx.spawn_dust_ring(global_position, 0.55)
 		_enter_state(State.APPROACH)
@@ -777,7 +919,8 @@ func _tick_leaping(delta: float) -> void:
 
 func _tick_evade_backstep(delta: float) -> void:
 	velocity.x = float(_evade_dir) * 620.0
-	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
+	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"Run")
 	animator.set_squash_stretch(1.24, 0.80, runtime.facing)
 	animator.set_lean_angle(0.22 * float(_evade_dir))
@@ -801,22 +944,26 @@ func _start_enemy_attack() -> void:
 
 func _tick_attack_telegraph(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
 	if archetype == Archetype.SKY_TENGU:
 		velocity.y = move_toward(velocity.y, -48.0 if _state_frame < 12 else 0.0, 900.0 * delta)
 	else:
-		velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.set_normalized_frame(clampf(float(_state_frame) / float(telegraph_frames) * 0.55, 0.0, 0.55))
 	animator.set_squash_stretch(0.90, 1.08, runtime.facing)
 
 	# BowAshigaru / SkyTengu ranged aim tracking (tracks first 24f, locks final 12f so player can cleanly dodge!)
 	if _ranged_shot_queued and target_player != null:
-		var origin := global_position + Vector2(float(runtime.facing) * 20.0, -56.0)
-		var target_pt := target_player.global_position + Vector2(0.0, -48.0)
+		var origin_plane := Vector2(global_position.x + float(runtime.facing) * 20.0, get_plane_y() - 56.0)
+		var target_plane := Vector2(target_player.global_position.x, target_player.get_plane_y() - 48.0)
 		var lock_frame := maxi(6, telegraph_frames - 12)
 		if _state_frame <= lock_frame:
 			_aim_locked = false
-			var raw_dir := (target_pt - origin)
+			var raw_dir := target_plane - origin_plane
 			_aim_dir = raw_dir.normalized() if raw_dir.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.0)
+			var proj_speed := 540.0 if archetype == Archetype.SKY_TENGU else 740.0
+			var flight_t := clampf(raw_dir.length() / proj_speed, 0.12, 1.2)
+			_aim_depth_vel = clampf((target_player.depth_z - depth_z) / flight_t, -260.0, 260.0)
 			runtime.facing = 1 if _aim_dir.x >= 0.0 else -1
 			animator.set_facing(runtime.facing)
 		else:
@@ -833,16 +980,22 @@ func _tick_attack_telegraph(delta: float) -> void:
 
 	if _state_frame >= telegraph_frames:
 		if archetype == Archetype.SKY_TENGU and not _ranged_shot_queued and target_player != null:
-			var dive_vec := (target_player.global_position + Vector2(0.0, -32.0) - global_position)
-			_dive_velocity = (dive_vec.normalized() if dive_vec.length_squared() > 1.0 else Vector2(float(runtime.facing), 0.6)) * 560.0
+			var target_plane := Vector2(target_player.global_position.x, target_player.get_plane_y() - 32.0)
+			var my_plane := Vector2(global_position.x, get_plane_y())
+			var dive_vec := target_plane - my_plane
+			var dive_dist := maxf(1.0, dive_vec.length())
+			_dive_velocity = (dive_vec / dive_dist if dive_dist > 1.0 else Vector2(float(runtime.facing), 0.6)) * 560.0
+			var dive_t := clampf(dive_dist / 560.0, 0.18, 0.75)
+			_dive_depth_vel = clampf((target_player.depth_z - depth_z) / dive_t, -280.0, 280.0)
 		_enter_state(State.ATTACK_ACTIVE)
 
 
 func _tick_attack_active(delta: float) -> void:
 	if _ranged_shot_queued:
 		velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
+		depth_vel = move_toward(depth_vel, 0.0, 1400.0 * delta)
 		if archetype != Archetype.SKY_TENGU:
-			velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+			velocity.y = 0.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 		else:
 			velocity.y = move_toward(velocity.y, 0.0, 900.0 * delta)
 		animator.set_normalized_frame(0.78)
@@ -856,13 +1009,15 @@ func _tick_attack_active(delta: float) -> void:
 
 	if archetype == Archetype.SKY_TENGU:
 		velocity = _dive_velocity
+		depth_vel = _dive_depth_vel
 		animator.set_normalized_frame(0.78)
 		animator.set_squash_stretch(1.18, 0.86, runtime.facing)
 		if _state_frame % 3 == 0 and afterimage_pool != null and animator != null:
 			afterimage_pool.spawn_ghost(animator.sprite, Color(0.95, 0.22, 0.44, 0.72), 0.20)
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
-		velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		depth_vel = move_toward(depth_vel, 0.0, 1400.0 * delta)
+		velocity.y = 0.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 		animator.set_normalized_frame(0.78)
 		animator.set_squash_stretch(1.12, 0.94, runtime.facing)
 
@@ -882,7 +1037,7 @@ func _tick_attack_active(delta: float) -> void:
 		if slash_vfx != null:
 			slash_vfx.spawn_slash(hitbox.get_world_rect(), runtime.facing, &"heavy")
 
-	if _state_frame >= active_frames or (archetype == Archetype.SKY_TENGU and is_on_floor()):
+	if _state_frame >= active_frames or (archetype == Archetype.SKY_TENGU and _grounded_25d):
 		hitbox.deactivate()
 		animator.reset_transform_scale(runtime.facing)
 		_enter_state(State.ATTACK_RECOVERY)
@@ -890,10 +1045,10 @@ func _tick_attack_active(delta: float) -> void:
 
 func _fire_projectile() -> void:
 	var kind := Projectile.Kind.FEATHER_DART if archetype == Archetype.SKY_TENGU else Projectile.Kind.ARROW
-	_launch_projectile(kind, _aim_dir)
+	_launch_projectile(kind, _aim_dir, _aim_depth_vel)
 
 
-func _launch_projectile(kind: Projectile.Kind, direction: Vector2) -> void:
+func _launch_projectile(kind: Projectile.Kind, direction: Vector2, p_depth_vel: float = 0.0) -> void:
 	if projectile_container == null:
 		return
 	var proj := Projectile.new()
@@ -909,6 +1064,8 @@ func _launch_projectile(kind: Projectile.Kind, direction: Vector2) -> void:
 		_:
 			speed = 740.0
 	proj.velocity = direction * speed
+	proj.depth_z = depth_z
+	proj.depth_vel = p_depth_vel
 	proj.damage = attack_damage
 	proj.owner_enemy = self
 	proj.attack_instance_id = runtime.active_attack_instance_id
@@ -926,10 +1083,11 @@ func _launch_projectile(kind: Projectile.Kind, direction: Vector2) -> void:
 
 func _tick_attack_recovery(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
 	if archetype == Archetype.SKY_TENGU:
 		velocity.y = move_toward(velocity.y, 0.0, 1200.0 * delta)
 	else:
-		velocity.y = 0.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+		velocity.y = 0.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.set_normalized_frame(0.95)
 	if _state_frame >= recovery_frames:
 		match archetype:
@@ -948,7 +1106,8 @@ func _tick_attack_recovery(delta: float) -> void:
 
 func _tick_ground_hitstun(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
-	velocity.y = 18.0 if is_on_floor() else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+	depth_vel = move_toward(depth_vel, 0.0, 1600.0 * delta)
+	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	animator.play(&"TakeHit")
 	runtime.hitstun_frames -= 1
 	if runtime.hitstun_frames <= 0:
@@ -957,6 +1116,7 @@ func _tick_ground_hitstun(delta: float) -> void:
 
 func _tick_air_juggled(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 260.0 * delta)
+	depth_vel = move_toward(depth_vel, 0.0, 800.0 * delta)
 	var grav_scale := runtime.juggle_gravity_scale()
 	velocity.y = minf(velocity.y + GRAVITY * grav_scale * delta, MAX_FALL_SPEED)
 	animator.play(&"TakeHit" if velocity.y < 0.0 else &"Fall")
@@ -964,6 +1124,7 @@ func _tick_air_juggled(delta: float) -> void:
 
 
 func _tick_slammed_fall(delta: float) -> void:
+	depth_vel = move_toward(depth_vel, 0.0, 1000.0 * delta)
 	velocity.y = minf(velocity.y + GRAVITY * 1.9 * delta, 1200.0)
 	animator.play(&"Fall")
 	animator.set_lean_angle(0.42 * float(runtime.facing))
@@ -971,6 +1132,7 @@ func _tick_slammed_fall(delta: float) -> void:
 
 func _tick_ground_bounce(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 320.0 * delta)
+	depth_vel = move_toward(depth_vel, 0.0, 1000.0 * delta)
 	velocity.y = minf(velocity.y + GRAVITY * 1.15 * delta, MAX_FALL_SPEED)
 	animator.play(&"TakeHit")
 	animator.set_lean_angle(clampf(-velocity.y / 1100.0, -0.38, 0.38) * float(runtime.facing))
@@ -978,6 +1140,7 @@ func _tick_ground_bounce(delta: float) -> void:
 
 func _tick_knockdown(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+	depth_vel = 0.0
 	velocity.y = 0.0
 	animator.play(&"Death")
 	animator.set_normalized_frame(0.85)
@@ -992,6 +1155,7 @@ func _tick_knockdown(delta: float) -> void:
 
 func _tick_wakeup(delta: float) -> void:
 	velocity.x = 0.0
+	depth_vel = 0.0
 	velocity.y = 0.0
 	animator.play(&"Idle")
 	if _state_frame >= WAKEUP_INVULN_FRAMES:
@@ -1034,8 +1198,8 @@ func receive_blade_clash(player_facing: int, poise_dmg: int = 45) -> Dictionary:
 			CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
 	runtime.hitstun_frames = 28
 	runtime.hitstop_frames = SettingsManager.scale_hitstop(8)
-	velocity = Vector2(float(player_facing) * 280.0, -70.0 if is_on_floor() else -180.0)
-	_enter_state(State.GROUND_HITSTUN if is_on_floor() else State.AIR_JUGGLED)
+	velocity = Vector2(float(player_facing) * 280.0, -70.0 if _grounded_25d else -180.0)
+	_enter_state(State.GROUND_HITSTUN if _grounded_25d else State.AIR_JUGGLED)
 	if animator != null:
 		animator.trigger_hit_flash(4, Color(1.0, 0.90, 0.42, 1.0))
 		animator.impulse_squash(0.80, 1.22)
@@ -1126,7 +1290,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	# Elite Evasive Counter AI (ShadowRonin): backstep-dodges repeated grounded spam when holding poise!
 	var ronin_evade_state := state in [State.IDLE, State.APPROACH, State.GROUND_HITSTUN, State.ATTACK_RECOVERY] \
 		or (state == State.ATTACK_TELEGRAPH and _state_frame < 10)
-	if archetype == Archetype.SHADOW_RONIN and runtime.poise > 0 and _evade_cooldown_frames <= 0 and (is_on_floor() or runtime.is_grounded) \
+	if archetype == Archetype.SHADOW_RONIN and runtime.poise > 0 and _evade_cooldown_frames <= 0 and (_grounded_25d or runtime.is_grounded) \
 		and ronin_evade_state \
 		and not is_counter_break and not is_back_break \
 		and move_id not in [&"flash_counter", &"ground_iaido_hold_y", &"enemy_step_stomp", &"prop_shatter"]:
@@ -1278,7 +1442,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	if effect.causes_wall_bounce:
 		_wall_bounce_armed = true
 
-	var is_airborne_target := (not is_on_floor()) or state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE, State.SLAMMED_FALL]
+	var is_airborne_target := (not _grounded_25d) or state in [State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE, State.SLAMMED_FALL]
 
 	if effect.is_ground_slam and is_airborne_target:
 		runtime.juggle_points += maxi(1, effect.juggle_cost)
@@ -1290,6 +1454,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 		var launch_v := effect.launch_velocity if effect.is_launcher else Vector2(70.0, -540.0)
 		velocity = Vector2(launch_v.x * float(attacker_facing), launch_v.y * maxf(0.45, lift))
 		runtime.is_grounded = false
+		_grounded_25d = false
 		launched = true
 		_enter_state(State.LAUNCHED)
 	elif is_airborne_target:
@@ -1328,7 +1493,7 @@ func _resolve_enemy_hitbox() -> void:
 		return
 	if not target_player.hurtbox.monitorable:
 		return
-	if not hitbox.get_world_rect().intersects(target_player.hurtbox.get_world_rect()):
+	if not DepthPlane.rects_hit_25d(hitbox.get_world_rect(), depth_z, target_player.hurtbox.get_world_rect(), target_player.depth_z, _get_attack_z_band()):
 		return
 	if not CombatDirector.hit_registry.register_hit(
 		get_instance_id(),

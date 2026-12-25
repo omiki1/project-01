@@ -28,7 +28,7 @@ var _stagger_sign: float = 1.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	z_index = 40
+	z_index = DepthPlane.TEXT_Z_INDEX
 	texture_filter = TEXTURE_FILTER_NEAREST
 	_rng.randomize()
 

@@ -144,9 +144,11 @@ func snap_to_target() -> void:
 	if target_node == null:
 		return
 	var p := target_node.global_position
-	_anchor_floor_y = p.y if p.y <= floor_y + 4.0 else floor_y
+	var target_plane_y := DepthPlane.get_plane_y(target_node)
+	var target_z := DepthPlane.get_depth_z(target_node)
+	_anchor_floor_y = target_plane_y if target_plane_y <= floor_y + 4.0 else floor_y
 	_smoothed_anchor_y = _anchor_floor_y
-	global_position = Vector2(p.x + lookahead_x, _anchor_floor_y + base_camera_offset_y)
+	global_position = Vector2(p.x + lookahead_x, _anchor_floor_y + base_camera_offset_y + target_z * 0.14)
 	offset = Vector2.ZERO
 	_focus_time = -1.0
 	_reward_time = -1.0
@@ -170,6 +172,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 	var target_pos: Vector2 = target_node.global_position
+	var target_plane_y := DepthPlane.get_plane_y(target_node)
+	var target_z := DepthPlane.get_depth_z(target_node)
 
 	var facing := 1
 	if target_node.has_method("get_facing"):
@@ -187,19 +191,20 @@ func _physics_process(delta: float) -> void:
 	if target_node is PlayerController:
 		is_grounded = (target_node as PlayerController).runtime.is_grounded
 	if is_grounded:
-		_anchor_floor_y = target_pos.y
-	elif target_pos.y > _anchor_floor_y + 48.0:
-		_anchor_floor_y = minf(floor_y, target_pos.y)
+		_anchor_floor_y = target_plane_y
+	elif target_plane_y > _anchor_floor_y + 48.0:
+		_anchor_floor_y = minf(floor_y, target_plane_y)
 	_smoothed_anchor_y = lerpf(_smoothed_anchor_y, _anchor_floor_y, minf(1.0, real_delta * 7.5))
 
-	var height_above_anchor := maxf(0.0, _smoothed_anchor_y - target_pos.y)
+	var height_above_anchor := maxf(0.0, _smoothed_anchor_y - target_plane_y)
 	var extra_air_lift := maxf(0.0, height_above_anchor - 135.0) * 0.78
-	var desired_y := _smoothed_anchor_y + base_camera_offset_y - extra_air_lift + _lift_bias
+	var desired_y := _smoothed_anchor_y + base_camera_offset_y + target_z * 0.14 - extra_air_lift + _lift_bias
 	var desired := Vector2(target_pos.x + _smoothed_lookahead, desired_y)
 	if is_instance_valid(duel_target) and duel_target.state != EnemyController.State.DEAD:
-		var gap := duel_target.global_position - target_pos
-		desired.x = target_pos.x + clampf(gap.x * 0.44, -360, 360)
-		desired.y += clampf(gap.y * 0.2, -65, 65)
+		var gap_x := duel_target.global_position.x - target_pos.x
+		var gap_y := DepthPlane.get_plane_y(duel_target) - target_plane_y
+		desired.x = target_pos.x + clampf(gap_x * 0.44, -360, 360)
+		desired.y += clampf(gap_y * 0.2, -65, 65)
 
 	var focus_zoom := 1.0
 	if _focus_time >= 0.0:

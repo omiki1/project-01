@@ -305,6 +305,10 @@ func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
 	CombatDirector.boss_summon_requested.emit(self, specs)
 
 
+func _get_attack_z_band() -> float:
+	return DepthPlane.Z_FULL_LANE_BAND if move == Move.MOON else DepthPlane.Z_HIT_BAND
+
+
 func _tick_approach(delta: float) -> void:
 	if target_player == null or target_player.state == PlayerController.State.DEAD:
 		_enter_state(State.IDLE)
@@ -329,7 +333,7 @@ func _tick_approach(delta: float) -> void:
 		var altitude := FLOOR - 190 + 22 * sin(CombatDirector.physics_frame * 0.08)
 		velocity.y = clampf((altitude - position.y) * 5, -360, 360)
 	else:
-		if is_on_floor() and position.y < FLOOR - 40 and gap.y > 60:
+		if _grounded_25d and get_plane_y() < FLOOR - 40 and gap.y > 60:
 			_drop_through_frames = 12
 			collision_mask = 1
 			position.y += 3
@@ -338,7 +342,7 @@ func _tick_approach(delta: float) -> void:
 	var pressure_speed := move_speed * (1.10 if kind == Kind.SWORDMASTER and phase == 2 else 1.0)
 	velocity.x = runtime.facing * pressure_speed if closing else 0.0
 	animator.play(&"Jump" if flying else (&"Run" if closing else &"Idle"))
-	if _attack_cooldown_frames > 0 or distance > reach or (not flying and not is_on_floor()):
+	if _attack_cooldown_frames > 0 or distance > reach or (not flying and not _grounded_25d):
 		return
 	if CombatDirector.request_attack_token(get_instance_id(), true, true):
 		_start_enemy_attack()
@@ -745,7 +749,7 @@ func _draw() -> void:
 	var f_frame := CombatDirector.physics_frame
 
 	# Textured ground shadow + Boss animated pixel vortex aura (zero hand-drawn geometry!)
-	if is_on_floor() or absf(global_position.y - FLOOR) < 42.0:
+	if _grounded_25d or absf(get_plane_y() - FLOOR) < 42.0:
 		draw_texture_rect(GLOW_TEX, Rect2(-74.0, -14.0, 148.0, 28.0), false, Color(0.03, 0.04, 0.08, 0.62))
 	var aura_f := (f_frame / 6) % 4
 	var aura_scale := Vector2(5.4, 5.4) if is_enraged() else Vector2(4.4, 4.4)

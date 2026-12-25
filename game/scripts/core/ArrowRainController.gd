@@ -61,7 +61,7 @@ var _arrow_caller_lost: bool = false
 
 
 func _ready() -> void:
-	z_index = 6
+	z_index = DepthPlane.VFX_Z_INDEX - 2
 	texture_filter = TEXTURE_FILTER_NEAREST
 
 
@@ -183,12 +183,20 @@ func _cast_next_volley() -> bool:
 	if allowed <= 0:
 		return false
 	var locked_x := player.global_position.x
+	var locked_z := DepthPlane.get_depth_z(player)
+	var locked_plane_y := DepthPlane.get_plane_y(player)
 	var placed := 0
 	for off: float in _point_offsets:
 		if placed >= allowed:
 			break
 		var tx := clampf(locked_x + off, -arena_half_width + POINT_RADIUS + 4.0, arena_half_width - POINT_RADIUS - 4.0)
-		_append_zone({"kind": ZONE_POINT, "x": tx, "surface_y": _surface_y_for(locked_x, player.global_position.y), "telegraph": POINT_TELEGRAPH_FRAMES})
+		_append_zone({
+			"kind": ZONE_POINT,
+			"x": tx,
+			"surface_y": _surface_y_for(locked_x, locked_plane_y),
+			"depth_z": locked_z,
+			"telegraph": POINT_TELEGRAPH_FRAMES,
+		})
 		placed += 1
 	if placed <= 0:
 		return false
@@ -278,7 +286,10 @@ func _tick_zones() -> void:
 func _try_deflect_zone(zone: Dictionary) -> bool:
 	if player == null or player.state == PlayerController.State.DEAD or player.hitbox == null or not player.hitbox.active:
 		return false
-	var hit_rect := player.hitbox.get_world_rect().grow(12.0)
+	var zone_z := float(zone.get("depth_z", 0.0))
+	if not DepthPlane.within_depth(player.depth_z, zone_z, 44.0):
+		return false
+	var hit_rect := DepthPlane.to_plane_rect(player.hitbox.get_world_rect().grow(12.0), player.depth_z)
 	var x := float(zone["x"])
 	var sy := float(zone["surface_y"])
 	var arrow_shaft_rect := Rect2(x - 26.0, sy - 260.0, 52.0, 260.0)
@@ -290,16 +301,26 @@ func _fire_reflected_arrow(zone: Dictionary) -> void:
 		return
 	var x := float(zone["x"])
 	var sy := float(zone["surface_y"])
-	var origin := Vector2(x, sy - 110.0)
+	var zone_z := float(zone.get("depth_z", 0.0))
+	var origin_plane := Vector2(x, sy - 110.0)
+	var origin := Vector2(x, sy + zone_z - 110.0)
 	var target := _nearest_living_enemy(origin)
 	var dir := Vector2(0.0, -1.0)
+	var proj_depth_vel := 0.0
 	if target != null:
-		dir = (target.global_position + Vector2(0.0, -56.0) - origin).normalized()
-		if dir.length_squared() < 0.01:
+		var target_plane := Vector2(target.global_position.x, target.get_plane_y() - 56.0)
+		var to_target := target_plane - origin_plane
+		if to_target.length_squared() >= 0.01:
+			dir = to_target.normalized()
+		else:
 			dir = Vector2(float(player.runtime.facing) if player != null else 1.0, -0.5).normalized()
+		var flight_t := clampf(to_target.length() / 820.0, 0.08, 1.0)
+		proj_depth_vel = clampf((target.depth_z - zone_z) / flight_t, -420.0, 420.0)
 	var proj := Projectile.new()
 	proj.kind = Projectile.Kind.ARROW
 	proj.velocity = dir * 820.0
+	proj.depth_z = zone_z
+	proj.depth_vel = proj_depth_vel
 	proj.damage = POINT_REFLECT_DAMAGE
 	proj.custom_reflected_damage = POINT_REFLECT_DAMAGE
 	proj.custom_reflected_poise = POINT_REFLECT_POISE
@@ -337,6 +358,9 @@ func _nearest_living_enemy(origin: Vector2) -> EnemyController:
 
 func _resolve_point_hit(zone: Dictionary) -> bool:
 	if player == null or player.state == PlayerController.State.DEAD:
+		return false
+	var zone_z := float(zone.get("depth_z", 0.0))
+	if not DepthPlane.within_depth(player.depth_z, zone_z, 44.0):
 		return false
 	var x := float(zone["x"])
 	if absf(player.global_position.x - x) > POINT_RADIUS + 22.0:
@@ -378,7 +402,7 @@ func _draw() -> void:
 		var resolved := bool(zone["resolved"])
 		var reflected := bool(zone["reflected"])
 		if kind == ZONE_POINT:
-			_draw_point_zone(zone, x, float(zone["surface_y"]), age, telegraph, resolved, reflected)
+			_draw_point_zone(zone, x, float(zone["surface_y"]) + float(zone.get("depth_z", 0.0)), age, telegraph, resolved, reflected)
 		else:
 			_draw_lane_zone(x, age, telegraph, resolved)
 
@@ -422,19 +446,23 @@ func _draw_point_zone(zone: Dictionary, x: float, sy: float, age: int, telegraph
 func _draw_lane_zone(x: float, age: int, telegraph: int, resolved: bool) -> void:
 	var half := LANE_WIDTH * 0.5
 	var top := FLOOR_Y - 720.0
-	var bottom := FLOOR_Y
+	var bottom := FLOOR_Y + DepthPlane.MAX_Z
+	var belt_top := FLOOR_Y + DepthPlane.MIN_Z
+	var belt_h := DepthPlane.MAX_Z - DepthPlane.MIN_Z
 	var active_started := age >= telegraph
 	var pulsing := 0.68 + 0.32 * sin(float(age) * 0.42)
 	if active_started:
 		if resolved:
 			return
 		draw_rect(Rect2(x - half, top, LANE_WIDTH, bottom - top), Color(1.0, 0.24, 0.28, 0.22), true)
+		draw_rect(Rect2(x - half, belt_top, LANE_WIDTH, belt_h), Color(1.0, 0.30, 0.30, 0.30), true)
 		draw_line(Vector2(x - half, top), Vector2(x - half, bottom), Color(1.0, 0.62, 0.40, 0.95), 4.0)
 		draw_line(Vector2(x + half, top), Vector2(x + half, bottom), Color(1.0, 0.62, 0.40, 0.95), 4.0)
 		return
 	var progress := clampf(float(age) / float(maxi(1, telegraph)), 0.0, 1.0)
-	# Scroll-like vertical lane: translucent vermilion wash, twin cinnabar borders and accelerated falling strokes.
+	# Scroll-like vertical lane: translucent vermilion wash across full Z belt, twin cinnabar borders and accelerated falling strokes.
 	draw_rect(Rect2(x - half, top, LANE_WIDTH, bottom - top), Color(1.0, 0.25, 0.27, 0.055 + 0.07 * progress), true)
+	draw_rect(Rect2(x - half, belt_top, LANE_WIDTH, belt_h), Color(1.0, 0.28, 0.28, 0.10 + 0.14 * progress), true)
 	for edge_i in range(3):
 		var off := half - 4.0 - float(edge_i) * 5.0
 		var ea := (0.52 - 0.12 * float(edge_i)) * pulsing

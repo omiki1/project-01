@@ -89,7 +89,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	z_index = 24
+	z_index = DepthPlane.VFX_Z_INDEX
 	texture_filter = TEXTURE_FILTER_NEAREST
 	_rng.randomize()
 	_load_vfx_sheets()

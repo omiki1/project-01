@@ -99,6 +99,12 @@ var _dash_cooldown_frames: int = 0
 var _perfect_counter_frames: int = 0
 var _perfect_dodge_target: Node2D = null
 var _dash_dir: int = 1
+var _dash_dir_z: float = 0.0
+var _dash_input_x: int = 0
+var depth_z: float = 0.0
+var depth_vel: float = 0.0
+var _grounded_25d: bool = true
+var _on_wall_25d: bool = false
 var _hold_heavy_frames: int = 0
 var _iaido_charge_frames: int = 0
 var _iaido_charge_ready_fired: bool = false
@@ -118,6 +124,7 @@ var test_mode: bool = false
 var controls_locked := false
 var ignore_menu_press := false
 var _test_move_x: float = 0.0
+var _test_move_z: float = 0.0
 var _live_move_x: float = 0.0
 var _test_aim_dir: Vector2i = Vector2i.ZERO
 var _test_hold_heavy: bool = false
@@ -143,6 +150,56 @@ var active_platforms: Array[Dictionary] = [
 	{"x": 340.0, "y": 442.0, "width": 210.0},
 ]
 var arena_half_width: float = ArenaGridOverlay.ARENA_HALF_WIDTH
+var plane_bounds: DepthPlane.ArenaBounds = null
+
+
+func set_depth_z(new_z: float) -> void:
+	var plane_y := global_position.y - depth_z
+	depth_z = DepthPlane.clamp_z(new_z)
+	global_position.y = plane_y + depth_z
+	z_index = DepthPlane.actor_z_index(depth_z)
+
+
+func get_plane_y() -> float:
+	return global_position.y - depth_z
+
+
+func is_grounded_25d() -> bool:
+	return _grounded_25d
+
+
+func _get_effective_bounds() -> DepthPlane.ArenaBounds:
+	if plane_bounds != null:
+		return plane_bounds
+	var fb := DepthPlane.ArenaBounds.new()
+	fb.half_width = arena_half_width
+	fb.platforms = active_platforms
+	return fb
+
+
+func _step_body_25d(delta: float) -> void:
+	var bounds := _get_effective_bounds()
+	var res := DepthPlane.resolve_step_25d(
+		global_position.x,
+		get_plane_y(),
+		depth_z,
+		velocity.x,
+		velocity.y,
+		depth_vel,
+		delta,
+		18.0,
+		bounds,
+		_drop_through_frames <= 0,
+		_grounded_25d and runtime.is_grounded,
+		true
+	)
+	depth_z = float(res["depth_z"])
+	global_position = Vector2(float(res["x"]), float(res["plane_y"]) + depth_z)
+	velocity.x = float(res["vx"])
+	velocity.y = float(res["vy"])
+	_grounded_25d = bool(res["grounded"])
+	_on_wall_25d = bool(res["on_wall"])
+	z_index = DepthPlane.actor_z_index(depth_z)
 
 
 func _ready() -> void:
@@ -196,6 +253,7 @@ func _ready() -> void:
 	_dodge_shape.disabled = true
 	dodge_sensor.add_child(_dodge_shape)
 	add_child(dodge_sensor)
+	z_index = DepthPlane.actor_z_index(depth_z)
 
 	CombatDirector.debug_flags_changed.connect(queue_redraw)
 
@@ -223,12 +281,20 @@ func get_state_name() -> String:
 	return State.keys()[state]
 
 
-func reset_to_spawn(spawn_pos: Vector2) -> void:
+func reset_to_spawn(spawn_pos: Vector2, spawn_z: float = 0.0) -> void:
 	controls_locked = false
 	burn_ticks_taken_neutral = 0
 	burn_ticks_taken_enemy = 0
-	global_position = spawn_pos
+	depth_z = DepthPlane.clamp_z(spawn_z)
+	depth_vel = 0.0
+	_dash_dir_z = 0.0
+	_dash_input_x = 0
+	_test_move_z = 0.0
+	global_position = Vector2(spawn_pos.x, spawn_pos.y + depth_z)
 	velocity = Vector2.ZERO
+	_grounded_25d = true
+	_on_wall_25d = false
+	z_index = DepthPlane.actor_z_index(depth_z)
 	runtime.reset(100, 0, 1)
 	state = State.IDLE
 	current_move = null
@@ -283,22 +349,24 @@ func reset_to_spawn(spawn_pos: Vector2) -> void:
 	if scarf_trail != null:
 		scarf_trail.facing = runtime.facing
 		scarf_trail.accent_mode = &"normal"
-		scarf_trail.reset_at(spawn_pos + Vector2(-7.0, -76.0))
+		scarf_trail.reset_at(global_position + Vector2(-7.0, -76.0))
 	reset_physics_interpolation()
 
 
-func inject_test_input(action: StringName, dir: Vector2i = Vector2i.ZERO, move_x: float = 0.0, hold_heavy: bool = false) -> void:
+func inject_test_input(action: StringName, dir: Vector2i = Vector2i.ZERO, move_x: float = 0.0, hold_heavy: bool = false, move_z: float = 0.0) -> void:
 	_test_move_x = move_x
 	_test_aim_dir = dir
 	_test_hold_heavy = hold_heavy
+	_test_move_z = move_z
 	if action != &"":
 		input_buffer.push_action(action, dir, CombatDirector.physics_frame)
 
 
-func set_test_axes(move_x: float, dir: Vector2i = Vector2i.ZERO, hold_heavy: bool = false) -> void:
+func set_test_axes(move_x: float, dir: Vector2i = Vector2i.ZERO, hold_heavy: bool = false, move_z: float = 0.0) -> void:
 	_test_move_x = move_x
 	_test_aim_dir = dir
 	_test_hold_heavy = hold_heavy
+	_test_move_z = move_z
 
 
 func _input(event: InputEvent) -> void:
@@ -326,11 +394,13 @@ func _physics_process(delta: float) -> void:
 
 func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	var move_vec := Vector2(_test_move_x, float(_test_aim_dir.y))
+	var move_z := _test_move_z
 	var dir_snap := _test_aim_dir
 	var holding_heavy := _test_hold_heavy
 
 	if read_live_input:
 		move_vec = Input.get_vector("move_left", "move_right", "aim_up", "aim_down", 0.18)
+		move_z = move_vec.y
 		dir_snap = Vector2i(
 			1 if move_vec.x > 0.25 else (-1 if move_vec.x < -0.25 else 0),
 			1 if move_vec.y > 0.35 else (-1 if move_vec.y < -0.35 else 0)
@@ -422,7 +492,7 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	if speed_boost_timer > 0.0:
 		speed_boost_timer = maxf(0.0, speed_boost_timer - real_dt)
 		_speed_afterimage_accum += real_dt
-		if _speed_afterimage_accum >= 0.065 and velocity.length() > 140.0 and afterimage_pool != null and animator != null:
+		if _speed_afterimage_accum >= 0.065 and (velocity.length() > 140.0 or Vector2(velocity.x, depth_vel).length() > 140.0) and afterimage_pool != null and animator != null:
 			_speed_afterimage_accum = 0.0
 			afterimage_pool.spawn_ghost(animator.sprite, Color(1.0, 0.88, 0.36, 0.62), 0.18)
 	else:
@@ -438,22 +508,23 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	_state_frame += 1
 	match state:
 		State.IDLE, State.RUN, State.JUMP_RISE, State.AIR_FALL:
-			_tick_locomotion(delta, move_vec)
+			_tick_locomotion(delta, move_vec, move_z)
 		State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.ATTACK_RECOVERY, State.FLASH_COUNTER:
-			_tick_attack(delta, move_vec, holding_heavy)
+			_tick_attack(delta, move_vec, move_z, holding_heavy)
 		State.DASH:
 			_tick_dash(delta)
 		State.PERFECT_DODGE_WINDOW:
-			_tick_perfect_dodge_window(delta, move_vec)
+			_tick_perfect_dodge_window(delta, move_vec, move_z)
 		State.HURT:
 			_tick_hurt(delta)
 		State.DEAD:
 			velocity.x = move_toward(velocity.x, 0.0, GROUND_ACCEL * delta)
+			depth_vel = move_toward(depth_vel, 0.0, GROUND_ACCEL * delta)
 			velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 
-	move_and_slide()
+	_step_body_25d(delta)
 	_apply_ledge_corner_correction()
-	var now_grounded := is_on_floor() or _corner_snapped_this_frame
+	var now_grounded := _grounded_25d or _corner_snapped_this_frame
 	_corner_snapped_this_frame = false
 	if now_grounded:
 		if not runtime.is_grounded:
@@ -549,7 +620,7 @@ func _sync_scarf_state() -> void:
 		scarf_trail.accent_mode = &"normal"
 
 
-func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
+func _tick_locomotion(delta: float, move_vec: Vector2, move_z: float) -> void:
 	var new_dir_x := 1 if move_vec.x > 0.15 else (-1 if move_vec.x < -0.15 else 0)
 	if new_dir_x != 0:
 		if runtime.is_grounded and _prev_move_dir_x != 0 and new_dir_x != _prev_move_dir_x and absf(velocity.x) > 180.0:
@@ -576,13 +647,16 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 			input_buffer.consume_entry(buffered)
 			if not runtime.is_grounded and _try_air_blink_chase():
 				return
-			_start_dash(buffered.direction_snapshot.x)
+			var dash_z := move_z
+			if not test_mode and absf(dash_z) <= 0.18 and buffered.direction_snapshot.y != 0:
+				dash_z = float(buffered.direction_snapshot.y)
+			_start_dash(buffered.direction_snapshot.x, dash_z)
 			return
 		if buffered.action == &"jump":
 			if not runtime.is_grounded and _try_enemy_step_stomp():
 				input_buffer.consume_entry(buffered)
 				return
-			if runtime.is_grounded and buffered.direction_snapshot.y > 0 and global_position.y < CombatArena.FLOOR_Y - 24.0:
+			if runtime.is_grounded and buffered.direction_snapshot.y > 0 and get_plane_y() < CombatArena.FLOOR_Y - 24.0:
 				input_buffer.consume_entry(buffered)
 				_start_platform_drop_through()
 				return
@@ -601,12 +675,16 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 	var speed_mult := REWARD_SPEED_MULT if speed_boost_timer > 0.0 else 1.0
 	var bt_comp := 1.48 if (speed_boost_timer > 0.0 and CombatDirector.is_reward_bullet_time_active()) else 1.0
 	var accel := (GROUND_ACCEL if runtime.is_grounded else AIR_ACCEL) * (1.45 if speed_boost_timer > 0.0 else 1.0) * bt_comp
-	var target_vx := move_vec.x * RUN_SPEED * speed_mult * bt_comp
+	var plane_input := Vector2(move_vec.x, move_z)
+	if plane_input.length_squared() > 1.0:
+		plane_input = plane_input.normalized()
+	var target_vx := plane_input.x * RUN_SPEED * speed_mult * bt_comp
+	var z_speed := DepthPlane.PLAYER_DEPTH_SPEED if runtime.is_grounded else DepthPlane.PLAYER_AIR_DEPTH_SPEED
+	var target_vz := plane_input.y * z_speed * speed_mult * bt_comp
 	velocity.x = move_toward(velocity.x, target_vx, accel * delta)
+	depth_vel = move_toward(depth_vel, target_vz, accel * 0.85 * delta)
 	if not runtime.is_grounded:
-		var fast_fall := velocity.y > 0.0 and move_vec.y > 0.35
-		var air_g := GRAVITY * (1.42 if fast_fall else 1.0)
-		velocity.y = minf(velocity.y + air_g * delta, MAX_FALL_SPEED)
+		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 		state = State.JUMP_RISE if velocity.y < 0.0 else State.AIR_FALL
 		animator.play(&"Jump" if state == State.JUMP_RISE else &"Fall")
 		if _double_jump_spin_frames > 0:
@@ -616,11 +694,11 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 			if _double_jump_spin_frames == 0:
 				animator.reset_transform_scale(runtime.facing)
 		else:
-			animator.set_lean_angle(clampf(velocity.x / 1800.0, -0.16, 0.16) + (0.14 * float(runtime.facing) if fast_fall else 0.0))
+			animator.set_lean_angle(clampf(velocity.x / 1800.0, -0.16, 0.16))
 	else:
 		velocity.y = 0.0
 		_double_jump_spin_frames = 0
-		if absf(move_vec.x) > 0.15:
+		if absf(move_vec.x) > 0.15 or absf(move_z) > 0.15:
 			state = State.RUN
 			animator.play(&"Run")
 			animator.set_lean_angle(0.11 * float(runtime.facing))
@@ -636,7 +714,7 @@ func _tick_locomotion(delta: float, move_vec: Vector2) -> void:
 	animator.set_squash_stretch(1.0, 1.0, runtime.facing)
 
 
-func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
+func _tick_attack(delta: float, move_vec: Vector2, move_z: float, holding_heavy: bool) -> void:
 	if current_move == null:
 		_return_to_locomotion()
 		return
@@ -652,7 +730,10 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 		_end_current_move()
 		if not runtime.is_grounded and _try_air_blink_chase():
 			return
-		_start_dash(dash_entry.direction_snapshot.x)
+		var dash_z := move_z
+		if not test_mode and absf(dash_z) <= 0.18 and dash_entry.direction_snapshot.y != 0:
+			dash_z = float(dash_entry.direction_snapshot.y)
+		_start_dash(dash_entry.direction_snapshot.x, dash_z)
 		return
 
 	# Priority 1.2: Active Skill Cancel (any normal attack OR cross-slot I <-> O skill synergy!)
@@ -718,7 +799,7 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 					lunge_x = minf(lunge_x, 45.0)
 			elif not runtime.is_grounded and current_move.category != MoveData.MoveCategory.AIR_SLAM:
 				# Gentle vertical magnet locks player eye-level with juggled enemy!
-				var dy := nearest.global_position.y - global_position.y
+				var dy := nearest.get_plane_y() - get_plane_y()
 				magnet_y = clampf(magnet_y + dy * 2.2, -260.0, 90.0)
 				if dx > 62.0:
 					lunge_x = maxf(lunge_x, minf(dx * 2.8, 280.0))
@@ -727,8 +808,10 @@ func _tick_attack(delta: float, move_vec: Vector2, holding_heavy: bool) -> void:
 			velocity.y = magnet_y
 			if magnet_y < 0.0:
 				runtime.is_grounded = false
+				_grounded_25d = false
 
 	# Friction & gravity during attack (AIR_SLAM hangs overhead during anticipation before plunging)
+	depth_vel = move_toward(depth_vel, 0.0, 2200.0 * delta)
 	if runtime.is_grounded and not current_move.auto_rise_with_launch:
 		velocity.x = move_toward(velocity.x, 0.0, 1350.0 * delta)
 	else:
@@ -980,7 +1063,15 @@ func _tick_dash(delta: float) -> void:
 			return
 
 	var dash_mult := (1.22 if speed_boost_timer > 0.0 else 1.0) * (1.35 if (speed_boost_timer > 0.0 and CombatDirector.is_reward_bullet_time_active()) else 1.0)
-	velocity.x = float(_dash_dir) * DASH_SPEED * dash_mult
+	if absf(_dash_dir_z) > 0.25 and _dash_input_x == 0:
+		velocity.x = float(_dash_dir) * DASH_SPEED * 0.22 * dash_mult
+		depth_vel = signf(_dash_dir_z) * DepthPlane.PLAYER_DASH_DEPTH_SPEED * dash_mult
+	elif absf(_dash_dir_z) > 0.25 and _dash_input_x != 0:
+		velocity.x = float(_dash_dir) * DASH_SPEED * 0.85 * dash_mult
+		depth_vel = signf(_dash_dir_z) * DepthPlane.PLAYER_DASH_DEPTH_SPEED * 0.72 * dash_mult
+	else:
+		velocity.x = float(_dash_dir) * DASH_SPEED * dash_mult
+		depth_vel = 0.0
 	velocity.y = 0.0
 	animator.set_squash_stretch(1.26, 0.80, runtime.facing)
 	animator.set_lean_angle(0.24 * float(runtime.facing))
@@ -994,11 +1085,12 @@ func _tick_dash(delta: float) -> void:
 		for p_child: Node in prop_container.get_children():
 			if p_child is BreakableProp:
 				var prop := p_child as BreakableProp
-				if not prop.broken and prop.prop_kind == BreakableProp.PropKind.SHOJI_SCREEN and dash_rect.intersects(prop.get_world_rect()):
+				if not prop.broken and prop.prop_kind == BreakableProp.PropKind.SHOJI_SCREEN and DepthPlane.rects_hit_25d(dash_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
 					prop.take_hit(1, _dash_dir)
 
 	# Path 3 Rapid Poise-Break: dashing THROUGH an enemy exposes their back for 45f (2.0x poise damage!)
 	if enemy_container != null:
+		var my_plane_y := get_plane_y()
 		for child: Node in enemy_container.get_children():
 			if not (child is EnemyController):
 				continue
@@ -1007,18 +1099,20 @@ func _tick_dash(delta: float) -> void:
 				continue
 			var crossed := (_dash_dir > 0 and _dash_start_x < enemy.global_position.x and global_position.x >= enemy.global_position.x + 12.0) \
 				or (_dash_dir < 0 and _dash_start_x > enemy.global_position.x and global_position.x <= enemy.global_position.x - 12.0)
-			if crossed and absf(global_position.y - enemy.global_position.y) <= 110.0:
+			if crossed and DepthPlane.within_depth(depth_z, enemy.depth_z, DepthPlane.Z_HIT_BAND + 12.0) and absf(my_plane_y - enemy.get_plane_y()) <= 110.0:
 				_dash_exposed_ids[enemy.get_instance_id()] = true
 				enemy.mark_back_exposed(75 if ProgressionManager.has_keystone(&"node_shadow_4") else 45)
 
 	if _state_frame >= DASH_TOTAL_FRAMES:
 		velocity.x *= 0.35
+		depth_vel *= 0.35
 		animator.reset_transform_scale(runtime.facing)
 		_return_to_locomotion()
 
 
-func _tick_perfect_dodge_window(delta: float, move_vec: Vector2) -> void:
+func _tick_perfect_dodge_window(delta: float, move_vec: Vector2, move_z: float) -> void:
 	velocity.x = move_toward(velocity.x, move_vec.x * 240.0, 1800.0 * delta)
+	depth_vel = move_toward(depth_vel, move_z * 140.0, 1800.0 * delta)
 	if not runtime.is_grounded:
 		velocity.y = minf(velocity.y + GRAVITY * 0.35 * delta, MAX_FALL_SPEED)
 
@@ -1038,15 +1132,19 @@ func _tick_perfect_dodge_window(delta: float, move_vec: Vector2) -> void:
 			if absf(dx) > 6.0:
 				runtime.facing = 1 if dx >= 0.0 else -1
 				animator.set_facing(runtime.facing)
-			# Auto-snap into sweet-spot slash distance so Perfect Dodge Counter NEVER whiffs at mid-range!
+			# Auto-snap into sweet-spot slash distance (X & Z) so Perfect Dodge Counter NEVER whiffs at mid-range!
+			var target_z := DepthPlane.get_depth_z(_perfect_dodge_target)
 			var dist_x := absf(dx)
-			if dist_x > 78.0 and dist_x <= 340.0:
+			if (dist_x > 78.0 and dist_x <= 340.0) or absf(target_z - depth_z) > 12.0:
 				var from_pos := global_position
-				var approach_side := -1.0 if dx >= 0.0 else 1.0
-				var snap_x := clampf(_perfect_dodge_target.global_position.x + approach_side * 66.0, -arena_half_width + 36.0, arena_half_width - 36.0)
-				global_position.x = snap_x
-				if absf(_perfect_dodge_target.global_position.y - global_position.y) <= 130.0 and not runtime.is_grounded:
-					global_position.y = minf(_perfect_dodge_target.global_position.y, CombatArena.FLOOR_Y - 10.0)
+				if dist_x > 78.0 and dist_x <= 340.0:
+					var approach_side := -1.0 if dx >= 0.0 else 1.0
+					var snap_x := clampf(_perfect_dodge_target.global_position.x + approach_side * 66.0, -arena_half_width + 36.0, arena_half_width - 36.0)
+					global_position.x = snap_x
+				set_depth_z(target_z)
+				var target_plane_y := DepthPlane.get_plane_y(_perfect_dodge_target)
+				if absf(target_plane_y - get_plane_y()) <= 130.0 and not runtime.is_grounded:
+					global_position.y = minf(target_plane_y, CombatArena.FLOOR_Y - 10.0) + depth_z
 				reset_physics_interpolation()
 				if slash_vfx != null:
 					slash_vfx.spawn_blink_streak(from_pos, global_position, Color(0.32, 0.96, 1.0, 0.96))
@@ -1078,6 +1176,7 @@ func _tick_perfect_dodge_window(delta: float, move_vec: Vector2) -> void:
 
 func _tick_hurt(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 1100.0 * delta)
+	depth_vel = move_toward(depth_vel, 0.0, 1400.0 * delta)
 	if not runtime.is_grounded:
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
 	runtime.hitstun_frames -= 1
@@ -1281,13 +1380,17 @@ func _trigger_breaker_poise_shockwave(origin: Vector2, primary: EnemyController)
 	wave_eff.ground_knockback = Vector2(160.0, -180.0)
 	wave_eff.air_knockback = Vector2(140.0, -210.0)
 	wave_eff.hit_flash_frames = 2
+	var origin_z := primary.depth_z if primary != null else depth_z
+	var origin_plane_y := origin.y - origin_z
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController) or child == primary:
 			continue
 		var other := child as EnemyController
 		if other.state == EnemyController.State.DEAD:
 			continue
-		if absf(other.global_position.x - origin.x) <= 185.0 and absf(other.global_position.y - origin.y) <= 115.0:
+		if DepthPlane.within_depth(other.depth_z, origin_z, DepthPlane.Z_AOE_BAND) \
+			and absf(other.global_position.x - origin.x) <= 185.0 \
+			and absf(other.get_plane_y() - origin_plane_y) <= 115.0:
 			var push_dir := 1 if other.global_position.x >= origin.x else -1
 			var out := other.receive_hit(wave_eff, push_dir, &"keystone_breaker_shockwave", origin)
 			_emit_keystone_hit_feedback(other, out, other.global_position + Vector2(0.0, -52.0), push_dir, &"heavy")
@@ -1308,13 +1411,16 @@ func _trigger_aerial_twin_flame_burst() -> void:
 	flame_eff.ground_knockback = Vector2(180.0, -240.0)
 	flame_eff.air_knockback = Vector2(160.0, -280.0)
 	flame_eff.hit_flash_frames = 3
+	var my_plane_y := get_plane_y()
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
 		var e := child as EnemyController
 		if e.state == EnemyController.State.DEAD:
 			continue
-		if absf(e.global_position.x - global_position.x) <= 215.0 and absf(e.global_position.y - global_position.y) <= 120.0:
+		if DepthPlane.within_depth(e.depth_z, depth_z, DepthPlane.Z_AOE_BAND) \
+			and absf(e.global_position.x - global_position.x) <= 215.0 \
+			and absf(e.get_plane_y() - my_plane_y) <= 120.0:
 			var push_dir := 1 if e.global_position.x >= global_position.x else -1
 			var out := e.receive_hit(flame_eff, push_dir, &"keystone_aerial_flames", global_position)
 			_emit_keystone_hit_feedback(e, out, e.global_position + Vector2(0.0, -52.0), push_dir, &"slam")
@@ -1495,6 +1601,7 @@ func _execute_quick_item(entry: InputBuffer.Entry) -> bool:
 			ultimate_gauge = clampf(ultimate_gauge + 30.0, 0.0, 100.0)
 			velocity.y = minf(velocity.y, -420.0)
 			runtime.is_grounded = false
+			_grounded_25d = false
 			_spawn_boss_item_plumes()
 		&"item_boss_crimson_seal":
 			# Boss Relic (Swordmaster): +65 Resolve + 0.48s Bullet-Time + 12s Fire Whetstone!
@@ -1519,6 +1626,7 @@ func _spawn_boss_item_plumes() -> void:
 		dart.custom_reflected_damage = 16
 		dart.custom_reflected_poise = 22
 		dart.velocity = base_dir.rotated(ang) * 800.0
+		dart.depth_z = depth_z
 		dart.target_player = self
 		dart.enemy_container = enemy_container
 		dart.prop_container = prop_container
@@ -1573,6 +1681,7 @@ func _execute_ultimate_special_onset(ult_id: StringName) -> void:
 				global_position.y -= 24.0
 				velocity.y = -480.0
 				runtime.is_grounded = false
+				_grounded_25d = false
 			_spawn_kite_feather_volley()
 		&"ult_boss_swordmaster":
 			# Signature Swordmaster boss ultimate: crimson blood-moon tide + brief cinematic slow-mo + 3 cross-cuts!
@@ -1596,6 +1705,7 @@ func _spawn_kite_feather_volley() -> void:
 		dart.custom_reflected_damage = 14
 		dart.custom_reflected_poise = 18
 		dart.velocity = base_dir.rotated(ang) * 760.0
+		dart.depth_z = depth_z
 		dart.target_player = self
 		dart.enemy_container = enemy_container
 		dart.prop_container = prop_container
@@ -1620,13 +1730,16 @@ func _trigger_meteor_land_shockwave(move_id: StringName = &"ult_boss_kite") -> v
 	aoe_eff.ground_knockback = Vector2(180.0, -320.0)
 	aoe_eff.air_knockback = Vector2(160.0, -360.0)
 	var label := "苍穹羽岚·裂地冲击" if move_id == &"ult_boss_kite" else "天降·陨星震波"
+	var my_plane_y := get_plane_y()
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
 		var e := child as EnemyController
 		if e.state == EnemyController.State.DEAD:
 			continue
-		if absf(e.global_position.x - global_position.x) <= 240.0 and absf(e.global_position.y - global_position.y) <= 135.0:
+		if DepthPlane.within_depth(e.depth_z, depth_z, DepthPlane.Z_AOE_BAND) \
+			and absf(e.global_position.x - global_position.x) <= 240.0 \
+			and absf(e.get_plane_y() - my_plane_y) <= 135.0:
 			var dir := 1 if e.global_position.x >= global_position.x else -1
 			var out := e.receive_hit(aoe_eff, dir, move_id, global_position)
 			if not bool(out.get("ignored", false)):
@@ -1640,6 +1753,7 @@ func _can_jump() -> bool:
 func _start_jump() -> void:
 	velocity.y = JUMP_VELOCITY
 	runtime.is_grounded = false
+	_grounded_25d = false
 	_coyote_frames = 0
 	state = State.JUMP_RISE
 	_state_frame = 0
@@ -1653,6 +1767,7 @@ func _start_double_jump() -> void:
 	runtime.air_jumps_remaining = maxi(0, runtime.air_jumps_remaining - 1)
 	velocity.y = -610.0
 	runtime.is_grounded = false
+	_grounded_25d = false
 	_coyote_frames = 0
 	_double_jump_spin_frames = 14
 	state = State.JUMP_RISE
@@ -1672,6 +1787,7 @@ func _start_platform_drop_through() -> void:
 	global_position.y += 3.0
 	velocity.y = 140.0
 	runtime.is_grounded = false
+	_grounded_25d = false
 	_coyote_frames = 0
 	state = State.AIR_FALL
 	_state_frame = 0
@@ -1683,6 +1799,7 @@ func _start_launch_chase() -> void:
 	velocity.y = LAUNCH_CHASE_VELOCITY
 	velocity.x = float(runtime.facing) * 155.0
 	runtime.is_grounded = false
+	_grounded_25d = false
 	runtime.air_combo_used = false
 	_coyote_frames = 0
 	state = State.JUMP_RISE
@@ -1752,14 +1869,17 @@ func _can_dash() -> bool:
 func _try_enemy_step_stomp() -> bool:
 	if enemy_container == null:
 		return false
+	var my_plane_y := get_plane_y()
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
 		var enemy := child as EnemyController
 		if enemy.state == EnemyController.State.DEAD:
 			continue
+		if not DepthPlane.within_depth(depth_z, enemy.depth_z, 46.0):
+			continue
 		var dx := absf(enemy.global_position.x - global_position.x)
-		var dy := enemy.global_position.y - global_position.y # positive when player is above enemy feet
+		var dy := enemy.get_plane_y() - my_plane_y # positive when player is above enemy feet
 		if dx <= 78.0 and dy >= 10.0 and dy <= 155.0:
 			var stomp_eff := HitEffectData.new()
 			stomp_eff.damage = 10
@@ -1775,6 +1895,7 @@ func _try_enemy_step_stomp() -> bool:
 
 			velocity.y = -585.0
 			runtime.is_grounded = false
+			_grounded_25d = false
 			_refresh_air_actions()
 			runtime.air_combo_used = false
 			runtime.invuln_frames = maxi(runtime.invuln_frames, 6)
@@ -1797,6 +1918,7 @@ func _try_air_blink_chase() -> bool:
 		return false
 	var best: EnemyController = null
 	var best_dist := 390.0
+	var my_plane_y := get_plane_y()
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
@@ -1809,10 +1931,10 @@ func _try_air_blink_chase() -> bool:
 			EnemyController.State.GROUND_BOUNCE,
 		] or (enemy.runtime.max_poise > 0 and enemy.runtime.poise_broken_frames > 0) \
 			or enemy.is_air_chase_target() \
-			or (enemy.archetype == EnemyController.Archetype.BOW_ASHIGARU and enemy.global_position.y < CombatArena.FLOOR_Y - 40.0)
+			or (enemy.archetype == EnemyController.Archetype.BOW_ASHIGARU and enemy.get_plane_y() < CombatArena.FLOOR_Y - 40.0)
 		if not chaseable:
 			continue
-		var d := global_position.distance_to(enemy.global_position)
+		var d := Vector3(enemy.global_position.x - global_position.x, enemy.get_plane_y() - my_plane_y, enemy.depth_z - depth_z).length()
 		if d > 86.0 and d < best_dist:
 			best_dist = d
 			best = enemy
@@ -1822,7 +1944,8 @@ func _try_air_blink_chase() -> bool:
 	var from_pos := global_position
 	var side := -1 if best.global_position.x >= from_pos.x else 1
 	var target_x := clampf(best.global_position.x + float(side) * 58.0, -arena_half_width + 36.0, arena_half_width - 36.0)
-	var target_y := minf(best.global_position.y, CombatArena.FLOOR_Y - 12.0)
+	set_depth_z(best.depth_z)
+	var target_y := minf(best.get_plane_y(), CombatArena.FLOOR_Y - 12.0) + depth_z
 
 	runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
 	_consume_dodge_charge()
@@ -1838,6 +1961,10 @@ func _try_air_blink_chase() -> bool:
 		weapon_trail.break_chain()
 	global_position = Vector2(target_x, target_y)
 	velocity = Vector2(float(runtime.facing) * 90.0, -140.0)
+	depth_vel = 0.0
+	runtime.is_grounded = false
+	_grounded_25d = false
+	z_index = DepthPlane.actor_z_index(depth_z)
 	reset_physics_interpolation()
 	state = State.JUMP_RISE
 	_state_frame = 0
@@ -1847,7 +1974,7 @@ func _try_air_blink_chase() -> bool:
 	return true
 
 
-func _start_dash(input_dir_x: int) -> void:
+func _start_dash(input_dir_x: int, input_dir_z: float = 0.0) -> void:
 	if not runtime.is_grounded:
 		runtime.air_dash_remaining = maxi(0, runtime.air_dash_remaining - 1)
 	_consume_dodge_charge()
@@ -1855,6 +1982,8 @@ func _start_dash(input_dir_x: int) -> void:
 		runtime.facing = input_dir_x
 		animator.set_facing(runtime.facing)
 	_dash_dir = runtime.facing
+	_dash_input_x = input_dir_x
+	_dash_dir_z = input_dir_z if absf(input_dir_z) > 0.25 else 0.0
 	_dash_start_x = global_position.x
 	_dash_exposed_ids.clear()
 	_dash_cooldown_frames = 12
@@ -1893,14 +2022,17 @@ func _find_nearest_enemy_in_front(max_dist: float) -> EnemyController:
 		return null
 	var best: EnemyController = null
 	var best_dist := max_dist
+	var my_plane_y := get_plane_y()
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController):
 			continue
 		var e := child as EnemyController
 		if e.state == EnemyController.State.DEAD:
 			continue
+		if not DepthPlane.within_depth(e.depth_z, depth_z, DepthPlane.Z_AOE_BAND):
+			continue
 		var dx := (e.global_position.x - global_position.x) * float(runtime.facing)
-		var dy := absf(e.global_position.y - global_position.y)
+		var dy := absf(e.get_plane_y() - my_plane_y)
 		if dx >= -24.0 and dx <= best_dist and dy <= 160.0:
 			best_dist = dx
 			best = e
@@ -1929,7 +2061,8 @@ func try_clash_enemy_attack(enemy: EnemyController, enemy_rect: Rect2) -> bool:
 	if enemy is ChapterBoss and absf(enemy.global_position.x - global_position.x) > 165:
 		return false
 	var clash_rect := hitbox.get_world_rect() if hitbox.active else Rect2(global_position + Vector2(float(runtime.facing) * 32.0 - 52.0, -96.0), Vector2(104.0, 92.0))
-	if not clash_rect.intersects(enemy_rect):
+	var clash_band := DepthPlane.Z_FULL_LANE_BAND if (enemy is ChapterBoss and (enemy as ChapterBoss).move == ChapterBoss.Move.MOON) else DepthPlane.Z_DEFLECT_BAND
+	if not DepthPlane.rects_hit_25d(clash_rect, depth_z, enemy_rect, enemy.depth_z, clash_band):
 		return false
 	if not CombatDirector.hit_registry.register_hit(
 		get_instance_id(),
@@ -1959,7 +2092,7 @@ func try_clash_enemy_attack(enemy: EnemyController, enemy_rect: Rect2) -> bool:
 func try_deflect_projectile(proj: Projectile) -> bool:
 	if proj == null or proj.reflected_by_player or not hitbox.active:
 		return false
-	if not hitbox.get_world_rect().grow(12.0).intersects(proj.get_world_rect()):
+	if not DepthPlane.rects_hit_25d(hitbox.get_world_rect().grow(12.0), depth_z, proj.get_world_rect(), proj.depth_z, DepthPlane.Z_DEFLECT_BAND):
 		return false
 	if not proj.deflect_by_player(self):
 		return false
@@ -1994,6 +2127,7 @@ func _resolve_active_hitbox() -> void:
 	if not hitbox.active or hitbox.current_effect == null or enemy_container == null:
 		return
 	var attack_rect := hitbox.get_world_rect()
+	var hit_z_band := DepthPlane.Z_AOE_BAND if (current_move != null and current_move.category in [MoveData.MoveCategory.AIR_SLAM, MoveData.MoveCategory.ACTIVE_SKILL]) else DepthPlane.Z_HIT_BAND
 
 	# Katana Projectile Slash-Deflect (斩矢弹返): reflect incoming enemy arrows/darts back as lethal bolts!
 	if projectile_container != null:
@@ -2015,7 +2149,7 @@ func _resolve_active_hitbox() -> void:
 		var allow_otg := hitbox.current_effect.hits_otg and enemy.state in [EnemyController.State.KNOCKDOWN, EnemyController.State.GROUND_BOUNCE]
 		if not enemy.hurtbox.monitorable and not allow_otg:
 			continue
-		if not attack_rect.intersects(enemy.hurtbox.get_world_rect()):
+		if not DepthPlane.rects_hit_25d(attack_rect, depth_z, enemy.hurtbox.get_world_rect(), enemy.depth_z, hit_z_band):
 			continue
 		if not CombatDirector.hit_registry.register_hit(
 			get_instance_id(),
@@ -2087,7 +2221,7 @@ func _resolve_active_hitbox() -> void:
 			if not (p_child is BreakableProp):
 				continue
 			var prop := p_child as BreakableProp
-			if prop.broken or not attack_rect.intersects(prop.get_world_rect()):
+			if prop.broken or not DepthPlane.rects_hit_25d(attack_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
 				continue
 			if not CombatDirector.hit_registry.register_hit(
 				get_instance_id(),
@@ -2126,7 +2260,8 @@ func _resolve_perfect_dodge_sensor() -> void:
 		elif enemy.state == EnemyController.State.ATTACK_TELEGRAPH and not enemy._ranged_shot_queued and enemy._state_frame >= maxi(1, enemy.telegraph_frames - 8):
 			threat_rect = enemy.get_upcoming_attack_rect()
 			can_dodge_swing = true
-		if not can_dodge_swing or not sensor_rect.intersects(threat_rect):
+		var dodge_band := DepthPlane.Z_FULL_LANE_BAND if (enemy is ChapterBoss and (enemy as ChapterBoss).move == ChapterBoss.Move.MOON) else DepthPlane.Z_DEFLECT_BAND
+		if not can_dodge_swing or not DepthPlane.rects_hit_25d(sensor_rect, depth_z, threat_rect, enemy.depth_z, dodge_band):
 			continue
 		var swing_id := enemy.hitbox.attack_instance_id if enemy.hitbox.active else enemy.runtime.active_attack_instance_id
 		if not CombatDirector.hit_registry.register_perfect_dodge(enemy.get_instance_id(), swing_id):
@@ -2153,7 +2288,7 @@ func _resolve_perfect_dodge_sensor() -> void:
 			if not (p_child is Projectile):
 				continue
 			var proj := p_child as Projectile
-			if proj.dodged_by_player or not sensor_rect.intersects(proj.get_world_rect()):
+			if proj.dodged_by_player or not DepthPlane.rects_hit_25d(sensor_rect, depth_z, proj.get_world_rect(), proj.depth_z, DepthPlane.Z_DEFLECT_BAND):
 				continue
 			trigger_perfect_dodge_from_projectile(proj)
 			return
@@ -2183,15 +2318,18 @@ func trigger_perfect_dodge_from_projectile(proj: Projectile) -> void:
 ## M1 Thorson Ledge Corner Correction: if player apex grazes within <= 12px below a one-way
 ## platform top edge and within +/-14px of its outer rim, smoothly lift onto the platform!
 func _apply_ledge_corner_correction() -> void:
-	if is_on_floor() or _drop_through_frames > 0 or state not in [State.JUMP_RISE, State.AIR_FALL]:
+	if _grounded_25d or _drop_through_frames > 0 or state not in [State.JUMP_RISE, State.AIR_FALL]:
+		return
+	if not DepthPlane.is_in_platform_z(depth_z):
 		return
 	if velocity.y < -130.0 or velocity.y > 90.0:
 		return
+	var plane_y := get_plane_y()
 	for plat: Dictionary in active_platforms:
 		var px: float = float(plat.get("x", 0.0))
 		var py: float = float(plat.get("y", 442.0))
 		var half_w: float = float(plat.get("width", 210.0)) * 0.5
-		var dy := global_position.y - py
+		var dy := plane_y - py
 		if dy <= 0.0 or dy > 12.0:
 			continue
 		var left_edge := px - half_w
@@ -2199,12 +2337,13 @@ func _apply_ledge_corner_correction() -> void:
 		var near_left := global_position.x >= left_edge - 14.0 and global_position.x <= left_edge + 18.0
 		var near_right := global_position.x >= right_edge - 18.0 and global_position.x <= right_edge + 14.0
 		if near_left or near_right:
-			global_position.y = py
+			global_position.y = py + depth_z
 			if near_left and global_position.x < left_edge + 4.0:
 				global_position.x = left_edge + 4.0
 			elif near_right and global_position.x > right_edge - 4.0:
 				global_position.x = right_edge - 4.0
 			velocity.y = 0.0
+			_grounded_25d = true
 			_corner_snapped_this_frame = true
 			return
 
@@ -2221,10 +2360,11 @@ func _resolve_bamboo_springs() -> void:
 		var prop := p_child as BreakableProp
 		if prop.prop_kind != BreakableProp.PropKind.BAMBOO_SPRING or prop.spring_cooldown_frames > 0:
 			continue
-		if feet_rect.intersects(prop.get_world_rect()) and velocity.y >= -60.0:
+		if DepthPlane.rects_hit_25d(feet_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND) and velocity.y >= -60.0:
 			if prop.trigger_spring(self):
 				velocity.y = -980.0
 				runtime.is_grounded = false
+				_grounded_25d = false
 				_refresh_air_actions()
 				runtime.air_combo_used = false
 				_coyote_frames = 0

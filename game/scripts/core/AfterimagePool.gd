@@ -35,6 +35,8 @@ func _ready() -> void:
 		slot.sprite.centered = true
 		slot.sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		slot.sprite.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		slot.sprite.z_as_relative = false
+		slot.sprite.z_index = DepthPlane.BASE_Z_INDEX - 1
 		slot.sprite.material = _ghost_material
 		add_child(slot.sprite)
 		_slots.append(slot)
@@ -50,9 +52,17 @@ func spawn_ghost(source_sprite: Sprite2D, tint: Color = Color(0.22, 0.95, 1.0, 0
 	slot.sprite.vframes = source_sprite.vframes
 	slot.sprite.frame = source_sprite.frame
 	var gpos := source_sprite.global_position
-	var max_y := 488.0 if absf(source_sprite.global_rotation) > 0.25 else 504.0
+	var max_y := (488.0 + DepthPlane.MAX_Z) if absf(source_sprite.global_rotation) > 0.25 else (504.0 + DepthPlane.MAX_Z)
 	gpos.y = minf(gpos.y, max_y) # Keep normal and spinning ghosts cleanly above dojo floor highlight
 	slot.sprite.global_position = gpos
+	var actor_z := DepthPlane.BASE_Z_INDEX
+	var p := source_sprite.get_parent()
+	while p != null:
+		if p is PlayerController or p is EnemyController:
+			actor_z = (p as CanvasItem).z_index
+			break
+		p = p.get_parent()
+	slot.sprite.z_index = clampi(actor_z - 1, 10, 200)
 	slot.sprite.global_rotation = source_sprite.global_rotation
 	slot.sprite.scale = source_sprite.global_scale
 	slot.base_scale = source_sprite.global_scale

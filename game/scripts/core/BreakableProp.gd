@@ -30,6 +30,7 @@ var max_hp: int = 2
 var hp: int = 2
 var broken: bool = false
 var spring_cooldown_frames: int = 0
+var depth_z: float = 0.0
 
 var _prop_width: float = PROP_WIDTH
 var _prop_height: float = PROP_HEIGHT
@@ -42,13 +43,14 @@ var _custom_tex: Texture2D = null
 
 
 func _ready() -> void:
-	z_index = -1
+	depth_z = DepthPlane.clamp_z(depth_z)
+	z_index = DepthPlane.actor_z_index(depth_z) - 1
 	texture_filter = TEXTURE_FILTER_NEAREST
 	_phase_offset = fposmod(position.x * 0.017, TAU)
 	_light.texture = GLOW
 	_light.shadow_enabled = false
 	_light.range_z_min = -10
-	_light.range_z_max = 1
+	_light.range_z_max = 220
 	add_child(_light)
 	configure_kind(prop_kind)
 

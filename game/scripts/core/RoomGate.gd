@@ -22,7 +22,7 @@ var _light := PointLight2D.new()
 
 
 func _ready() -> void:
-	z_index = 6
+	z_index = DepthPlane.BASE_Z_INDEX
 	texture_filter = TEXTURE_FILTER_NEAREST
 	if ResourceLoader.exists("res://assets/arena/seal_gate.png"):
 		var res := load("res://assets/arena/seal_gate.png")
@@ -34,9 +34,9 @@ func _ready() -> void:
 	_body.collision_mask = 0
 	_shape = CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	rect.size = Vector2(36.0, 420.0)
+	rect.size = Vector2(36.0, 560.0)
 	_shape.shape = rect
-	_shape.position = Vector2(0.0, -210.0)
+	_shape.position = Vector2(0.0, -180.0)
 	_shape.disabled = not locked
 	_body.add_child(_shape)
 	add_child(_body)
@@ -46,7 +46,7 @@ func _ready() -> void:
 	_light.position = Vector2(0.0, -140.0)
 	_light.shadow_enabled = false
 	_light.range_z_min = -10
-	_light.range_z_max = 10
+	_light.range_z_max = 220
 	add_child(_light)
 	_sync_light()
 
@@ -101,6 +101,8 @@ func _draw() -> void:
 	if _lock_anim > 0.02:
 		var h := 204.0 * _lock_anim
 		var pulse := 0.78 + 0.22 * sin(_time * 8.5)
+		draw_rect(Rect2(-5.0, DepthPlane.MIN_Z, 10.0, DepthPlane.MAX_Z - DepthPlane.MIN_Z), Color(1.0, 0.44, 0.18, 0.26 * _lock_anim * pulse), true)
+		draw_line(Vector2(0.0, DepthPlane.MIN_Z), Vector2(0.0, DepthPlane.MAX_Z), Color(1.0, 0.86, 0.42, 0.72 * _lock_anim * pulse), 2.2)
 		draw_texture_rect(GLOW, Rect2(-52.0, -h - 24.0, 104.0, h + 40.0), false, Color(0.92, 0.36, 0.16, 0.34 * _lock_anim * pulse))
 		draw_texture_rect(GLOW, Rect2(-22.0, -h - 10.0, 44.0, h + 16.0), false, Color(1.0, 0.76, 0.32, 0.28 * _lock_anim * pulse))
 		var fp_cw := float(FLAME_PILLAR_TEX.get_width()) / 3.0

@@ -23,6 +23,8 @@ static var _tex_cache: Dictionary = {}
 
 var kind: Kind = Kind.ARROW
 var velocity: Vector2 = Vector2.ZERO
+var depth_z: float = 0.0
+var depth_vel: float = 0.0
 var damage: int = 12
 var owner_enemy: Node = null
 var attack_instance_id: int = 0
@@ -57,7 +59,8 @@ static func _get_sheet(key: StringName) -> Texture2D:
 
 
 func _ready() -> void:
-	z_index = 14
+	depth_z = DepthPlane.clamp_z(depth_z)
+	z_index = DepthPlane.actor_z_index(depth_z)
 	texture_filter = TEXTURE_FILTER_NEAREST
 	collision_layer = 1 << 6 # Layer 7: EnemyHitbox
 	collision_mask = (1 << 0) | (1 << 3) | (1 << 7) # WorldStatic | PlayerHurtbox | DodgeSensor
@@ -92,14 +95,25 @@ func deflect_by_player(player: PlayerController) -> bool:
 	dodged_by_player = true
 	target_player = player
 	_age_frames = 0
+	var prev_plane_y := global_position.y - depth_z
+	depth_z = DepthPlane.clamp_z(player.depth_z)
+	global_position.y = prev_plane_y + depth_z
+	depth_vel = 0.0
+	z_index = DepthPlane.actor_z_index(depth_z)
 	var spd := maxf(velocity.length() * 1.45, 780.0)
 	var ret_dir := -velocity.normalized()
 	if ret_dir.length_squared() < 0.01:
 		ret_dir = Vector2(float(player.runtime.facing), 0.0)
 	if is_instance_valid(owner_enemy) and owner_enemy is Node2D:
-		var to_owner := ((owner_enemy as Node2D).global_position + Vector2(0.0, -52.0) - global_position).normalized()
-		if to_owner.length_squared() > 0.01:
-			ret_dir = ret_dir.lerp(to_owner, 0.72).normalized()
+		var owner_n := owner_enemy as Node2D
+		var owner_z := DepthPlane.get_depth_z(owner_n)
+		var owner_plane := Vector2(owner_n.global_position.x, DepthPlane.get_plane_y(owner_n) - 52.0)
+		var my_plane := Vector2(global_position.x, global_position.y - depth_z)
+		var to_owner_vec := owner_plane - my_plane
+		if to_owner_vec.length_squared() > 0.01:
+			ret_dir = ret_dir.lerp(to_owner_vec.normalized(), 0.72).normalized()
+			var flight_t := clampf(to_owner_vec.length() / maxf(1.0, spd), 0.08, 1.0)
+			depth_vel = clampf((owner_z - depth_z) / flight_t, -420.0, 420.0)
 	velocity = ret_dir * spd
 	queue_redraw()
 	return true
@@ -110,12 +124,17 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_age_frames += 1
-	global_position += velocity * delta
+	var prev_z := depth_z
+	depth_z = DepthPlane.clamp_z(depth_z + depth_vel * delta)
+	var dz_applied := depth_z - prev_z
+	global_position += velocity * delta + Vector2(0.0, dz_applied)
+	z_index = DepthPlane.actor_z_index(depth_z)
+	var plane_y := global_position.y - depth_z
 
 	if _age_frames >= max_lifetime_frames \
 		or absf(global_position.x) > arena_half_width + 32.0 \
-		or global_position.y >= CombatArena.FLOOR_Y + 6.0 \
-		or global_position.y < -420.0:
+		or plane_y >= CombatArena.FLOOR_Y + 6.0 \
+		or plane_y < -420.0:
 		_impact_and_free(false)
 		return
 
@@ -129,7 +148,7 @@ func _physics_process(delta: float) -> void:
 			var prop := child as BreakableProp
 			if prop.broken or not prop.blocks_projectiles():
 				continue
-			if my_rect.intersects(prop.get_world_rect()):
+			if DepthPlane.rects_hit_25d(my_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
 				var dir := 1 if velocity.x >= 0.0 else -1
 				prop.take_hit(1, dir)
 				_impact_and_free(true)
@@ -144,7 +163,7 @@ func _physics_process(delta: float) -> void:
 				var enemy := child as EnemyController
 				if enemy.state == EnemyController.State.DEAD or enemy.hurtbox == null:
 					continue
-				if my_rect.intersects(enemy.hurtbox.get_world_rect()):
+				if DepthPlane.rects_hit_25d(my_rect, depth_z, enemy.hurtbox.get_world_rect(), enemy.depth_z, DepthPlane.Z_PROJECTILE_BAND + 10.0):
 					var r_eff := HitEffectData.new()
 					r_eff.damage = custom_reflected_damage if custom_reflected_damage > 0 else (48 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 38)
 					r_eff.poise_damage = custom_reflected_poise if custom_reflected_poise > 0 else (56 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 45)
@@ -174,11 +193,11 @@ func _physics_process(delta: float) -> void:
 			return
 		if target_player.runtime.perfect_dodge_window_frames > 0:
 			var d_rect := Rect2(target_player.global_position + Vector2(-39.0, -110.0), Vector2(78.0, 110.0))
-			if my_rect.intersects(d_rect):
+			if DepthPlane.rects_hit_25d(my_rect, depth_z, d_rect, target_player.depth_z, DepthPlane.Z_DEFLECT_BAND):
 				target_player.trigger_perfect_dodge_from_projectile(self)
 				return
 		if target_player.hurtbox != null and target_player.hurtbox.monitorable:
-			if my_rect.intersects(target_player.hurtbox.get_world_rect()):
+			if DepthPlane.rects_hit_25d(my_rect, depth_z, target_player.hurtbox.get_world_rect(), target_player.depth_z, DepthPlane.Z_PROJECTILE_BAND):
 				var eff := HitEffectData.new()
 				eff.damage = damage
 				eff.hitstun_frames = 14 if kind in [Kind.EMBER_ORB, Kind.MOON_WAVE] else 12

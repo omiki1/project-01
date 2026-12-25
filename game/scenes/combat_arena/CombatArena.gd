@@ -71,6 +71,7 @@ var _room_wave_index: int = 0
 var _room_wave_delay_sec: float = 0.0
 var _room_transition_sent: bool = false
 var _current_half_width: float = ARENA_HALF_WIDTH
+var plane_bounds := DepthPlane.ArenaBounds.new()
 
 # 独立首领再战模式（三圣连战 / 单挑重温），与首章进度、机关补给和检查点解耦。
 var boss_rush_active: bool = false
@@ -136,6 +137,7 @@ func _ready() -> void:
 	player.prop_container = prop_container
 	player.active_platforms = _default_platforms()
 	player.arena_half_width = ARENA_HALF_WIDTH
+	player.plane_bounds = plane_bounds
 	add_child(player)
 
 	# Mount ProjectileContainer AFTER Player so dash/dodge input resolves before enemy projectiles on the same 60Hz tick!
@@ -254,7 +256,9 @@ func _build_default_props() -> void:
 	for px: float in PROP_XS:
 		var prop := BreakableProp.new()
 		prop.prop_kind = BreakableProp.PropKind.LANTERN_PILLAR
-		prop.position = Vector2(px, FLOOR_Y)
+		prop.depth_z = 0.0
+		prop.position = Vector2(px, FLOOR_Y + prop.depth_z)
+		prop.z_index = DepthPlane.actor_z_index(prop.depth_z) - 1
 		prop_container.add_child(prop)
 
 
@@ -263,7 +267,10 @@ func _build_room_props(specs: Array[Dictionary]) -> void:
 	for spec: Dictionary in specs:
 		var prop := BreakableProp.new()
 		prop.prop_kind = int(spec.get("kind", BreakableProp.PropKind.LANTERN_PILLAR)) as BreakableProp.PropKind
-		prop.position = Vector2(float(spec.get("x", 0.0)), float(spec.get("y", FLOOR_Y)))
+		var pz := DepthPlane.clamp_z(float(spec.get("z", 0.0)))
+		prop.depth_z = pz
+		prop.position = Vector2(float(spec.get("x", 0.0)), float(spec.get("y", FLOOR_Y)) + pz)
+		prop.z_index = DepthPlane.actor_z_index(pz) - 1
 		prop_container.add_child(prop)
 
 
@@ -277,6 +284,13 @@ func _reset_breakable_props() -> void:
 
 func _rebuild_world_bounds(half_width: float, platforms: Array[Dictionary], has_gap: bool, gap_start: float, gap_end: float) -> void:
 	_current_half_width = half_width
+	plane_bounds.half_width = half_width
+	plane_bounds.platforms = platforms.duplicate(true)
+	plane_bounds.has_bridge_gap = has_gap
+	plane_bounds.gap_start_x = gap_start
+	plane_bounds.gap_end_x = gap_end
+	plane_bounds.left_gate_x = -half_width + 58.0
+	plane_bounds.right_gate_x = half_width - 58.0
 	_clear_container(world_bounds)
 
 	if has_gap:
@@ -340,6 +354,7 @@ func _setup_room_gates(room: CombatRoomData) -> void:
 	_clear_container(gate_container)
 	left_gate = null
 	right_gate = null
+	plane_bounds.gates_locked = false
 	if room == null:
 		return
 	var has_next := chapter_room_index < chapter_rooms.size() - 1
@@ -354,10 +369,13 @@ func _setup_room_gates(room: CombatRoomData) -> void:
 	right_gate.is_exit = has_next
 	right_gate.locked = false
 	gate_container.add_child(right_gate)
+	plane_bounds.left_gate_x = left_gate.position.x
+	plane_bounds.right_gate_x = right_gate.position.x
 
 
 func _set_room_gates_locked(locked_state: bool) -> void:
 	room_locked = locked_state
+	plane_bounds.gates_locked = locked_state
 	if left_gate != null:
 		left_gate.set_locked(locked_state)
 	if right_gate != null:
@@ -444,10 +462,12 @@ func _tick_chapter_room() -> void:
 	if player.state == PlayerController.State.DEAD:
 		return
 	# Soft recovery on C1 broken bridge gap (non-lethal -10 HP mercy teleport to deck lip)
-	if current_room.has_bridge_gap and player.state != PlayerController.State.DEAD and player.global_position.y > FLOOR_Y + 92.0:
+	if current_room.has_bridge_gap and player.state != PlayerController.State.DEAD and DepthPlane.get_plane_y(player) > FLOOR_Y + 92.0:
 		var safe_x := current_room.gap_start_x - 36.0 if player.global_position.x <= (current_room.gap_start_x + current_room.gap_end_x) * 0.5 else current_room.gap_end_x + 36.0
+		player.set_depth_z(0.0)
 		player.global_position = Vector2(safe_x, FLOOR_Y - 6.0)
 		player.velocity = Vector2.ZERO
+		player.depth_vel = 0.0
 		player.runtime.hp = maxi(1, player.runtime.hp - 10)
 		player.reset_physics_interpolation()
 		if floating_text != null:
@@ -491,14 +511,18 @@ func _on_slam_impacted(slammed_enemy: Node, impact_pos: Vector2) -> void:
 	splash.ground_knockback = Vector2(240.0, -140.0)
 	splash.hit_flash_frames = 2
 
+	var impact_z := DepthPlane.get_depth_z(slammed_enemy)
+	var impact_plane_y := impact_pos.y - impact_z
 	for child: Node in enemy_container.get_children():
 		if not (child is EnemyController) or child == slammed_enemy:
 			continue
 		var other := child as EnemyController
 		if other.state == EnemyController.State.DEAD:
 			continue
+		if not DepthPlane.within_depth(other.depth_z, impact_z, DepthPlane.Z_AOE_BAND):
+			continue
 		var dx := other.global_position.x - impact_pos.x
-		var dy := absf(other.global_position.y - impact_pos.y)
+		var dy := absf(other.get_plane_y() - impact_plane_y)
 		if absf(dx) <= SLAM_AOE_RADIUS and dy <= 96.0:
 			var push_dir := 1 if dx >= 0.0 else -1
 			other.receive_hit(splash, push_dir, &"slam_aoe")
@@ -508,16 +532,17 @@ func _on_slam_impacted(slammed_enemy: Node, impact_pos: Vector2) -> void:
 
 func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 	var kind := BreakableProp.PropKind.LANTERN_PILLAR
+	var prop_z := DepthPlane.get_depth_z(prop)
 	if prop is BreakableProp:
 		kind = (prop as BreakableProp).prop_kind
 
 	match kind:
 		BreakableProp.PropKind.OIL_BRAZIER:
-			_spawn_fire(impact_pos.x, HazardZone.Allegiance.NEUTRAL)
+			_spawn_fire(impact_pos.x, HazardZone.Allegiance.NEUTRAL, prop_z)
 			_grant_prop_drop(&"item_oil_gourd", impact_pos)
 			CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2.ZERO)
 			if floating_text != null:
-				floating_text.spawn_text("火油爆燃! 锁死回韧", Vector2(impact_pos.x, FLOOR_Y - 120.0), Vector2(0.0, -48.0), Color(1.0, 0.62, 0.20), 17, 0.82, true)
+				floating_text.spawn_text("火油爆燃! 锁死回韧", Vector2(impact_pos.x, FLOOR_Y + prop_z - 120.0), Vector2(0.0, -48.0), Color(1.0, 0.62, 0.20), 17, 0.82, true)
 			return
 		BreakableProp.PropKind.SHOJI_SCREEN:
 			_grant_prop_drop(&"item_paper_decoy", impact_pos)
@@ -549,7 +574,9 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 		var enemy := child as EnemyController
 		if enemy.state == EnemyController.State.DEAD:
 			continue
-		if absf(enemy.global_position.x - impact_pos.x) <= PROP_SHATTER_RADIUS and absf(enemy.global_position.y - FLOOR_Y) <= 130.0:
+		if DepthPlane.within_depth(enemy.depth_z, prop_z, DepthPlane.Z_AOE_BAND) \
+			and absf(enemy.global_position.x - impact_pos.x) <= PROP_SHATTER_RADIUS \
+			and absf(enemy.get_plane_y() - FLOOR_Y) <= 130.0:
 			var pillar_out := enemy.receive_hit(burst, hit_dir, &"prop_shatter")
 			if bool(pillar_out.get("poise_broken", false)) and (chapter_active or trial_active) and not (enemy is ChapterBoss):
 				_seal_bump(&"pillar_break", 1)
@@ -567,11 +594,12 @@ func _grant_prop_drop(item_id: StringName, world_pos: Vector2) -> void:
 
 
 func _on_boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: StringName) -> void:
+	var z := player.depth_z if player != null else 0.0
 	if kind == &"warden_flames":
-		_spawn_fire(clampf(world_pos.x - 165.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER)
-		_spawn_fire(clampf(world_pos.x + 165.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER)
+		_spawn_fire(clampf(world_pos.x - 165.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER, z)
+		_spawn_fire(clampf(world_pos.x + 165.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER, z)
 	elif kind == &"talisman_fire":
-		_spawn_fire(clampf(world_pos.x + float(facing) * 36.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER)
+		_spawn_fire(clampf(world_pos.x + float(facing) * 36.0, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.PLAYER, z)
 
 
 func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
@@ -628,9 +656,10 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 	if not (boss is ChapterBoss) or boss.get_parent() != enemy_container:
 		return
 	var b := boss as ChapterBoss
+	var b_z := b.depth_z
 	if kind == &"hammer_scorch" or kind == &"charge_trail":
 		for p: Vector2 in positions:
-			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY)
+			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, b_z)
 			if slash_vfx != null:
 				slash_vfx.spawn_slam_pillar(p)
 		return
@@ -639,7 +668,7 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 		CombatDirector.camera_impulse_requested.emit(0.56, 0.04, 0.0, Vector2(0.0, 12.0))
 		if not positions.is_empty():
 			var mid_p: Vector2 = positions[positions.size() >> 1]
-			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY)
+			_spawn_fire(clampf(mid_p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, b_z)
 	else:
 		CombatDirector.camera_impulse_requested.emit(0.52, 0.05, 0.0, Vector2(float(b.runtime.facing) * 10.0, 0.0))
 	var player_vulnerable := player != null and player.state != PlayerController.State.DEAD and player.hurtbox != null and player.hurtbox.monitorable
@@ -653,8 +682,8 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 				slash_vfx.spawn_judgement_burst(p, b.runtime.facing)
 		if hit_triggered or not player_vulnerable:
 			continue
-		var zone_rect := Rect2(p.x - 56.0, FLOOR_Y - 220.0, 112.0, 220.0) if is_magma else Rect2(p.x - 68.0, p.y - 68.0, 136.0, 136.0)
-		if zone_rect.intersects(player_hit_rect):
+		var zone_rect := Rect2(p.x - 56.0, FLOOR_Y + b_z - 220.0, 112.0, 220.0) if is_magma else Rect2(p.x - 68.0, p.y - 68.0, 136.0, 136.0)
+		if DepthPlane.rects_hit_25d(zone_rect, b_z, player_hit_rect, player.depth_z, DepthPlane.Z_AOE_BAND):
 			if CombatDirector.hit_registry.register_hit(b.get_instance_id(), b.runtime.active_attack_instance_id, 7, player.get_instance_id()):
 				var eff := HitEffectData.new()
 				eff.damage = b.attack_damage
@@ -983,6 +1012,7 @@ func _ensure_default_arena_layout() -> void:
 	_reset_room_seal_tracking()
 	current_room = null
 	room_locked = false
+	plane_bounds.gates_locked = false
 	room_cleared = false
 	_room_wave_delay_sec = 0.0
 	_room_transition_sent = false
@@ -1155,8 +1185,10 @@ func _begin_boss_rush_duel(index: int, heal_between: bool = false) -> void:
 		player.runtime.hp = mini(player.runtime.max_hp, before_hp + BOSS_RUSH_HEAL_BETWEEN)
 		if player.runtime.hp > before_hp:
 			CombatDirector.player_healed.emit(player.runtime.hp - before_hp, player.global_position)
+		player.set_depth_z(0.0)
 		player.global_position = PLAYER_SPAWN
 		player.velocity = Vector2.ZERO
+		player.depth_vel = 0.0
 		player.reset_physics_interpolation()
 		ProgressionManager.refill_items(99)
 	_start_duel(boss_rush_queue[boss_rush_index] as ChapterBoss.Kind)
@@ -1245,16 +1277,17 @@ func _on_crimson_phase() -> void:
 	for prop: BreakableProp in prop_container.get_children():
 		if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR:
 			prop.take_hit(prop.hp, -1 if prop.position.x > 0 else 1)
-			_spawn_fire(prop.position.x, HazardZone.Allegiance.ENEMY)
+			_spawn_fire(prop.position.x, HazardZone.Allegiance.ENEMY, prop.depth_z)
 	CombatDirector.camera_impulse_requested.emit(0.68, 0.06, 0, Vector2.ZERO)
 	CombatDirector.wave_status_changed.emit("绯月 · 断潮", "跃上高台避开横斩，引剑圣入火削韧", Color("ff7080"))
 
 
-func _spawn_fire(x: float, allegiance: int) -> void:
+func _spawn_fire(x: float, allegiance: int, z: float = 0.0) -> void:
 	if allegiance not in [HazardZone.Allegiance.PLAYER, HazardZone.Allegiance.NEUTRAL, HazardZone.Allegiance.ENEMY]:
 		return
 	var hz := HazardZone.new()
-	hz.position = Vector2(x, FLOOR_Y)
+	hz.depth_z = DepthPlane.clamp_z(z)
+	hz.position = Vector2(x, FLOOR_Y + hz.depth_z)
 	hz.allegiance = allegiance
 	hz.player = player
 	hz.enemy_container = enemy_container
@@ -1381,7 +1414,8 @@ func _on_hit_resolved(attacker: Node, target: Node, _effect: HitEffectData, move
 func _player_on_l2_platform() -> bool:
 	if player == null or current_room == null:
 		return false
-	if player.global_position.y > FLOOR_Y - 220.0:
+	var player_plane_y := DepthPlane.get_plane_y(player)
+	if player_plane_y > FLOOR_Y - 220.0:
 		return false
 	for raw_plat: Variant in current_room.platforms:
 		var plat: Dictionary = raw_plat
@@ -1390,7 +1424,7 @@ func _player_on_l2_platform() -> bool:
 			continue
 		var px := float(plat.get("x", 0.0))
 		var pw := float(plat.get("width", 200.0))
-		if absf(player.global_position.x - px) <= pw * 0.5 + 24.0 and absf(player.global_position.y - py) <= 32.0:
+		if absf(player.global_position.x - px) <= pw * 0.5 + 24.0 and absf(player_plane_y - py) <= 32.0:
 			return true
 	return false
 
@@ -1438,13 +1472,15 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyC
 	enemy.prop_container = prop_container
 	enemy.projectile_container = projectile_container
 	enemy.arena_half_width = _current_half_width
-	enemy.global_position = pos
+	enemy.plane_bounds = plane_bounds
+	var spawn_z := DepthPlane.clamp_z(float(opts.get("z", 0.0)))
+	enemy.global_position = Vector2(pos.x, pos.y + spawn_z)
 	enemy_container.add_child(enemy)
-	enemy.configure_archetype(kind, pos, bool(opts.get("bounty", false)))
+	enemy.configure_archetype(kind, pos, bool(opts.get("bounty", false)), spawn_z)
 	if StringName(opts.get("role", &"")) == &"arrow_caller":
 		enemy.is_arrow_caller = true
 	if slash_vfx != null:
-		slash_vfx.spawn_spawn_smoke(pos)
+		slash_vfx.spawn_spawn_smoke(enemy.global_position)
 	return enemy
 
 

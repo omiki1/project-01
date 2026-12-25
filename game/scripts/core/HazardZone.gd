@@ -18,6 +18,7 @@ var burn_damage: int = 4
 var burn_poise: int = 6
 const PLAYER_BURN_DAMAGE := 3
 var allegiance: Allegiance = Allegiance.NEUTRAL
+var depth_z: float = 0.0
 var player: PlayerController = null
 
 var enemy_container: Node = null
@@ -29,7 +30,8 @@ var _light := PointLight2D.new()
 
 
 func _ready() -> void:
-	z_index = 4
+	depth_z = DepthPlane.clamp_z(depth_z)
+	z_index = DepthPlane.hazard_z_index(depth_z)
 	texture_filter = TEXTURE_FILTER_NEAREST
 	_light.texture = GLOW
 	_light.texture_scale = 2.6
@@ -38,7 +40,7 @@ func _ready() -> void:
 	_light.energy = 0.90
 	_light.shadow_enabled = false
 	_light.range_z_min = -10
-	_light.range_z_max = 10
+	_light.range_z_max = 220
 	add_child(_light)
 
 
@@ -66,6 +68,7 @@ func _physics_process(delta: float) -> void:
 
 func _apply_burn_tick() -> void:
 	var half_w := zone_width * 0.5
+	var my_plane_y := DepthPlane.get_plane_y(self)
 	if allegiance != Allegiance.ENEMY and enemy_container != null:
 		for child: Node in enemy_container.get_children():
 			if not (child is EnemyController):
@@ -73,14 +76,16 @@ func _apply_burn_tick() -> void:
 			var enemy := child as EnemyController
 			if enemy.state == EnemyController.State.DEAD:
 				continue
-			if absf(enemy.global_position.x - global_position.x) <= half_w + 18.0 \
-				and absf(enemy.global_position.y - global_position.y) <= 56.0:
+			if DepthPlane.within_depth(enemy.depth_z, depth_z, DepthPlane.Z_HAZARD_BAND) \
+				and absf(enemy.global_position.x - global_position.x) <= half_w + 18.0 \
+				and absf(DepthPlane.get_plane_y(enemy) - my_plane_y) <= 56.0:
 				enemy.apply_burn_tick(burn_damage, burn_poise, int(allegiance))
 				if floating_text != null:
 					floating_text.spawn_text("-%d" % burn_poise, enemy.global_position + Vector2(0.0, -118.0), Vector2(0.0, -45.0), Color(1.0, 0.66, 0.22), 15, 0.55)
 	if allegiance != Allegiance.PLAYER and player != null:
-		if absf(player.global_position.x - global_position.x) <= half_w + 22.0 \
-			and absf(player.global_position.y - global_position.y) <= 110.0:
+		if DepthPlane.within_depth(player.depth_z, depth_z, DepthPlane.Z_HAZARD_BAND) \
+			and absf(player.global_position.x - global_position.x) <= half_w + 22.0 \
+			and absf(DepthPlane.get_plane_y(player) - my_plane_y) <= 110.0:
 			if player.apply_burn_damage(PLAYER_BURN_DAMAGE, int(allegiance)):
 				if floating_text != null:
 					floating_text.spawn_text("-%d" % PLAYER_BURN_DAMAGE, player.global_position + Vector2(0.0, -112.0), Vector2(0.0, -42.0), Color(1.0, 0.60, 0.22), 15, 0.55)

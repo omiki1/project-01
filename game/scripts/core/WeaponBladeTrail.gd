@@ -26,7 +26,7 @@ var _pending_break: bool = true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	z_index = 22
+	z_index = DepthPlane.TRAIL_Z_INDEX
 	texture_filter = TEXTURE_FILTER_NEAREST
 	var add_mat := CanvasItemMaterial.new()
 	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
