@@ -1,11 +1,11 @@
 class_name TrialLibrary
 extends RefCounted
 
-## Data-driven 「临帖」 trial registry: five curated single-room remixes built from polished
+## Data-driven 「临帖」 trial registry: six curated single-room remixes built from polished
 ## Chapter 1 rooms. Trials are cosmetic/score challenges; no permanent stat rewards exist.
 
 const TRIAL_ORDER: Array[StringName] = [
-	&"trial_arrow_rain", &"trial_ember_brazier", &"trial_twin_shadow", &"trial_step_cloud", &"trial_residual_heart",
+	&"trial_arrow_rain", &"trial_ember_brazier", &"trial_twin_shadow", &"trial_step_cloud", &"trial_residual_heart", &"trial_wuchang",
 ]
 
 const TRIALS: Dictionary = {
@@ -78,6 +78,20 @@ const TRIALS: Dictionary = {
 		"build_label": "自由构筑 · 全招式与四必杀开放", "preset": &"",
 		"gallery_key": "trial_residual_heart",
 		"insight_desc": "通关且全程受击不超过 1 次",
+	},
+	&"trial_wuchang": {
+		"id": &"trial_wuchang", "index": 5, "title": "无常帖", "full_title": "临帖 · 无常帖",
+		"base_label": "第 14 关 · 残亭前殿", "base_room_index": 13,
+		"accent": Color("c9b8ff"), "tag": "无常轮压",
+		"summary": "矢火、登檐、双影三段轮压，箭雨终夜不休。全程禁用道具回复，受击不超过两次，方得悟印。",
+		"rules": [
+			"三段守军依次为：掌矢坐镇 + 重甲 + 轻兵；双妖鸦 + L2 高台弓手；双影武 + 重甲。箭雨阵三段常驻、间隔更密。",
+			"悟印条件：全程不使用道具，且受击不超过 2 次；用道具回复只断悟印，不硬性封禁。",
+			"中立火油与跳垫均保留；自由构筑全招式与四必杀开放。",
+		],
+		"build_label": "自由构筑 · 全招式与四必杀开放", "preset": &"",
+		"gallery_key": "trial_wuchang",
+		"insight_desc": "全程不使用道具，且受击不超过 2 次",
 	},
 }
 
@@ -205,6 +219,31 @@ static func build_trial_room(trial_id: StringName) -> CombatRoomData:
 					"arrow_rain": {"mode": &"mixed", "first_delay": 60, "interval": 240, "point_offsets": [-56.0, 56.0], "lanes": [-320.0, 0.0, 320.0]},
 				},
 			]
+		&"trial_wuchang":
+			var rain_dense := {"mode": &"mixed", "first_delay": 60, "interval": 210, "point_offsets": [-56.0, 56.0], "lanes": [-320.0, 0.0, 320.0]}
+			waves = [
+				{
+					"banner": "无常帖 · 第一段 矢火", "sub": "箭雨常驻不休 · 墨圈可弹返，朱红箭道只能离位",
+					"color": Color(0.82, 0.72, 1.0),
+					"enemies": [_mob(B, 418.0, l1, {"role": &"arrow_caller"}), _mob(H, 220.0, fy), _mob(G, -300.0, fy)],
+					"continuous_arrow_rain": true,
+					"arrow_rain": rain_dense.duplicate(true),
+				},
+				{
+					"banner": "无常帖 · 第二段 登檐", "sub": "双妖鸦环空 · L2 弓手封檐，落矢阵照旧运转",
+					"color": Color(0.68, 0.78, 1.0),
+					"enemies": [_mob(T, -200.0, fy - 200.0), _mob(T, 280.0, fy - 210.0), _mob(B, 0.0, l2)],
+					"continuous_arrow_rain": true,
+					"arrow_rain": rain_dense.duplicate(true),
+				},
+				{
+					"banner": "无常帖 · 第三段 双影", "sub": "双影合重甲 · 未用道具且受击不超过 2 次方得「悟」印",
+					"color": Color(0.88, 0.62, 0.96),
+					"enemies": [_mob(R, -240.0, fy), _mob(R, 260.0, fy, BOUNTY), _mob(H, 40.0, fy)],
+					"continuous_arrow_rain": true,
+					"arrow_rain": rain_dense.duplicate(true),
+				},
+			]
 	r.waves.assign(waves)
 	r.room_title = String(def.get("full_title", ""))
 	r.room_subtitle = String(def.get("summary", ""))
@@ -226,9 +265,11 @@ static func check_insight(trial_id: StringName, arena: CombatArena) -> bool:
 		&"trial_ember_brazier":
 			return arena.get_seal_stat(&"fire_break") >= 2 and arena.get_room_neutral_fire_ticks() == 0
 		&"trial_twin_shadow":
-			return arena.get_room_item_uses() == 0 and arena.get_seal_stat(&"twin_perfect") >= 1
+			return arena.get_room_items_used() == 0 and arena.get_seal_stat(&"twin_perfect") >= 1
 		&"trial_step_cloud":
 			return arena.get_seal_stat(&"air_finisher") >= 4
 		&"trial_residual_heart":
 			return arena.get_room_damage_events() <= 1
+		&"trial_wuchang":
+			return arena.get_room_items_used() == 0 and arena.get_room_damage_events() <= 2
 	return false
