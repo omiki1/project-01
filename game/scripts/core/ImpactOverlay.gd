@@ -201,7 +201,7 @@ func _draw() -> void:
 	var vp := get_viewport_rect().size
 	if vp.x <= 1.0 or vp.y <= 1.0:
 		return
-	var fs := clampf(SettingsManager.flash_scale, 0.2, 1.0)
+	var fs := SettingsManager.effective_flash_scale()
 
 	# Crisp jet-black anime cinema letterbox bars with glowing accent hairline edge
 	if _cinema_alpha > 0.01:

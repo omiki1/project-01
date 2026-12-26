@@ -158,7 +158,7 @@ func get_vfx_audit() -> Dictionary:
 
 
 func _flash_scale() -> float:
-	return clampf(SettingsManager.flash_scale, 0.2, 1.0)
+	return SettingsManager.effective_flash_scale()
 
 
 func _scaled_near_white(col: Color) -> Color:
