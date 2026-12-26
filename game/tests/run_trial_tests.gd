@@ -193,6 +193,13 @@ func _test_data_tables() -> void:
 	_check(seals == ChallengeLedger.STAGE_SEAL_ORDER, "All 14 stage seals are registered in ChallengeLedger order (%d)" % seals.size())
 	# Trials registry & authored rosters.
 	_check(TrialLibrary.TRIAL_ORDER.size() == 5 and ChallengeLedger.TRIAL_IDS == TrialLibrary.TRIAL_ORDER, "TrialLibrary registers exactly five trials with matching ledger ids")
+	var moon_trial_leak := false
+	for moon_tid: StringName in MoonLibrary.MOON_ORDER:
+		if TrialLibrary.TRIAL_ORDER.has(moon_tid):
+			moon_trial_leak = true
+	if TrialLibrary.TRIAL_ORDER.has(MoonLibrary.DAILY_ID) or TrialLibrary.TRIAL_ORDER.has(MoonLibrary.NONE_ID):
+		moon_trial_leak = true
+	_check(not moon_trial_leak and MoonLibrary.MOON_ORDER.size() == 4, "MoonLibrary edicts never enter TRIAL_ORDER; the four drawable edicts stay modifiers and trials stay five")
 	var trials_ok := true
 	for tid: StringName in TrialLibrary.TRIAL_ORDER:
 		var def := TrialLibrary.get_trial(tid)
@@ -322,7 +329,9 @@ func _test_arrow_rain() -> void:
 	await _sandbox_reset(1)
 	ctrl.begin({"mode": &"point_only", "first_delay": 0, "interval": 9999, "point_offsets": [0.0]}, null, true)
 	await _wait_until(func() -> bool: return ctrl.get_zone_count() > 0, 6, true)
-	await _physics(66)
+	await _physics(65)
+	_check(p.runtime.hp == 100 and ctrl.point_hits_landed == 0, "Point arrow is still only warning at frame 65 (66f telegraph)")
+	await _physics(1)
 	_check(p.runtime.hp == 88 and ctrl.point_hits_landed == 1 and p.runtime.hitstun_frames >= 10, "Point arrow hits for 12 with real hitstun at the end of its 66f telegraph (hp=%d landed=%d)" % [p.runtime.hp, ctrl.point_hits_landed])
 	# Deflect within final 12 frames -> player-owned 16 dmg / 22 poise counter bolt, no raw hit.
 	await _sandbox_reset(1)
@@ -381,7 +390,7 @@ func _test_arrow_rain() -> void:
 
 func _kill_all_sandbox() -> void:
 	for child: Node in _sandbox.enemy_container.get_children():
-		if child is EnemyController:
+		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 			(child as EnemyController).receive_hit(_lethal, 1, &"flash_counter")
 	CombatDirector.end_slowmo()
 	Engine.time_scale = 1.0
@@ -531,6 +540,15 @@ func _test_ledger_persistence() -> void:
 	divine.title = "临帖 · 神品测试"
 	var res3 := ChallengeLedger.record_trial_result(&"trial_step_cloud", divine, [&"lin", &"wu", &"shen"])
 	_check((res3.get("new_seals", []) as Array).has(&"shen") and ChallengeLedger.has_trial_seal(&"trial_step_cloud", &"shen") and ChallengeLedger.trial_seal_count() == 5, "Trial seal ledger accepts all 15 seals across five trials (current count=%d)" % ChallengeLedger.trial_seal_count())
+	# Same tally + context seals an identical doc_id; a different title must not collide.
+	var tally_probe := InkTally.new()
+	var ctx_probe := {"title": "临帖 · 矢雨帖", "subtitle": "箭雨高廊", "outcome": "胜利", "victory": true, "gallery_key": "trial_arrow_rain", "mode_id": 0}
+	var doc_probe := InkComposer.compose(tally_probe, ctx_probe)
+	var ctx_probe_b := ctx_probe.duplicate()
+	ctx_probe_b["title"] = "临帖 · 业火帖"
+	var doc_probe_b := InkComposer.compose(tally_probe, ctx_probe_b)
+	var doc_probe_same := InkComposer.compose(tally_probe, ctx_probe)
+	_check(not doc_probe.doc_id.is_empty() and doc_probe.doc_id == doc_probe_same.doc_id and doc_probe.doc_id != doc_probe_b.doc_id, "InkComposer doc_id separates different titles but seals identical context identically (%s vs %s)" % [doc_probe.doc_id, doc_probe_b.doc_id])
 	# Corrupted JSON falls back to a clean empty ledger without crashing.
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	f.store_string("{not valid json")
@@ -542,17 +560,32 @@ func _test_ledger_persistence() -> void:
 	ChallengeLedger.reset_for_tests()
 
 
+func _trial_has_live_enemy(main_arena: CombatArena) -> bool:
+	for child: Node in main_arena.enemy_container.get_children():
+		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
+			return true
+	return false
+
+
 func _clear_trial_waves(main_arena: CombatArena) -> void:
-	for _wave_i in range(6):
-		if main_arena.enemy_container.get_child_count() <= 0:
+	# Dead enemies stay mounted for 52f after defeat and receive_hit() now
+	# ignores DEAD targets, so key every wait/hit off live (non-DEAD) enemies.
+	# Between waves there is a 45f spawn delay with no live enemy and
+	# room_cleared still false; wait for the next wave instead of exiting.
+	for _wave_i in range(8):
+		if main_arena.room_cleared:
 			break
+		if not _trial_has_live_enemy(main_arena):
+			await _wait_until(func() -> bool: return main_arena.room_cleared or _trial_has_live_enemy(main_arena), 180, true)
+			if main_arena.room_cleared:
+				break
 		for child: Node in main_arena.enemy_container.get_children():
-			if child is EnemyController:
+			if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
 				(child as EnemyController).receive_hit(_lethal, 1, &"flash_counter")
 		CombatDirector.end_slowmo()
 		Engine.time_scale = 1.0
 		await _physics(2)
-		await _wait_until(func() -> bool: return main_arena.enemy_container.get_child_count() > 0 or main_arena.room_cleared, 90, true)
+		await _wait_until(func() -> bool: return main_arena.room_cleared or not _trial_has_live_enemy(main_arena), 180, true)
 
 
 func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSession, main_menu: ArenaMenu, actor: PlayerController) -> void:
@@ -569,7 +602,7 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 	await _wait_until(func() -> bool: return main_menu.page == Page.TITLE and main_session._transition <= 0.0, 90)
 	main_menu.selected = 0
 	await _frames(1)
-	_check(main_menu.page == Page.TITLE and main_menu.options.size() == 10 and main_menu.options[4][1] == "trial_select", "Title presents the new 临帖 entry as the fifth option")
+	_check(main_menu.page == Page.TITLE and main_menu.options.size() == 11 and main_menu.options[4][1] == "trial_select" and main_menu.options[5][1] == "map_select", "Title presents the new 临帖 entry as the fifth option")
 	for _i in range(4):
 		_key(KEY_DOWN)
 	_check(main_menu.selected == 4, "Four Down presses reach 临帖 on the title menu")
@@ -583,6 +616,7 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 	_check(main_menu.trial_id_view == &"trial_arrow_rain" and main_arena.current_room.room_title == "临帖 · 矢雨帖" and main_arena.current_room.room_index == 12, "Trial loads a remixed room from the Stage 13 base with trial title")
 	_check(ProgressionManager.level == ProgressionManager.MAX_LEVEL and ProgressionManager.get_unlocked_node_count() == ProgressionManager.TREE_NODES.size() and ProgressionManager.get_unlocked_ultimates_list().size() == 4 and ProgressionManager.is_item_unlocked(&"item_boss_crimson_seal") and ProgressionManager.enforce_skill_tree, "Free-build trial temporarily grants all 16 nodes, four ultimates and all items in enforce mode")
 	_check(ProgressionManager.is_persistence_suspended(), "Permanent progression persistence is suspended while a trial is active")
+	_check(bool(ProgressionManager.snapshot_full_state().get("enforce_skill_tree", false)), "Trial snapshot_full_state captures enforce_skill_tree=true while the trial loadout is active")
 	# Clear the two waves by lethal hits; arrow rain must not kill the invulnerable test actor in the meantime.
 	actor.test_mode = true
 	actor.runtime.invuln_frames = 100000
@@ -597,6 +631,16 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 	_check(doc != null and doc.title == "临帖 · 矢雨帖" and doc.gallery_key == "trial_arrow_rain" and doc.subtitle.contains("箭雨高廊"), "Trial scroll uses the dedicated gallery_key and title/subtitle context")
 	_check(main_menu.trial_earned_seals.has(&"lin") and not main_menu.trial_earned_seals.has(&"wu") and not main_menu.trial_earned_seals.has(&"shen") and ChallengeLedger.has_trial_seal(&"trial_arrow_rain", &"lin"), "First clear awards 临 only; unearned 悟/神 stay dark")
 	_check(ChallengeLedger.trial_record(&"trial_arrow_rain").get("clears", 0) == 1 and doc.gallery_rank >= 1 and menu_result_has_trial_actions(main_menu), "Trial result records one clear, archives its scroll and offers trial actions")
+	var gallery_rank_ok := false
+	for entry: Variant in InkGallery.entries("trial_arrow_rain"):
+		if entry is Dictionary:
+			var ed: Dictionary = entry
+			if String(ed.get("doc_id", "")) == doc.doc_id and int(ed.get("gallery_rank", 0)) == doc.gallery_rank:
+				gallery_rank_ok = true
+	_check(gallery_rank_ok and doc.gallery_rank >= 1, "InkGallery stored entry carries the same gallery_rank as the sealed doc (rank=%d)" % doc.gallery_rank)
+	var trial_enc: Dictionary = InkShareCode.encode(doc, 1)
+	var trial_dec: Dictionary = InkShareCode.decode(String(trial_enc.get("code", "")))
+	_check(InkShareCode.bucket_index_of("trial_arrow_rain") == 5 and bool(trial_enc.get("ok", false)) and bool(trial_dec.get("ok", false)) and String(trial_dec.get("bucket_key", "")) == "trial_arrow_rain", "InkShareCode maps trial_arrow_rain to bucket index 5 and its share code round-trips the same bucket key")
 	# Retry current trial from the result screen.
 	main_menu.selected = 0
 	_key(KEY_ENTER)
@@ -605,7 +649,17 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 	_check(ProgressionManager.level == ProgressionManager.MAX_LEVEL and ProgressionManager.is_persistence_suspended() and ChallengeLedger.trial_record(&"trial_arrow_rain").get("clears", 0) == 1, "Retry keeps temporary loadout and does not alter ledger until another result")
 	# Pause menu labels the trial retry and resumes back into the same trial.
 	_key(KEY_ESCAPE)
-	_check(main_menu.page == Page.PAUSE and main_menu.options.size() >= 4 and main_menu.options[3][0] == "重试此帖" and main_arena.trial_active, "Trial pause menu labels index 3 as 重试此帖")
+	var pause_retry_label := ""
+	var pause_has_workshop := false
+	for opt in main_menu.options:
+		if opt.size() >= 2 and String(opt[1]) == "retry":
+			pause_retry_label = String(opt[0])
+		if opt.size() >= 2 and String(opt[1]) == "workshop":
+			pause_has_workshop = true
+	_check(main_menu.page == Page.PAUSE and main_menu.options.size() == 5 and pause_retry_label == "重试此帖" and not pause_has_workshop and main_arena.trial_active, "Trial pause menu (5 items, workshop hidden) labels the retry action 重试此帖")
+	# Trial guard: _workshop() must not leave PAUSE while a trial is active.
+	main_session._workshop()
+	_check(main_menu.page == Page.PAUSE and main_session._trial_active, "Trial guard blocks _workshop() from the pause menu (page stays PAUSE)")
 	_key(KEY_ESCAPE)
 	_check(main_session.is_fighting() and main_menu.page == Page.BATTLE and main_arena.current_trial_id == &"trial_arrow_rain", "Esc resumes the same trial fight")
 	# Defeat path: failed trial never archives or awards seals.
@@ -626,6 +680,7 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 	_key(KEY_ENTER)
 	_check(main_menu.page == Page.TRIAL_SELECT and not main_session._trial_active and not main_arena.trial_active, "Returning to the copybook exits trial mode")
 	_check(not ProgressionManager.is_persistence_suspended() and JSON.stringify(ProgressionManager.snapshot_full_state()) == before_snapshot, "Leaving the trial restores the exact pre-trial account snapshot without leaking temporary nodes/items/ultimates")
+	_check(not ProgressionManager.enforce_skill_tree and not bool(ProgressionManager.snapshot_full_state().get("enforce_skill_tree", true)), "Leaving the trial restores enforce_skill_tree=false from the restored snapshot")
 	_check(ChallengeLedger.trial_record(&"trial_arrow_rain").get("clears", 0) == 1 and main_arena.chapter_active == false and not ProgressionManager.chapter1_cleared, "Returning to select keeps seals but leaves chapter flags/progress untouched")
 	# Pick the fixed-build 双影帖 (index 2) and verify preset isolation.
 	main_menu.selected = 2
@@ -641,6 +696,12 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 	_check(main_menu.page == Page.TITLE and not main_session._trial_active and main_menu.trial_id_view == &"" and not main_arena.trial_active, "Esc/restart-style exit to title clears trial view and arena flags")
 	_check(not ProgressionManager.is_persistence_suspended() and JSON.stringify(ProgressionManager.snapshot_full_state()) == before_snapshot, "Returning to title restores permanent progression byte-for-byte after a fixed-preset trial")
 	_check(ChallengeLedger.trial_seal_count() == 1, "Trial seals remain persisted in ledger after returning to title")
+	# Points-short preset application stays partial and does not claim the preset.
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.enforce_skill_tree = true
+	var partial_preset := ProgressionManager.apply_build_preset(&"preset_shadow_flurry")
+	_check(not bool(partial_preset.get("fully_applied", true)) and StringName(String(partial_preset.get("preset_id", ""))) == &"custom" and ProgressionManager.active_preset_id == &"custom", "apply_build_preset with zero skill points is partial (fully_applied=false) and keeps active_preset_id custom")
+	ProgressionManager.reset_for_tests()
 
 
 func menu_result_has_trial_actions(menu: ArenaMenu) -> bool:

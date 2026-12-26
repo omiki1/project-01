@@ -1,6 +1,7 @@
 extends Node
 
 var _failures: Array[String] = []
+var _pass_count: int = 0
 var _arena: CombatArena
 var _player: PlayerController
 
@@ -11,6 +12,7 @@ func _ready() -> void:
 
 func _assert(cond: bool, msg: String) -> void:
 	if cond:
+		_pass_count += 1
 		print("[PASS] ", msg)
 	else:
 		print("[FAIL] ", msg)
@@ -20,6 +22,60 @@ func _assert(cond: bool, msg: String) -> void:
 func _step_frames(n: int) -> void:
 	for _i in range(n):
 		await get_tree().physics_frame
+
+
+## Wave 5 (W5-T58..T61) helpers: share-code corruption crafting & live-state probes.
+func _w5_err(decoded: Dictionary) -> String:
+	return String(decoded.get("error", "<none>"))
+
+
+func _w5_replace_char(text: String, pos: int, ch: String) -> String:
+	return text.substr(0, pos) + ch + text.substr(pos + 1)
+
+
+func _w5_craft_code(p_seed: int, p_grade: int, p_rank: int) -> String:
+	var payload := PackedByteArray()
+	payload.resize(InkShareCode.PAYLOAD_BYTES)
+	payload[0] = ((InkShareCode.VERSION & 0xf) << 4) | 0
+	payload[1] = 10
+	payload[2] = 97
+	payload[3] = p_grade
+	payload[4] = p_rank
+	var seed_u: int = p_seed & 0xffffffff
+	payload[5] = (seed_u >> 24) & 0xff
+	payload[6] = (seed_u >> 16) & 0xff
+	payload[7] = (seed_u >> 8) & 0xff
+	payload[8] = seed_u & 0xff
+	payload[9] = 0
+	payload[10] = 84
+	var crc_val: int = InkShareCode._crc16(payload, 11)
+	payload[11] = (crc_val >> 8) & 0xff
+	payload[12] = crc_val & 0xff
+	return InkShareCode.PREFIX + InkShareCode._base32_encode(payload)
+
+
+func _w5_zone_count(allegiance: int, width: float) -> int:
+	var total: int = 0
+	if _arena == null or _arena.hazard_container == null:
+		return 0
+	for child: Node in _arena.hazard_container.get_children():
+		if child is HazardZone:
+			var zone := child as HazardZone
+			if int(zone.allegiance) == allegiance and is_equal_approx(zone.zone_width, width):
+				total += 1
+	return total
+
+
+func _w5_feather_alive_count() -> int:
+	var total: int = 0
+	if _arena == null or _arena.feather_step_container == null:
+		return 0
+	for child: Node in _arena.feather_step_container.get_children():
+		if child is FeatherStep:
+			var step := child as FeatherStep
+			if not step.consumed and not step.is_queued_for_deletion():
+				total += 1
+	return total
 
 
 func _run_all() -> void:
@@ -1286,6 +1342,8 @@ func _run_all() -> void:
 		rush_sword._sequence = 2
 		_player.global_position = Vector2(rush_sword.global_position.x - 110.0, CombatArena.FLOOR_Y)
 		rush_sword._start_enemy_attack()
+		# get_visual_scale() is rendered_height/39 (45px * 2.16 / 39 = 2.49), so this
+		# re-checks sword_h above through the same definition rather than a new measurement.
 		sword_combo_ok = rush_sword.is_enraged() and rush_sword.move == ChapterBoss.Move.CUT \
 			and rush_sword._followups == 2 and rush_sword.get_visual_scale() >= 2.35 and rush_sword.get_visual_scale() <= 2.65
 	var linear_escalation_ok := ChapterBoss.get_rush_hp(0, 0) < ChapterBoss.get_rush_hp(1, 1) \
@@ -1409,6 +1467,696 @@ func _run_all() -> void:
 		and not archived.any(func(entry: Dictionary) -> bool: return int(entry["score"]) < 86),
 		"InkGallery keeps the top three victory scrolls per key and rejects lower-ranked rolls"
 	)
+
+	# Wave 5 share codes (F1): round-trip on the T57 rich doc + rejection matrix + bucket/grade mapping.
+	var w5_borrow_recorder := InkRecorder.new(_player)
+	w5_borrow_recorder.begin_new_run()
+	var w5_enc: Dictionary = InkShareCode.encode(rich_doc, 2)
+	var w5_code: String = String(w5_enc.get("code", ""))
+	var w5_dec: Dictionary = InkShareCode.decode(w5_code)
+	var w5_dec_seed: int = int(w5_dec.get("seed", -1))
+	var w5_dec_elapsed: int = int(w5_dec.get("elapsed_sec", -1))
+	_assert(
+		bool(w5_enc.get("ok", false)) and w5_code.begins_with("MX1-") and w5_code.length() == 25
+		and bool(w5_dec.get("ok", false)) and String(w5_dec.get("bucket_key", "")) == "boss_rush"
+		and int(w5_dec.get("mode_id", -1)) == rich_doc.mode_id and int(w5_dec.get("score", -1)) == 97
+		and int(w5_dec.get("grade", -1)) == int(InkScrollDoc.Grade.DIVINE) and w5_dec_seed == rich_doc.seed
+		and w5_dec_elapsed == 84 and int(w5_dec.get("rank", -1)) == 2,
+		"W5 share round-trip: code=%s dec(bucket=%s mode=%d score=%d grade=%d seed=%d elapsed=%d rank=%d) vs doc(seed=%d)" % [
+			w5_code, String(w5_dec.get("bucket_key", "")), int(w5_dec.get("mode_id", -1)),
+			int(w5_dec.get("score", -1)), int(w5_dec.get("grade", -1)), w5_dec_seed, w5_dec_elapsed,
+			int(w5_dec.get("rank", -1)), rich_doc.seed
+		]
+	)
+	var w5_grouped: String = InkShareCode.format_code(w5_code)
+	var w5_dec_grouped: Dictionary = InkShareCode.decode(w5_grouped)
+	var w5_dec_messy: Dictionary = InkShareCode.decode("  " + w5_code.to_lower() + "\t\n")
+	_assert(
+		bool(w5_dec_grouped.get("ok", false)) and int(w5_dec_grouped.get("seed", -1)) == rich_doc.seed
+		and String(w5_dec_grouped.get("bucket_key", "")) == "boss_rush"
+		and bool(w5_dec_messy.get("ok", false)) and int(w5_dec_messy.get("seed", -1)) == rich_doc.seed
+		and int(w5_dec_messy.get("elapsed_sec", -1)) == 84,
+		"W5 share decode accepts grouped/lowercase/whitespace: grouped=%s ok=%s seed=%d messyOk=%s seed=%d" % [
+			w5_grouped, str(w5_dec_grouped.get("ok", false)), int(w5_dec_grouped.get("seed", -1)),
+			str(w5_dec_messy.get("ok", false)), int(w5_dec_messy.get("seed", -1))
+		]
+	)
+	var w5_err_empty: String = _w5_err(InkShareCode.decode(""))
+	var w5_err_long: String = _w5_err(InkShareCode.decode(w5_code + w5_code + w5_code))
+	var w5_err_trunc: String = _w5_err(InkShareCode.decode(w5_code.substr(0, w5_code.length() - 1)))
+	var w5_err_prefix: String = _w5_err(InkShareCode.decode(_w5_replace_char(w5_code, 0, "Z")))
+	_assert(
+		w5_err_empty == "empty" and w5_err_long == "too_long" and w5_err_trunc == "bad_length" and w5_err_prefix == "bad_prefix",
+		"W5 share rejects empty/too_long/bad_length/bad_prefix: got %s/%s/%s/%s (codes len empty=0 long=%d trunc=%d)" % [
+			w5_err_empty, w5_err_long, w5_err_trunc, w5_err_prefix,
+			(w5_code + w5_code + w5_code).length(), w5_code.length() - 1
+		]
+	)
+
+	var w5_err_charset: String = _w5_err(InkShareCode.decode(_w5_replace_char(w5_code, 4, "0")))
+	var w5_mid_ch: String = w5_code.substr(14, 1)
+	var w5_mid_repl: String = "B" if w5_mid_ch == "A" else "A"
+	var w5_err_checksum: String = _w5_err(InkShareCode.decode(_w5_replace_char(w5_code, 14, w5_mid_repl)))
+	var w5_last_idx: int = InkShareCode.BASE32_ALPHABET.find(w5_code.substr(w5_code.length() - 1, 1))
+	var w5_pad_code: String = _w5_replace_char(w5_code, w5_code.length() - 1, InkShareCode.BASE32_ALPHABET.substr(w5_last_idx ^ 1, 1))
+	var w5_err_pad: String = _w5_err(InkShareCode.decode(w5_pad_code))
+	var w5_err_grade: String = _w5_err(InkShareCode.decode(_w5_craft_code(rich_doc.seed, 1, 1)))
+	var w5_err_rank: String = _w5_err(InkShareCode.decode(_w5_craft_code(rich_doc.seed, 3, 4)))
+	var w5_bad_ctx: Dictionary = rich_context.duplicate(true)
+	w5_bad_ctx["gallery_key"] = "no_such_bucket_xyz"
+	var w5_bad_doc := InkComposer.compose(rich_tally, w5_bad_ctx)
+	var w5_bad_enc: Dictionary = InkShareCode.encode(w5_bad_doc, 0)
+	var w5_err_bucket: String = String(w5_bad_enc.get("error", "<none>"))
+	_assert(
+		w5_err_charset == "bad_charset" and w5_err_checksum == "checksum_mismatch"
+		and w5_err_pad == "corrupt" and w5_err_grade == "corrupt" and w5_err_rank == "corrupt"
+		and w5_err_bucket == "unknown_bucket" and not bool(w5_bad_enc.get("ok", true)),
+		"W5 share rejects charset/checksum/pad/grade/rank/bucket: %s/%s/%s/%s/%s/%s (padCode=%s)" % [
+			w5_err_charset, w5_err_checksum, w5_err_pad, w5_err_grade, w5_err_rank, w5_err_bucket, w5_pad_code
+		]
+	)
+	var w5_pseudo_ctx: Dictionary = rich_context.duplicate(true)
+	w5_pseudo_ctx["gallery_key"] = ""
+	w5_pseudo_ctx["title"] = "伪桶练习 · 墨卷"
+	var w5_pseudo_doc := InkComposer.compose(rich_tally, w5_pseudo_ctx)
+	var w5_pseudo_enc: Dictionary = InkShareCode.encode(w5_pseudo_doc, 0)
+	var w5_pseudo_dec: Dictionary = InkShareCode.decode(String(w5_pseudo_enc.get("code", "")))
+	_assert(
+		InkShareCode.bucket_index_of("") == 10 and InkShareCode.bucket_index_of("boss_rush") == 0
+		and InkShareCode.bucket_index_of("trial_arrow_rain") == 5
+		and InkShareCode.bucket_key_at(0) == "boss_rush" and InkShareCode.bucket_key_at(5) == "trial_arrow_rain"
+		and InkShareCode.bucket_key_at(10) == "__practice__" and InkShareCode.bucket_key_at(11) == "" and InkShareCode.bucket_key_at(-1) == ""
+		and InkShareCode.grade_for_score(54) == int(InkScrollDoc.Grade.TRACE)
+		and InkShareCode.grade_for_score(55) == int(InkScrollDoc.Grade.SKILLED)
+		and InkShareCode.grade_for_score(69) == int(InkScrollDoc.Grade.SKILLED)
+		and InkShareCode.grade_for_score(70) == int(InkScrollDoc.Grade.EXQUISITE)
+		and InkShareCode.grade_for_score(84) == int(InkScrollDoc.Grade.EXQUISITE)
+		and InkShareCode.grade_for_score(85) == int(InkScrollDoc.Grade.DIVINE)
+		and bool(w5_pseudo_dec.get("ok", false)) and String(w5_pseudo_dec.get("bucket_key", "")) == "__practice__",
+		"W5 share buckets/grades: idx(empty)=%d key0=%s key5=%s key10=%s grades54/55/69/70/84/85=%d/%d/%d/%d/%d/%d pseudo=%s" % [
+			InkShareCode.bucket_index_of(""), InkShareCode.bucket_key_at(0), InkShareCode.bucket_key_at(5),
+			InkShareCode.bucket_key_at(10), InkShareCode.grade_for_score(54), InkShareCode.grade_for_score(55),
+			InkShareCode.grade_for_score(69), InkShareCode.grade_for_score(70), InkShareCode.grade_for_score(84),
+			InkShareCode.grade_for_score(85), String(w5_pseudo_dec.get("bucket_key", ""))
+		]
+	)
+	InkGallery.reset_for_tests()
+	var w5_same_ctx_a: Dictionary = rich_context.duplicate(true)
+	w5_same_ctx_a["gallery_key"] = "boss_1"
+	w5_same_ctx_a["title"] = "同分甲 · 墨卷"
+	var w5_same_ctx_b: Dictionary = rich_context.duplicate(true)
+	w5_same_ctx_b["gallery_key"] = "boss_1"
+	w5_same_ctx_b["title"] = "同分乙 · 墨卷"
+	var w5_same_doc_a := InkComposer.compose(rich_tally, w5_same_ctx_a)
+	var w5_same_doc_b := InkComposer.compose(rich_tally, w5_same_ctx_b)
+	var w5_rank_a: int = InkGallery.collect(w5_same_doc_a)
+	var w5_rank_b: int = InkGallery.collect(w5_same_doc_b)
+	var w5_same_entries: Array = InkGallery.entries("boss_1")
+	var w5_same_id0: String = String((w5_same_entries[0] as Dictionary).get("doc_id", "")) if w5_same_entries.size() > 0 else ""
+	var w5_same_id1: String = String((w5_same_entries[1] as Dictionary).get("doc_id", "")) if w5_same_entries.size() > 1 else ""
+	var w5_same_sc0: int = int((w5_same_entries[0] as Dictionary).get("score", -1)) if w5_same_entries.size() > 0 else -1
+	var w5_same_sc1: int = int((w5_same_entries[1] as Dictionary).get("score", -1)) if w5_same_entries.size() > 1 else -1
+	_assert(
+		w5_same_doc_a.score == w5_same_doc_b.score and w5_same_doc_a.doc_id != w5_same_doc_b.doc_id
+		and w5_rank_a >= 1 and w5_rank_b >= 1 and w5_same_entries.size() == 2 and w5_same_sc0 == w5_same_sc1
+		and w5_same_id0 < w5_same_id1
+		and ((w5_same_id0 == w5_same_doc_a.doc_id and w5_same_id1 == w5_same_doc_b.doc_id)
+			or (w5_same_id0 == w5_same_doc_b.doc_id and w5_same_id1 == w5_same_doc_a.doc_id)),
+		"W5 share same-score stable key: scores=%d/%d ids=%s/%s entries=%s/%s (doc_id asc)" % [
+			w5_same_doc_a.score, w5_same_doc_b.score, w5_same_doc_a.doc_id, w5_same_doc_b.doc_id, w5_same_id0, w5_same_id1
+		]
+	)
+	InkGallery.reset_for_tests()
+
+	# W5-T58 引锤 (F2): real Warden HAMMER (sequence slot 1) smashing the +250 oil brazier via _start_enemy_attack.
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	w5_borrow_recorder.begin_new_run()
+	var w5_hammer_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var w5_brazier: BreakableProp = null
+	for w5_child: Node in _arena.prop_container.get_children():
+		if w5_child is BreakableProp:
+			var w5_prop := w5_child as BreakableProp
+			if w5_prop.prop_kind == BreakableProp.PropKind.OIL_BRAZIER and w5_prop.global_position.x > 0.0:
+				w5_brazier = w5_prop
+				break
+	var w5_hammer_poise0: int = w5_hammer_boss.runtime.poise
+	w5_hammer_boss.set_depth_z(0.0)
+	w5_hammer_boss.global_position = Vector2(w5_brazier.global_position.x - 120.0, CombatArena.FLOOR_Y)
+	w5_hammer_boss.velocity = Vector2.ZERO
+	w5_hammer_boss.runtime.invuln_frames = 0
+	w5_hammer_boss.reset_physics_interpolation()
+	_player.global_position = Vector2(w5_hammer_boss.global_position.x + 80.0, CombatArena.FLOOR_Y)
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_hammer_boss._sequence = 1
+	w5_hammer_boss._start_enemy_attack()
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	await _step_frames(w5_hammer_boss.telegraph_frames + 4)
+	var w5_hammer_drop: int = w5_hammer_poise0 - w5_hammer_boss.runtime.poise
+	var w5_hammer_tally: int = w5_borrow_recorder.get_tally().hammer_ignites
+	_assert(
+		w5_hammer_boss.move == ChapterBoss.Move.HAMMER and w5_brazier.broken
+		and _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0) == 1
+		and _w5_zone_count(int(HazardZone.Allegiance.ENEMY), 156.0) == 0
+		and w5_hammer_drop >= 28 and w5_hammer_tally == 1,
+		"W5-T58 hammer ignite: move=%d broken=%s neutral220=%d enemy156=%d poise %d->%d (drop=%d, expect >=28) hammer_ignites=%d" % [
+			int(w5_hammer_boss.move), str(w5_brazier.broken),
+			_w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0), _w5_zone_count(int(HazardZone.Allegiance.ENEMY), 156.0),
+			w5_hammer_poise0, w5_hammer_boss.runtime.poise, w5_hammer_drop, w5_hammer_tally
+		]
+	)
+	var w5_neutral_before2: int = _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0)
+	w5_hammer_boss.runtime.invuln_frames = 0
+	w5_hammer_boss.global_position = Vector2(w5_brazier.global_position.x - 120.0, CombatArena.FLOOR_Y)
+	w5_hammer_boss.velocity = Vector2.ZERO
+	w5_hammer_boss.reset_physics_interpolation()
+	_player.global_position = Vector2(w5_hammer_boss.global_position.x + 80.0, CombatArena.FLOOR_Y)
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_hammer_boss._sequence = 1
+	w5_hammer_boss._start_enemy_attack()
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	await _step_frames(w5_hammer_boss.telegraph_frames + 4)
+	_assert(
+		w5_brazier.broken and w5_borrow_recorder.get_tally().hammer_ignites == 1
+		and _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0) == 1
+		and _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0) == w5_neutral_before2,
+		"W5-T58 same brazier re-hammer: broken=%s hammer_ignites=%d neutral220=%d (before=%d, no double count)" % [
+			str(w5_brazier.broken), w5_borrow_recorder.get_tally().hammer_ignites,
+			_w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0), w5_neutral_before2
+		]
+	)
+
+	# W5-T58 empty hammer negative: same HAMMER swing with no prop in reach keeps enemy scorch only.
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	w5_borrow_recorder.begin_new_run()
+	var w5_empty_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	w5_empty_boss.set_depth_z(0.0)
+	w5_empty_boss.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	w5_empty_boss.velocity = Vector2.ZERO
+	w5_empty_boss.runtime.invuln_frames = 0
+	w5_empty_boss.reset_physics_interpolation()
+	_player.global_position = Vector2(80.0, CombatArena.FLOOR_Y)
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_empty_boss._sequence = 1
+	w5_empty_boss._start_enemy_attack()
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	await _step_frames(w5_empty_boss.telegraph_frames + 4)
+	_assert(
+		w5_empty_boss.move == ChapterBoss.Move.HAMMER
+		and _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0) == 0
+		and _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 156.0) == 0
+		and _w5_zone_count(int(HazardZone.Allegiance.ENEMY), 156.0) == 1
+		and w5_borrow_recorder.get_tally().hammer_ignites == 0,
+		"W5-T58 empty hammer: neutral220=%d neutral156=%d enemy156=%d hammer_ignites=%d (scorch kept, no borrow)" % [
+			_w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0), _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 156.0),
+			_w5_zone_count(int(HazardZone.Allegiance.ENEMY), 156.0), w5_borrow_recorder.get_tally().hammer_ignites
+		]
+	)
+	# W5-T58 lantern branch: +28 shatter burst preserved plus the extra -12 borrow chip.
+	# The burst's receive_hit passes attacker_pos=ZERO, which EnemyController treats as
+	# struck-from-behind when hit_dir matches boss facing, so the burst lands at 2.0x (56).
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	w5_borrow_recorder.begin_new_run()
+	var w5_lantern_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var w5_lantern := BreakableProp.new()
+	w5_lantern.prop_kind = BreakableProp.PropKind.LANTERN_PILLAR
+	w5_lantern.depth_z = 0.0
+	_arena.prop_container.add_child(w5_lantern)
+	w5_lantern.global_position = Vector2(120.0, CombatArena.FLOOR_Y)
+	w5_lantern.reset_physics_interpolation()
+	var w5_lantern_poise0: int = w5_lantern_boss.runtime.poise
+	w5_lantern_boss.set_depth_z(0.0)
+	w5_lantern_boss.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	w5_lantern_boss.velocity = Vector2.ZERO
+	w5_lantern_boss.runtime.invuln_frames = 0
+	w5_lantern_boss.reset_physics_interpolation()
+	_player.global_position = Vector2(80.0, CombatArena.FLOOR_Y)
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_lantern_boss._sequence = 1
+	w5_lantern_boss._start_enemy_attack()
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	await _step_frames(w5_lantern_boss.telegraph_frames + 4)
+	var w5_lantern_drop: int = w5_lantern_poise0 - w5_lantern_boss.runtime.poise
+	_assert(
+		w5_lantern.broken and w5_lantern_drop == 68 and w5_borrow_recorder.get_tally().hammer_ignites == 1,
+		"W5-T58 hammer lantern: broken=%s poise %d->%d (drop=%d, expect 28 burst x2.0 back-break + 12 borrow) hammer_ignites=%d" % [
+			str(w5_lantern.broken), w5_lantern_poise0, w5_lantern_boss.runtime.poise, w5_lantern_drop,
+			w5_borrow_recorder.get_tally().hammer_ignites
+		]
+	)
+
+	# W5-T58 invulnerable-period shatter: borrow fire and tally still land, the immediate -18 chip is guard-swallowed.
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	w5_borrow_recorder.begin_new_run()
+	var w5_inv_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var w5_inv_brazier: BreakableProp = null
+	for w5_inv_child: Node in _arena.prop_container.get_children():
+		if w5_inv_child is BreakableProp:
+			var w5_inv_prop := w5_inv_child as BreakableProp
+			if w5_inv_prop.prop_kind == BreakableProp.PropKind.OIL_BRAZIER and w5_inv_prop.global_position.x > 0.0:
+				w5_inv_brazier = w5_inv_prop
+				break
+	var w5_inv_poise0: int = w5_inv_boss.runtime.poise
+	w5_inv_boss.set_depth_z(0.0)
+	w5_inv_boss.global_position = Vector2(w5_inv_brazier.global_position.x - 120.0, CombatArena.FLOOR_Y)
+	w5_inv_boss.velocity = Vector2.ZERO
+	w5_inv_boss.runtime.invuln_frames = 600
+	w5_inv_boss.reset_physics_interpolation()
+	_player.global_position = Vector2(w5_inv_boss.global_position.x + 80.0, CombatArena.FLOOR_Y)
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_inv_boss._sequence = 1
+	w5_inv_boss._start_enemy_attack()
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.reset_physics_interpolation()
+	await _step_frames(w5_inv_boss.telegraph_frames + 4)
+	_assert(
+		w5_inv_brazier.broken and _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0) == 1
+		and w5_inv_boss.runtime.poise == w5_inv_poise0 and w5_inv_boss.runtime.invuln_frames > 0
+		and w5_borrow_recorder.get_tally().hammer_ignites == 1,
+		"W5-T58 invuln shatter: broken=%s neutral220=%d poise %d->%d (chip swallowed) invuln=%d hammer_ignites=%d" % [
+			str(w5_inv_brazier.broken), _w5_zone_count(int(HazardZone.Allegiance.NEUTRAL), 220.0),
+			w5_inv_poise0, w5_inv_boss.runtime.poise, w5_inv_boss.runtime.invuln_frames,
+			w5_borrow_recorder.get_tally().hammer_ignites
+		]
+	)
+
+	# W5-T59 踏羽 (F2): a deflected Kite feather dart striking the Kite leaves a FeatherStep perch.
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	w5_borrow_recorder.begin_new_run()
+	var w5_kite := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_kite.set_depth_z(0.0)
+	w5_kite.runtime.invuln_frames = 0
+	var w5_dart := Projectile.new()
+	w5_dart.kind = Projectile.Kind.FEATHER_DART
+	w5_dart.velocity = Vector2(-600.0, 0.0)
+	w5_dart.damage = 12
+	w5_dart.owner_enemy = w5_kite
+	w5_dart.target_player = _player
+	w5_dart.enemy_container = _arena.enemy_container
+	w5_dart.prop_container = _arena.prop_container
+	w5_dart.slash_vfx = _arena.slash_vfx
+	w5_dart.depth_z = 0.0
+	w5_dart.global_position = w5_kite.global_position + Vector2(-60.0, -20.0)
+	_arena.projectile_container.add_child(w5_dart)
+	var w5_deflected_spawn: bool = w5_dart.deflect_by_player(_player)
+	for _w5_wait in range(24):
+		await _step_frames(1)
+		if _w5_feather_alive_count() > 0 or not is_instance_valid(w5_dart):
+			break
+	var w5_step: FeatherStep = null
+	if _arena.feather_step_container.get_child_count() > 0:
+		w5_step = _arena.feather_step_container.get_child(0) as FeatherStep
+	var w5_step_pos: Vector2 = w5_step.global_position if w5_step != null else Vector2.ZERO
+	var w5_step_owner_ok: bool = w5_step != null and w5_step.source_boss == w5_kite
+	_assert(
+		w5_deflected_spawn and _w5_feather_alive_count() == 1 and w5_step != null
+		and w5_step_owner_ok and not w5_step.consumed,
+		"W5-T59 feather generation: deflected=%s alive=%d stepPos=%s ownerIsKite=%s consumed=%s (kite=%s)" % [
+			str(w5_deflected_spawn), _w5_feather_alive_count(), str(w5_step_pos), str(w5_step_owner_ok),
+			str(w5_step.consumed if w5_step != null else true), str(w5_kite.global_position)
+		]
+	)
+	# W5-T59 consume: falling onto the perch with spent air quotas rebounds, refreshes quotas, clears air combo.
+	var w5_consumed_ok: bool = false
+	var w5_after_vy: float = 999.0
+	var w5_after_dash: int = -1
+	var w5_after_jumps: int = -1
+	var w5_after_combo: bool = true
+	var w5_after_invuln: int = 0
+	var w5_feather_tally: int = 0
+	if w5_step != null:
+		w5_borrow_recorder.begin_new_run()
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(w5_step_pos.x, w5_step_pos.y - 10.0)
+		_player.velocity = Vector2(0.0, 200.0)
+		_player.runtime.is_grounded = false
+		_player._grounded_25d = false
+		_player.runtime.air_combo_used = true
+		_player.runtime.air_dash_remaining = 0
+		_player.runtime.air_jumps_remaining = 0
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.AIR_FALL
+		_player.reset_physics_interpolation()
+		await _step_frames(3)
+		var w5_max_air: int = _player.get_max_air_actions()
+		w5_after_vy = _player.velocity.y
+		w5_after_dash = _player.runtime.air_dash_remaining
+		w5_after_jumps = _player.runtime.air_jumps_remaining
+		w5_after_combo = _player.runtime.air_combo_used
+		w5_after_invuln = _player.runtime.invuln_frames
+		w5_feather_tally = w5_borrow_recorder.get_tally().feather_steps
+		w5_consumed_ok = (not is_instance_valid(w5_step) or w5_step.consumed) and _player.velocity.y < 0.0 and w5_after_dash == w5_max_air \
+			and w5_after_jumps == w5_max_air and not w5_after_combo and w5_after_invuln > 0 and w5_feather_tally == 1
+	_assert(
+		w5_consumed_ok,
+		"W5-T59 feather consume: vy=%.1f (expect <0) dash=%d jumps=%d (max=%d) air_combo_used=%s invuln=%d feather_steps=%d" % [
+			w5_after_vy, w5_after_dash, w5_after_jumps, _player.get_max_air_actions(), str(w5_after_combo), w5_after_invuln, w5_feather_tally
+		]
+	)
+
+	# W5-T59 generation negatives: reflected ARROW (wrong kind) and reflected feather owned by a non-Kite leave nothing.
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	var w5_neg_kite := _arena.enemy_container.get_child(0) as ChapterBoss
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.runtime.invuln_frames = 600
+	_player.reset_physics_interpolation()
+	w5_neg_kite.set_depth_z(0.0)
+	w5_neg_kite.runtime.invuln_frames = 0
+	var w5_arrow := Projectile.new()
+	w5_arrow.kind = Projectile.Kind.ARROW
+	w5_arrow.velocity = Vector2(-600.0, 0.0)
+	w5_arrow.damage = 12
+	w5_arrow.owner_enemy = w5_neg_kite
+	w5_arrow.target_player = _player
+	w5_arrow.enemy_container = _arena.enemy_container
+	w5_arrow.prop_container = _arena.prop_container
+	w5_arrow.slash_vfx = _arena.slash_vfx
+	w5_arrow.depth_z = 0.0
+	w5_arrow.global_position = w5_neg_kite.global_position + Vector2(-60.0, -20.0)
+	_arena.projectile_container.add_child(w5_arrow)
+	var w5_arrow_deflected: bool = w5_arrow.deflect_by_player(_player)
+	for _w5_aw in range(24):
+		await _step_frames(1)
+		if not is_instance_valid(w5_arrow):
+			break
+	var w5_steps_after_arrow: int = _w5_feather_alive_count()
+	var w5_dummy := _arena._spawn_enemy(EnemyController.Archetype.TRAINING_DUMMY, Vector2(-120.0, CombatArena.FLOOR_Y))
+	w5_dummy.set_depth_z(0.0)
+	w5_dummy.velocity = Vector2.ZERO
+	w5_dummy.runtime.invuln_frames = 0
+	w5_dummy.reset_physics_interpolation()
+	await _step_frames(1)
+	var w5_dart2 := Projectile.new()
+	w5_dart2.kind = Projectile.Kind.FEATHER_DART
+	w5_dart2.velocity = Vector2(-600.0, 0.0)
+	w5_dart2.damage = 12
+	w5_dart2.owner_enemy = w5_dummy
+	w5_dart2.target_player = _player
+	w5_dart2.enemy_container = _arena.enemy_container
+	w5_dart2.prop_container = _arena.prop_container
+	w5_dart2.slash_vfx = _arena.slash_vfx
+	w5_dart2.depth_z = 0.0
+	w5_dart2.global_position = w5_dummy.global_position + Vector2(-60.0, -40.0)
+	_arena.projectile_container.add_child(w5_dart2)
+	var w5_dart2_deflected: bool = w5_dart2.deflect_by_player(_player)
+	for _w5_dw in range(24):
+		await _step_frames(1)
+		if not is_instance_valid(w5_dart2):
+			break
+	_assert(
+		w5_arrow_deflected and w5_dart2_deflected and w5_steps_after_arrow == 0
+		and _w5_feather_alive_count() == 0,
+		"W5-T59 wrong-kind/owner negatives: arrowDeflected=%s stepsAfterArrow=%d featherDeflected=%s stepsAfterFeather=%d" % [
+			str(w5_arrow_deflected), w5_steps_after_arrow, str(w5_dart2_deflected), _w5_feather_alive_count()
+		]
+	)
+
+	# W5-T59 consume negatives: rising pass-through and grounded walk-over never consume a perch.
+	_arena._spawn_feather_step_at(Vector2(-200.0, CombatArena.FLOOR_Y - 160.0), 0.0, w5_neg_kite)
+	await _step_frames(1)
+	var w5_rise_step := _arena.feather_step_container.get_child(_arena.feather_step_container.get_child_count() - 1) as FeatherStep
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(-200.0, w5_rise_step.global_position.y + 8.0)
+	_player.velocity = Vector2(0.0, -655.0)
+	_player.runtime.is_grounded = false
+	_player._grounded_25d = false
+	_player.runtime.invuln_frames = 600
+	_player.state = PlayerController.State.JUMP_RISE
+	_player.reset_physics_interpolation()
+	await _step_frames(3)
+	var w5_rise_vy: float = _player.velocity.y
+	var w5_rise_consumed: bool = w5_rise_step.consumed
+	_arena._spawn_feather_step_at(Vector2(0.0, CombatArena.FLOOR_Y - 8.0), 0.0, w5_neg_kite)
+	await _step_frames(1)
+	var w5_ground_step := _arena.feather_step_container.get_child(_arena.feather_step_container.get_child_count() - 1) as FeatherStep
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.runtime.is_grounded = true
+	_player._grounded_25d = true
+	_player.reset_physics_interpolation()
+	await _step_frames(3)
+	_assert(
+		not w5_rise_consumed and not w5_ground_step.consumed,
+		"W5-T59 rising/grounded negatives: riseConsumed=%s (vy %.1f->%.1f) groundConsumed=%s grounded=%s" % [
+			str(w5_rise_consumed), -655.0, w5_rise_vy, str(w5_ground_step.consumed), str(_player.runtime.is_grounded)
+		]
+	)
+	# W5-T59 depth negative: falling through the perch rect on the wrong depth lane (dz=60 > 42) never consumes.
+	_arena._spawn_feather_step_at(Vector2(200.0, CombatArena.FLOOR_Y - 160.0), 0.0, w5_neg_kite)
+	await _step_frames(1)
+	var w5_depth_step := _arena.feather_step_container.get_child(_arena.feather_step_container.get_child_count() - 1) as FeatherStep
+	_player.set_depth_z(60.0)
+	_player.global_position = Vector2(200.0, w5_depth_step.global_position.y - 6.0)
+	_player.velocity = Vector2(0.0, 200.0)
+	_player.runtime.is_grounded = false
+	_player._grounded_25d = false
+	_player.state = PlayerController.State.AIR_FALL
+	_player.reset_physics_interpolation()
+	await _step_frames(3)
+	_assert(
+		not w5_depth_step.consumed,
+		"W5-T59 depth negative: consumed=%s playerZ=%.1f stepZ=%.1f (dz60 > band42)" % [
+			str(w5_depth_step.consumed), _player.depth_z, w5_depth_step.depth_z
+		]
+	)
+	# W5-T59 expiry + concurrency cap (240f lifetime; FIFO eviction above 6 living perches).
+	_arena._spawn_feather_step_at(Vector2(-300.0, CombatArena.FLOOR_Y - 160.0), 0.0, w5_neg_kite)
+	await _step_frames(1)
+	var w5_old_step := _arena.feather_step_container.get_child(_arena.feather_step_container.get_child_count() - 1) as FeatherStep
+	w5_old_step._age_frames = FeatherStep.LIFETIME_FRAMES - 1
+	await _step_frames(3)
+	var w5_expired_ok: bool = not is_instance_valid(w5_old_step)
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	var w5_cap_kite := _arena.enemy_container.get_child(0) as ChapterBoss
+	var w5_first_step: FeatherStep = null
+	for w5_i in range(7):
+		_arena._spawn_feather_step_at(Vector2(-300.0 + float(w5_i) * 100.0, CombatArena.FLOOR_Y - 160.0), 0.0, w5_cap_kite)
+		if w5_i == 0 and _arena.feather_step_container.get_child_count() > 0:
+			w5_first_step = _arena.feather_step_container.get_child(0) as FeatherStep
+	var w5_alive_after7: int = _w5_feather_alive_count()
+	_assert(
+		w5_expired_ok and w5_alive_after7 <= 6 and w5_first_step != null and w5_first_step.consumed,
+		"W5-T59 expiry+cap: expiredAt240f=%s aliveAfter7=%d (cap6) oldestEvicted=%s containerChildren=%d" % [
+			str(w5_expired_ok), w5_alive_after7, str(w5_first_step.consumed if w5_first_step != null else false),
+			_arena.feather_step_container.get_child_count()
+		]
+	)
+
+	# W5-T60 描月 (F2): three real heavy blade clashes vs Swordmaster (T44 setup) arm the eclipse on the third.
+	# The duel is fought at x=300/396, clear of the center oil brazier, so swings cannot ignite it.
+	var w5_haz_count: Array[int] = [0]
+	var w5_haz_cb := func(_e: Node, _a: int) -> void: w5_haz_count[0] += 1
+	CombatDirector.hazard_poise_broken.connect(w5_haz_cb)
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	w5_borrow_recorder.begin_new_run()
+	var w5_sword := _arena.enemy_container.get_child(0) as ChapterBoss
+	w5_sword.set_depth_z(0.0)
+	w5_sword.runtime.invuln_frames = 0
+	w5_sword._attack_cooldown_frames = 600
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(300.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.reset_physics_interpolation()
+	w5_sword.global_position = Vector2(396.0, CombatArena.FLOOR_Y)
+	w5_sword.velocity = Vector2.ZERO
+	w5_sword.runtime.facing = -1
+	w5_sword.reset_physics_interpolation()
+	await _step_frames(2)
+	w5_sword._attack_cooldown_frames = 600
+	_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+	for _w5_pw in range(12):
+		await _step_frames(1)
+		if _player.hitbox.active:
+			break
+	var w5_pseudo_move: String = String(_player.current_move.move_id) if _player.current_move != null else "<none>"
+	var w5_pseudo_result: bool = _player.try_clash_enemy_attack(w5_sword, w5_sword.get_upcoming_attack_rect())
+	_assert(
+		not w5_pseudo_result and _arena._moon_clash_count == 0,
+		"W5-T60 pseudo-clash negative: light try_clash=%s move=%s moon_clash_count=%d (expect false/0)" % [
+			str(w5_pseudo_result), w5_pseudo_move, _arena._moon_clash_count
+		]
+	)
+	await _step_frames(20)
+	w5_sword.runtime.hp = w5_sword.runtime.max_hp
+	w5_sword.runtime.poise = w5_sword.runtime.max_poise
+	w5_sword.runtime.invuln_frames = 0
+	for w5_round in range(3):
+		w5_sword.runtime.invuln_frames = 0
+		w5_sword._attack_cooldown_frames = 600
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(300.0, CombatArena.FLOOR_Y)
+		_player.velocity = Vector2.ZERO
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.reset_physics_interpolation()
+		w5_sword.set_depth_z(0.0)
+		w5_sword.global_position = Vector2(396.0, CombatArena.FLOOR_Y)
+		w5_sword.velocity = Vector2.ZERO
+		w5_sword.runtime.facing = -1
+		w5_sword.reset_physics_interpolation()
+		await _step_frames(2)
+		var w5_poise_before: int = w5_sword.runtime.poise
+		_player.inject_test_input(&"attack_heavy", Vector2i(1, 0))
+		await _step_frames(8)
+		var w5_seg := HitboxSegmentData.new()
+		w5_seg.box_offset = w5_sword.attack_box_offset
+		w5_seg.box_size = w5_sword.attack_box_size
+		var w5_eff := HitEffectData.new()
+		w5_eff.damage = 22
+		w5_seg.effect = w5_eff
+		w5_sword.state = EnemyController.State.ATTACK_ACTIVE
+		w5_sword._state_frame = 1
+		w5_sword.hitbox.activate(w5_sword, 991 + w5_round, w5_seg, &"enemy_attack", "Sword Slash", -1)
+		await _step_frames(6)
+		await _step_frames(2)
+		var w5_round_ok: bool = false
+		if w5_round < 2:
+			w5_round_ok = _arena._moon_clash_count == w5_round + 1 and w5_sword.runtime.poise == w5_poise_before - 45 \
+				and not _arena._moon_eclipse_pending and w5_borrow_recorder.get_tally().moon_eclipses == 0 and w5_haz_count[0] == 0
+		else:
+			w5_round_ok = _arena._moon_clash_count == 3 and w5_sword.runtime.poise == 0 \
+				and w5_sword.runtime.poise_broken_frames > 0 and not _arena._moon_eclipse_pending \
+				and w5_borrow_recorder.get_tally().moon_eclipses == 1 and w5_haz_count[0] == 0
+		_assert(
+			w5_round_ok,
+			"W5-T60 P1 clash round=%d: moon_clash_count=%d poise %d->%d pending=%s brokenFrames=%d moon_eclipses=%d hazardBroken=%d" % [
+				w5_round + 1, _arena._moon_clash_count, w5_poise_before, w5_sword.runtime.poise,
+				str(_arena._moon_eclipse_pending), w5_sword.runtime.poise_broken_frames,
+				w5_borrow_recorder.get_tally().moon_eclipses, w5_haz_count[0]
+			]
+		)
+		await _step_frames(24)
+
+	# W5-T60 phase reset: half-HP tick latches Swordmaster P2 and the arena clears moon counting/arming.
+	var w5_phase1_moon_total: int = w5_borrow_recorder.get_tally().moon_eclipses
+	w5_sword.runtime.hp = w5_sword.runtime.max_hp / 2
+	w5_sword.runtime.invuln_frames = 0
+	w5_sword.step_combat_tick(1.0 / 60.0)
+	await _step_frames(2)
+	var w5_phase2_count: int = _arena._moon_clash_count
+	var w5_phase2_done: bool = _arena._moon_eclipse_done
+	var w5_phase2_pending: bool = _arena._moon_eclipse_pending
+	w5_borrow_recorder.begin_new_run()
+	w5_sword.hurtbox.set_vulnerable(true)
+	_assert(
+		w5_phase1_moon_total == 1 and w5_sword.phase == 2 and w5_phase2_count == 0 and not w5_phase2_done and not w5_phase2_pending,
+		"W5-T60 P2 reset: phase1Moon=%d phase=%d moon_clash_count=%d eclipseDone=%s pending=%s poise=%d" % [
+			w5_phase1_moon_total, w5_sword.phase, w5_phase2_count, str(w5_phase2_done), str(w5_phase2_pending), w5_sword.runtime.poise
+		]
+	)
+	for w5_round2 in range(3):
+		w5_sword.runtime.invuln_frames = 0
+		w5_sword._attack_cooldown_frames = 600
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(300.0, CombatArena.FLOOR_Y)
+		_player.velocity = Vector2.ZERO
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.reset_physics_interpolation()
+		w5_sword.set_depth_z(0.0)
+		w5_sword.global_position = Vector2(396.0, CombatArena.FLOOR_Y)
+		w5_sword.velocity = Vector2.ZERO
+		w5_sword.runtime.facing = -1
+		w5_sword.reset_physics_interpolation()
+		await _step_frames(2)
+		var w5_poise_before2: int = w5_sword.runtime.poise
+		_player.inject_test_input(&"attack_heavy", Vector2i(1, 0))
+		await _step_frames(8)
+		var w5_seg2 := HitboxSegmentData.new()
+		w5_seg2.box_offset = w5_sword.attack_box_offset
+		w5_seg2.box_size = w5_sword.attack_box_size
+		var w5_eff2 := HitEffectData.new()
+		w5_eff2.damage = 22
+		w5_seg2.effect = w5_eff2
+		w5_sword.state = EnemyController.State.ATTACK_ACTIVE
+		w5_sword._state_frame = 1
+		w5_sword.hitbox.activate(w5_sword, 995 + w5_round2, w5_seg2, &"enemy_attack", "Sword Slash", -1)
+		await _step_frames(6)
+		await _step_frames(2)
+		var w5_round2_ok: bool = false
+		if w5_round2 < 2:
+			w5_round2_ok = _arena._moon_clash_count == w5_round2 + 1 and w5_sword.runtime.poise == w5_poise_before2 - 45 \
+				and not _arena._moon_eclipse_pending and w5_borrow_recorder.get_tally().moon_eclipses == 0 and w5_haz_count[0] == 0
+		else:
+			w5_round2_ok = _arena._moon_clash_count == 3 and w5_sword.runtime.poise == 0 \
+				and w5_sword.runtime.poise_broken_frames > 0 and not _arena._moon_eclipse_pending \
+				and w5_borrow_recorder.get_tally().moon_eclipses == 1 and w5_haz_count[0] == 0
+		_assert(
+			w5_round2_ok,
+			"W5-T60 P2 clash round=%d: moon_clash_count=%d poise %d->%d pending=%s brokenFrames=%d moon_eclipses=%d hazardBroken=%d" % [
+				w5_round2 + 1, _arena._moon_clash_count, w5_poise_before2, w5_sword.runtime.poise,
+				str(_arena._moon_eclipse_pending), w5_sword.runtime.poise_broken_frames,
+				w5_borrow_recorder.get_tally().moon_eclipses, w5_haz_count[0]
+			]
+		)
+		await _step_frames(24)
+	CombatDirector.hazard_poise_broken.disconnect(w5_haz_cb)
+
+	# W5-T61 墨卷往返 (F2): nonzero borrow fields survive dict round-trip, enter canonical text, and stamp motifs.
+	var w5_borrow_tally := rich_tally.duplicate_tally()
+	w5_borrow_tally.hammer_ignites = 2
+	w5_borrow_tally.feather_steps = 3
+	w5_borrow_tally.moon_eclipses = 1
+	var w5_borrow_restored := InkTally.from_dict(w5_borrow_tally.to_dict())
+	var w5_borrow_canonical: String = w5_borrow_tally.canonical_text()
+	var w5_expected_defense: int = rich_tally.defense_events() + 6
+	_assert(
+		w5_borrow_restored.hammer_ignites == 2 and w5_borrow_restored.feather_steps == 3 and w5_borrow_restored.moon_eclipses == 1
+		and w5_borrow_restored.canonical_text() == w5_borrow_canonical
+		and w5_borrow_canonical.ends_with("|hm:2|fs:3|me:1")
+		and w5_borrow_tally.defense_events() == w5_expected_defense and w5_borrow_restored.defense_events() == w5_expected_defense,
+		"W5-T61 borrow tally round-trip: restored hm/fs/me=%d/%d/%d defense=%d (expect %d) canonical=%s" % [
+			w5_borrow_restored.hammer_ignites, w5_borrow_restored.feather_steps, w5_borrow_restored.moon_eclipses,
+			w5_borrow_restored.defense_events(), w5_expected_defense, w5_borrow_canonical
+		]
+	)
+	var w5_borrow_ctx: Dictionary = rich_context.duplicate(true)
+	w5_borrow_ctx["title"] = "借势三圣 · 墨卷"
+	var w5_borrow_doc := InkComposer.compose(w5_borrow_tally, w5_borrow_ctx)
+	var w5_has_borrow_rock: bool = w5_borrow_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.ROCK and m.variant == 2 and int(m.value) == 2)
+	var w5_has_borrow_feather: bool = w5_borrow_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.FEATHER and m.variant == 2 and int(m.value) == 3)
+	var w5_has_borrow_moon: bool = w5_borrow_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.MOON and m.variant == 3 and int(m.value) == 1)
+	_assert(
+		w5_has_borrow_rock and w5_has_borrow_feather and w5_has_borrow_moon,
+		"W5-T61 borrow motifs: ROCK(v2,val2)=%s FEATHER(v2,val3)=%s MOON(v3,val1)=%s docScore=%d motifs=%d" % [
+			str(w5_has_borrow_rock), str(w5_has_borrow_feather), str(w5_has_borrow_moon), w5_borrow_doc.score, w5_borrow_doc.motifs.size()
+		]
+	)
+	var w5_legacy_canonical: String = "h:1,1,1,1,1,1|d:2|c:2|r:1|e:1|p:2|cx:0|bx:0|k:0|bk:0|dt:0|de:0|mc:16"
+	_assert(
+		rich_tally.canonical_text() == w5_legacy_canonical and not rich_tally.canonical_text().contains("|hm:")
+		and rich_doc.score == 97 and InkComposer.score_tally(rich_tally) == 97 and rich_doc.doc_id == repeat_doc.doc_id,
+		"W5-T61 zero-borrow legacy lock: canonical=%s score=%d doc_id=%s (expect 97, no borrow suffix)" % [
+			rich_tally.canonical_text(), rich_doc.score, rich_doc.doc_id
+		]
+	)
+	w5_borrow_recorder.dispose()
 
 	# T58 (Dodge Charge Limit & Cooldown Recovery): 2 charges, blocks 3rd dash while empty, recharges cleanly over 1.6s!
 	_arena.reset_arena(1)
@@ -1955,10 +2703,14 @@ func _run_all() -> void:
 	var z_gap_before := absf(_player.depth_z - zg.depth_z)
 	await _step_frames(32)
 	var grunt_z_chase_ok := absf(_player.depth_z - zg.depth_z) < z_gap_before - 24.0
-	var plat_sort_ok := DepthPlane.actor_z_index(-35.0) < DepthPlane.PLATFORM_Z_INDEX \
-		and DepthPlane.actor_z_index(DepthPlane.PLATFORM_Z_MIN) >= DepthPlane.PLATFORM_Z_INDEX \
-		and DepthPlane.actor_z_index(DepthPlane.PLATFORM_Z_MAX) > DepthPlane.PLATFORM_Z_INDEX \
-		and _arena.arena_grid._platform_layer.z_index == DepthPlane.PLATFORM_Z_INDEX
+	# Literal expectations (independent of production constants): BASE_Z_INDEX=80,
+	# so platform front edge z=-14 -> z_index 66 and back edge z=10 -> z_index 90.
+	var plat_sort_ok := DepthPlane.actor_z_index(-35.0) == 45 \
+		and DepthPlane.actor_z_index(-35.0) < 66 \
+		and DepthPlane.actor_z_index(-14.0) == 66 \
+		and DepthPlane.actor_z_index(10.0) == 90 \
+		and DepthPlane.actor_z_index(10.0) > 66 \
+		and _arena.arena_grid._platform_layer.z_index == 66
 	_assert(
 		back_clamp_ok and back_jump_ok and front_sort_air_ok and far_z_miss_ok and aligned_z_hit_ok and side_dash_ok and grunt_z_chase_ok and plat_sort_ok,
 		"2.5D DepthPlane: clamp(%.0f..%.0f)=%s backJump=%s airSort=%s zMiss=%s zHit=%s sideDash=%s mobChase=%s platSort=%s" % [
@@ -2002,6 +2754,191 @@ func _run_all() -> void:
 		magma_z_lock_ok and magma_z_dodge_ok and minion_stagger_ok and mirage_z_warp_ok,
 		"2.5D Boss Mechanics: MagmaLock=%s MagmaZDodge=%s MinionZStagger=%s MirageZWarp=%s" % [
 			magma_z_lock_ok, magma_z_dodge_ok, minion_stagger_ok, mirage_z_warp_ok
+		]
+	)
+
+	# T75 (Depth-Band Boundaries: closed <= bands exercised through real attack paths)
+	# Melee Z_HIT_BAND=40: ground_x1 hits at dz=39/40 and whiffs at dz=41.
+	ProgressionManager.reset_for_tests()
+	var t75_melee_deltas: Array[int] = []
+	for t75_dz in [39.0, 40.0, 41.0]:
+		_arena.reset_arena(1)
+		await _step_frames(2)
+		var t75_m_dummy := _arena.enemy_container.get_child(0) as EnemyController
+		var t75_m_x := t75_m_dummy.global_position.x
+		t75_m_dummy.set_depth_z(0.0)
+		t75_m_dummy.global_position = Vector2(t75_m_x, CombatArena.FLOOR_Y)
+		t75_m_dummy.velocity = Vector2.ZERO
+		t75_m_dummy.depth_vel = 0.0
+		t75_m_dummy.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(float(t75_dz))
+		_player.global_position = Vector2(t75_m_x - 62.0, CombatArena.FLOOR_Y + float(t75_dz))
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.reset_physics_interpolation()
+		var t75_m_hp0 := t75_m_dummy.runtime.hp
+		_player.inject_test_input(&"attack_light")
+		await _step_frames(14)
+		t75_melee_deltas.append(t75_m_hp0 - t75_m_dummy.runtime.hp)
+	_assert(
+		t75_melee_deltas.size() == 3 and t75_melee_deltas[0] == 10 and t75_melee_deltas[1] == 10 and t75_melee_deltas[2] == 0,
+		"T75 melee Z_HIT_BAND=40 closed interval: dz39 dmg=%d dz40 dmg=%d dz41 dmg=%d (expected 10/10/0)" % [
+			t75_melee_deltas[0] if t75_melee_deltas.size() > 0 else -1,
+			t75_melee_deltas[1] if t75_melee_deltas.size() > 1 else -1,
+			t75_melee_deltas[2] if t75_melee_deltas.size() > 2 else -1
+		]
+	)
+	# AOE Z_AOE_BAND=58: air_slam_y (AIR_SLAM category) hits at dz=57/58 and misses at dz=59.
+	var t75_aoe_deltas: Array[int] = []
+	for t75_dz in [57.0, 58.0, 59.0]:
+		_arena.reset_arena(1)
+		await _step_frames(2)
+		var t75_a_dummy := _arena.enemy_container.get_child(0) as EnemyController
+		var t75_a_x := t75_a_dummy.global_position.x
+		t75_a_dummy.set_depth_z(float(t75_dz))
+		t75_a_dummy.global_position = Vector2(t75_a_x, CombatArena.FLOOR_Y + float(t75_dz))
+		t75_a_dummy.velocity = Vector2.ZERO
+		t75_a_dummy.depth_vel = 0.0
+		t75_a_dummy.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(t75_a_x - 70.0, CombatArena.FLOOR_Y - 140.0)
+		_player.runtime.is_grounded = false
+		_player._grounded_25d = false
+		_player.velocity = Vector2(0.0, 260.0)
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.reset_physics_interpolation()
+		var t75_a_hp0 := t75_a_dummy.runtime.hp
+		_player._start_move(&"air_slam_y")
+		await _step_frames(30)
+		t75_aoe_deltas.append(t75_a_hp0 - t75_a_dummy.runtime.hp)
+	_assert(
+		t75_aoe_deltas.size() == 3 and t75_aoe_deltas[0] == 32 and t75_aoe_deltas[1] == 32 and t75_aoe_deltas[2] == 0,
+		"T75 AOE Z_AOE_BAND=58 closed interval (air_slam_y): dz57 dmg=%d dz58 dmg=%d dz59 dmg=%d (expected 32/32/0)" % [
+			t75_aoe_deltas[0] if t75_aoe_deltas.size() > 0 else -1,
+			t75_aoe_deltas[1] if t75_aoe_deltas.size() > 1 else -1,
+			t75_aoe_deltas[2] if t75_aoe_deltas.size() > 2 else -1
+		]
+	)
+	# Projectile Z_PROJECTILE_BAND=36: a real arrow (no swing active, so no deflect) hurts at dz=35/36 and passes through at dz=37.
+	var t75_proj_deltas: Array[int] = []
+	for t75_dz in [35.0, 36.0, 37.0]:
+		_arena.reset_arena(1)
+		await _step_frames(2)
+		var t75_p_dummy := _arena.enemy_container.get_child(0) as EnemyController
+		t75_p_dummy.global_position = Vector2(-500.0, CombatArena.FLOOR_Y)
+		t75_p_dummy.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.invuln_frames = 0
+		_player.reset_physics_interpolation()
+		var t75_arrow := Projectile.new()
+		t75_arrow.kind = Projectile.Kind.ARROW
+		t75_arrow.velocity = Vector2(-600.0, 0.0)
+		t75_arrow.depth_vel = 0.0
+		t75_arrow.damage = 9
+		t75_arrow.depth_z = float(t75_dz)
+		t75_arrow.target_player = _player
+		t75_arrow.enemy_container = _arena.enemy_container
+		t75_arrow.prop_container = _arena.prop_container
+		t75_arrow.slash_vfx = _arena.slash_vfx
+		t75_arrow.global_position = Vector2(140.0, CombatArena.FLOOR_Y - 52.0 + float(t75_dz))
+		_arena.projectile_container.add_child(t75_arrow)
+		var t75_p_hp0 := _player.runtime.hp
+		await _step_frames(20)
+		t75_proj_deltas.append(t75_p_hp0 - _player.runtime.hp)
+	_assert(
+		t75_proj_deltas.size() == 3 and t75_proj_deltas[0] > 0 and t75_proj_deltas[1] > 0 and t75_proj_deltas[2] == 0,
+		"T75 projectile Z_PROJECTILE_BAND=36 closed interval (arrow dmg=9): dz35 dmg=%d dz36 dmg=%d dz37 dmg=%d (expected >0/>0/0)" % [
+			t75_proj_deltas[0] if t75_proj_deltas.size() > 0 else -1,
+			t75_proj_deltas[1] if t75_proj_deltas.size() > 1 else -1,
+			t75_proj_deltas[2] if t75_proj_deltas.size() > 2 else -1
+		]
+	)
+
+	# Deflect Z_DEFLECT_BAND=46: a real swinging katana reflects an arrow at dz=45/46 and fails at dz=47.
+	var t75_defl_counts: Array[int] = [0]
+	var t75_defl_cb := func(_p: Node, _pr: Node, _pos: Vector2) -> void: t75_defl_counts[0] += 1
+	CombatDirector.projectile_deflected.connect(t75_defl_cb)
+	var t75_defl_ok: Array[bool] = []
+	var t75_defl_dmg: Array[int] = []
+	for t75_dz in [45.0, 46.0, 47.0]:
+		_arena.reset_arena(1)
+		await _step_frames(2)
+		var t75_d_dummy := _arena.enemy_container.get_child(0) as EnemyController
+		t75_d_dummy.global_position = Vector2(-500.0, CombatArena.FLOOR_Y)
+		t75_d_dummy.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.reset_physics_interpolation()
+		var t75_d_arrow := Projectile.new()
+		t75_d_arrow.kind = Projectile.Kind.ARROW
+		t75_d_arrow.velocity = Vector2(-560.0, 0.0)
+		t75_d_arrow.depth_vel = 0.0
+		t75_d_arrow.damage = 9
+		t75_d_arrow.depth_z = float(t75_dz)
+		t75_d_arrow.target_player = _player
+		t75_d_arrow.enemy_container = _arena.enemy_container
+		t75_d_arrow.prop_container = _arena.prop_container
+		t75_d_arrow.slash_vfx = _arena.slash_vfx
+		t75_d_arrow.global_position = Vector2(90.0, CombatArena.FLOOR_Y - 52.0 + float(t75_dz))
+		_arena.projectile_container.add_child(t75_d_arrow)
+		var t75_d_hp0 := _player.runtime.hp
+		var t75_d_seen0 := t75_defl_counts[0]
+		_player.inject_test_input(&"attack_light", Vector2i(1, 0))
+		await _step_frames(16)
+		var t75_d_reflected := is_instance_valid(t75_d_arrow) and t75_d_arrow.reflected_by_player
+		t75_defl_ok.append(t75_defl_counts[0] > t75_d_seen0 and t75_d_reflected)
+		t75_defl_dmg.append(t75_d_hp0 - _player.runtime.hp)
+	CombatDirector.projectile_deflected.disconnect(t75_defl_cb)
+	_assert(
+		t75_defl_ok.size() == 3 and t75_defl_ok[0] and t75_defl_ok[1] and not t75_defl_ok[2]
+		and t75_defl_dmg[0] == 0 and t75_defl_dmg[1] == 0 and t75_defl_dmg[2] == 0,
+		"T75 deflect Z_DEFLECT_BAND=46 closed interval: dz45 deflected=%s dz46 deflected=%s dz47 deflected=%s, player dmg=%d/%d/%d (expected T/T/F, 0/0/0)" % [
+			t75_defl_ok[0] if t75_defl_ok.size() > 0 else false,
+			t75_defl_ok[1] if t75_defl_ok.size() > 1 else false,
+			t75_defl_ok[2] if t75_defl_ok.size() > 2 else false,
+			t75_defl_dmg[0] if t75_defl_dmg.size() > 0 else -1,
+			t75_defl_dmg[1] if t75_defl_dmg.size() > 1 else -1,
+			t75_defl_dmg[2] if t75_defl_dmg.size() > 2 else -1
+		]
+	)
+	# Hazard Z_HAZARD_BAND=40: real HazardZone fire (via CombatArena._spawn_fire) burns at dz=39/40 and spares at dz=41.
+	var t75_haz_deltas: Array[int] = []
+	for t75_dz in [39.0, 40.0, 41.0]:
+		_arena.reset_arena(1)
+		await _step_frames(2)
+		var t75_h_dummy := _arena.enemy_container.get_child(0) as EnemyController
+		t75_h_dummy.global_position = Vector2(-500.0, CombatArena.FLOOR_Y)
+		t75_h_dummy.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(0.0)
+		_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.invuln_frames = 0
+		_player.reset_physics_interpolation()
+		var t75_h_hp0 := _player.runtime.hp
+		_arena._spawn_fire(0.0, HazardZone.Allegiance.NEUTRAL, float(t75_dz))
+		await _step_frames(4)
+		t75_haz_deltas.append(t75_h_hp0 - _player.runtime.hp)
+	_assert(
+		t75_haz_deltas.size() == 3 and t75_haz_deltas[0] == 3 and t75_haz_deltas[1] == 3 and t75_haz_deltas[2] == 0,
+		"T75 hazard Z_HAZARD_BAND=40 closed interval (PLAYER_BURN_DAMAGE=3): dz39 dmg=%d dz40 dmg=%d dz41 dmg=%d (expected 3/3/0)" % [
+			t75_haz_deltas[0] if t75_haz_deltas.size() > 0 else -1,
+			t75_haz_deltas[1] if t75_haz_deltas.size() > 1 else -1,
+			t75_haz_deltas[2] if t75_haz_deltas.size() > 2 else -1
 		]
 	)
 
@@ -2055,5 +2992,434 @@ func _run_all() -> void:
 		]
 	)
 
-	print("=== SUMMARY: %d failures ===" % _failures.size())
+	# T76 (Bridge-Gap Rescue: player mercy teleport, sub-threshold ground catch, enemy/boss mirror rescue)
+	# Chapter room idx 5 (s06_rest_bridge) has gap_start=-80, gap_end=80 and no waves.
+	_arena.load_chapter_room(5, true)
+	await _step_frames(2)
+	var t76_gap_room_ok := _arena.current_room != null and _arena.current_room.has_bridge_gap \
+		and is_equal_approx(_arena.current_room.gap_start_x, -80.0) and is_equal_approx(_arena.current_room.gap_end_x, 80.0)
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.runtime.hp = 35
+	_player.set_depth_z(24.0)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y + 102.0 + 24.0)
+	_player.velocity = Vector2(0.0, 120.0)
+	_player.depth_vel = 0.0
+	_player.reset_physics_interpolation()
+	await _step_frames(10)
+	var t76_rescue1_ok := _player.runtime.hp == 25 and _player.state != PlayerController.State.DEAD \
+		and is_equal_approx(_player.depth_z, 0.0) and absf(_player.global_position.x - (-116.0)) <= 8.0 \
+		and absf(_player.get_plane_y() - CombatArena.FLOOR_Y) <= 10.0
+	var t76_rescue1_hp := _player.runtime.hp
+	var t76_rescue1_x := _player.global_position.x
+	# Same rescue from the right half at hp=5: -10 HP must clamp to 1, never DEAD.
+	_player.runtime.hp = 5
+	_player.set_depth_z(-10.0)
+	_player.global_position = Vector2(40.0, CombatArena.FLOOR_Y + 110.0 - 10.0)
+	_player.velocity = Vector2(0.0, 150.0)
+	_player.depth_vel = 0.0
+	_player.reset_physics_interpolation()
+	await _step_frames(10)
+	var t76_rescue2_ok := _player.runtime.hp == 1 and _player.state != PlayerController.State.DEAD \
+		and is_equal_approx(_player.depth_z, 0.0) and absf(_player.global_position.x - 116.0) <= 8.0 \
+		and absf(_player.get_plane_y() - CombatArena.FLOOR_Y) <= 10.0
+	_assert(
+		t76_gap_room_ok and t76_rescue1_ok and t76_rescue2_ok,
+		"T76 player bridge-gap rescue (room gap=%s): hp35->25 at left lip x=%.1f (got hp=%d), hp5->1 at right lip x=%.1f (got hp=%d, depth=%.1f planeY=%.1f)" % [
+			t76_gap_room_ok, t76_rescue1_x, t76_rescue1_hp, _player.global_position.x, _player.runtime.hp, _player.depth_z, _player.get_plane_y()
+		]
+	)
+	# Sub-threshold catch (DepthPlane GAP_RESCUE_DEPTH=92): falling inside the gap at planeY=FLOOR+30
+	# (below the 92px rescue depth) and walking out over the deck must snap to FLOOR with NO -10 penalty.
+	_player.runtime.hp = 80
+	_player.set_test_axes(1.0, Vector2i.RIGHT, false, 0.0)
+	_player.set_depth_z(12.0)
+	_player.global_position = Vector2(60.0, CombatArena.FLOOR_Y + 30.0 + 12.0)
+	_player.velocity = Vector2(260.0, 60.0)
+	_player.depth_vel = 0.0
+	_player.runtime.is_grounded = false
+	_player._grounded_25d = false
+	_player.reset_physics_interpolation()
+	await _step_frames(24)
+	var t76_catch_ok := _player.runtime.hp == 80 and _player.state != PlayerController.State.DEAD \
+		and _player.is_grounded_25d() and _player.global_position.x > 80.0 \
+		and absf(_player.get_plane_y() - CombatArena.FLOOR_Y) <= 10.0
+	_assert(
+		t76_catch_ok,
+		"T76 sub-threshold gap fall caught by widened ground catch: hp=%d (expected 80, no penalty) x=%.1f planeY=%.1f grounded25d=%s" % [
+			_player.runtime.hp, _player.global_position.x, _player.get_plane_y(), _player.is_grounded_25d()
+		]
+	)
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+
+	# Enemy mirror rescue (EnemyController._rescue_from_bridge_gap_if_needed): a grunt dropped
+	# past FLOOR+92 inside the gap must reappear at the nearest lip, grounded at FLOOR.
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(-460.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	var t76_grunt := _arena._spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-40.0, CombatArena.FLOOR_Y + 110.0), EnemyController.new(), {"z": 18.0})
+	t76_grunt.velocity = Vector2.ZERO
+	t76_grunt.depth_vel = 0.0
+	t76_grunt.reset_physics_interpolation()
+	await _step_frames(5)
+	var t76_grunt_ok := t76_grunt.state != EnemyController.State.DEAD and t76_grunt.is_grounded_25d() \
+		and absf(t76_grunt.global_position.x - (-116.0)) <= 48.0 \
+		and absf(t76_grunt.get_plane_y() - CombatArena.FLOOR_Y) <= 14.0
+	var t76_grunt_x := t76_grunt.global_position.x
+	var t76_grunt_py := t76_grunt.get_plane_y()
+	var t76_grunt_grounded := t76_grunt.is_grounded_25d()
+	# Boss mirror rescue: same drop on the right half of the gap, for a ChapterBoss Warden.
+	_arena._clear_enemies()
+	_player.global_position = Vector2(460.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	var t76_boss := _arena._spawn_enemy(EnemyController.Archetype.ARMORED_GUARD, Vector2(40.0, CombatArena.FLOOR_Y + 110.0), ChapterBoss.new(), {"z": -20.0}) as ChapterBoss
+	t76_boss.configure_duel(ChapterBoss.Kind.WARDEN, -1)
+	t76_boss.set_depth_z(-20.0)
+	t76_boss.global_position = Vector2(40.0, CombatArena.FLOOR_Y + 110.0 - 20.0)
+	t76_boss.velocity = Vector2.ZERO
+	t76_boss.depth_vel = 0.0
+	t76_boss.reset_physics_interpolation()
+	await _step_frames(5)
+	var t76_boss_ok := t76_boss.state != EnemyController.State.DEAD and t76_boss.is_grounded_25d() \
+		and absf(t76_boss.global_position.x - 116.0) <= 48.0 \
+		and absf(t76_boss.get_plane_y() - CombatArena.FLOOR_Y) <= 14.0
+	_assert(
+		t76_grunt_ok and t76_boss_ok,
+		"T76 enemy/boss bridge-gap rescue: grunt lip x=%.1f planeY=%.1f grounded=%s, boss lip x=%.1f planeY=%.1f grounded=%s (expected near -116/+116 at FLOOR=560)" % [
+			t76_grunt_x, t76_grunt_py, t76_grunt_grounded, t76_boss.global_position.x, t76_boss.get_plane_y(), t76_boss.is_grounded_25d()
+		]
+	)
+
+	# T77 (Unified Slow-Mo Remaining Channels: real-frame expiry, execution suppression,
+	# F3 base-cycle restore, triple-channel stacking, room-switch clear). All waits use
+	# real process frames so CombatDirector._process advances elapsed time itself.
+	# 1) Real lethal kill -> CombatArena._on_enemy_defeated -> trigger_kill_slowmo (cinematic 0.16s @ 0.28x).
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t77_victim := _arena.enemy_container.get_child(0) as EnemyController
+	var t77_lethal := HitEffectData.new()
+	t77_lethal.damage = 9999
+	t77_lethal.poise_damage = 0
+	t77_lethal.hitstun_frames = 1
+	t77_lethal.hitstop_frames = 2
+	t77_victim.receive_hit(t77_lethal, 1, &"ground_x1")
+	var t77_kill_started := t77_victim.state == EnemyController.State.DEAD and CombatDirector._cinematic_slowmo_active \
+		and is_equal_approx(Engine.time_scale, 0.28)
+	var t77_kill_positive := Engine.time_scale > 0.0
+	var t77_kill_frames := 0
+	while t77_kill_frames < 90 and CombatDirector._cinematic_slowmo_active:
+		t77_kill_frames += 1
+		await get_tree().process_frame
+		if Engine.time_scale <= 0.0:
+			t77_kill_positive = false
+	var t77_kill_ok := t77_kill_started and t77_kill_positive and t77_kill_frames < 90 \
+		and not CombatDirector._cinematic_slowmo_active and is_equal_approx(Engine.time_scale, 1.0)
+	# 2) Execution slow-mo suppresses play_cinematic_slowmo (kill/cinematic path) and keeps its own target.
+	CombatDirector.reset_arena_state()
+	CombatDirector._cinematic_slowmo_duration = 0.33
+	CombatDirector.trigger_elite_execution_slowmo(_player, _player.global_position, 1, true, 0.36, 0.16)
+	CombatDirector.play_cinematic_slowmo(0.99, 0.11)
+	var t77_suppress_ok := CombatDirector._execution_slowmo_active and not CombatDirector._cinematic_slowmo_active \
+		and is_equal_approx(CombatDirector._cinematic_slowmo_duration, 0.33) and is_equal_approx(Engine.time_scale, 0.16)
+	var t77_suppress_frames := 0
+	while t77_suppress_frames < 120 and CombatDirector._execution_slowmo_active:
+		t77_suppress_frames += 1
+		await get_tree().process_frame
+	var t77_suppress_restore_ok := t77_suppress_ok and t77_suppress_frames < 120 \
+		and not CombatDirector._execution_slowmo_active and not CombatDirector._cinematic_slowmo_active \
+		and is_equal_approx(Engine.time_scale, 1.0)
+	_assert(
+		t77_kill_ok and t77_suppress_restore_ok,
+		"T77 kill slow-mo real kill+expiry=%s (started=%s frames=%d ts=%.2f) execSuppressesCinematic=%s (frames=%d ts=%.2f)" % [
+			t77_kill_ok, t77_kill_started, t77_kill_frames, Engine.time_scale, t77_suppress_restore_ok, t77_suppress_frames, Engine.time_scale
+		]
+	)
+
+	# 3) F3 base-cycle during reward slow-mo: cycle_time_scale() to base 0.5x mid-channel;
+	# channel scale (0.26x) still wins via min(), and expiry must restore to the NEW base 0.5, not 1.0.
+	CombatDirector.reset_arena_state()
+	CombatDirector.trigger_reward_bullet_time(_player, _player, _player.global_position, 1.2, 0.26)
+	var t77_rew_started := CombatDirector._reward_slowmo_active and is_equal_approx(Engine.time_scale, 0.26)
+	CombatDirector.cycle_time_scale()
+	var t77_rew_cycled := CombatDirector.time_scale_index == 1 and CombatDirector._reward_slowmo_active \
+		and is_equal_approx(Engine.time_scale, 0.26)
+	var t77_rew_positive := Engine.time_scale > 0.0
+	var t77_rew_frames := 0
+	while t77_rew_frames < 240 and CombatDirector._reward_slowmo_active:
+		t77_rew_frames += 1
+		await get_tree().process_frame
+		if Engine.time_scale <= 0.0:
+			t77_rew_positive = false
+	var t77_rew_restore_ok := t77_rew_started and t77_rew_cycled and t77_rew_positive and t77_rew_frames < 240 \
+		and not CombatDirector._reward_slowmo_active and is_equal_approx(Engine.time_scale, 0.5)
+	var t77_rew_final_ts := Engine.time_scale
+	# Cycle back through 0.25 / paused-base back to index 0 (1.0x) for the remaining tests.
+	CombatDirector.cycle_time_scale()
+	CombatDirector.cycle_time_scale()
+	CombatDirector.cycle_time_scale()
+	var t77_base_back_ok := CombatDirector.time_scale_index == 0 and is_equal_approx(Engine.time_scale, 1.0)
+	_assert(
+		t77_rew_restore_ok and t77_base_back_ok,
+		"T77 reward slow-mo F3 cycle restores to new base: started=%s cycledIdx1=%s frames=%d ts=%.2f (expected 0.50 at expiry) baseBackTo1.0=%s" % [
+			t77_rew_started, t77_rew_cycled, t77_rew_frames, t77_rew_final_ts, t77_base_back_ok
+		]
+	)
+	# 4) Triple stack (kill/cinematic + execution + reward) staggered expiry: positive throughout, ends at 1.0.
+	CombatDirector.reset_arena_state()
+	CombatDirector.trigger_kill_slowmo(_player.global_position, 0.16, 0.28)
+	CombatDirector.trigger_elite_execution_slowmo(_player, _player.global_position, 1, true, 0.36, 0.16)
+	CombatDirector.trigger_reward_bullet_time(_player, _player, _player.global_position, 1.2, 0.26)
+	var t77_stack_overlap_ok := CombatDirector._cinematic_slowmo_active and CombatDirector._execution_slowmo_active \
+		and CombatDirector._reward_slowmo_active and Engine.time_scale > 0.0 and Engine.time_scale <= 0.17
+	var t77_stack_positive := true
+	var t77_stack_min_ts := Engine.time_scale
+	var t77_stack_frames := 0
+	while t77_stack_frames < 300 and (CombatDirector._cinematic_slowmo_active or CombatDirector._execution_slowmo_active or CombatDirector._reward_slowmo_active):
+		t77_stack_frames += 1
+		await get_tree().process_frame
+		t77_stack_min_ts = minf(t77_stack_min_ts, Engine.time_scale)
+		if Engine.time_scale <= 0.0:
+			t77_stack_positive = false
+	var t77_stack_ok := t77_stack_overlap_ok and t77_stack_positive and t77_stack_frames < 300 \
+		and not CombatDirector._cinematic_slowmo_active and not CombatDirector._execution_slowmo_active \
+		and not CombatDirector._reward_slowmo_active and is_equal_approx(Engine.time_scale, 1.0)
+	# 5) Room switch entry clears slow-mo (CombatArena.load_chapter_room calls end_slowmo()).
+	CombatDirector.trigger_elite_execution_slowmo(_player, _player.global_position, 1, true, 0.36, 0.16)
+	var t77_pre_room_ts := Engine.time_scale
+	_arena.load_chapter_room(5, true)
+	var t77_room_clear_ok := t77_pre_room_ts < 1.0 and is_equal_approx(Engine.time_scale, 1.0) \
+		and not CombatDirector._execution_slowmo_active and not CombatDirector._reward_slowmo_active \
+		and not CombatDirector._perfect_dodge_slowmo_active and not CombatDirector._cinematic_slowmo_active
+	_assert(
+		t77_stack_ok and t77_room_clear_ok,
+		"T77 triple-channel stack+room clear: overlap=%s frames=%d minTs=%.2f finalTs=%.2f stackOk=%s roomClear=%s (preRoomTs=%.2f)" % [
+			t77_stack_overlap_ok, t77_stack_frames, t77_stack_min_ts, Engine.time_scale, t77_stack_ok, t77_room_clear_ok, t77_pre_room_ts
+		]
+	)
+
+	# T78 (Boss Phase Boundaries: Warden enrage flip at max_hp/2, Swordmaster latched P2 side effects)
+	# Warden (max_hp=960): hp=481 not enraged; one real 1-damage hit to 480 flips is_enraged().
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var t78_warden := _arena.enemy_container.get_child(0) as ChapterBoss
+	t78_warden.runtime.hp = t78_warden.runtime.max_hp / 2 + 1
+	t78_warden.runtime.invuln_frames = 0
+	var t78_w_pre_enraged := t78_warden.is_enraged()
+	var t78_w_pre_ok := t78_warden.runtime.hp == 481 and not t78_w_pre_enraged
+	var t78_w_hit := HitEffectData.new()
+	t78_w_hit.damage = 1
+	t78_w_hit.poise_damage = 0
+	t78_w_hit.hitstun_frames = 1
+	t78_w_hit.hitstop_frames = 0
+	t78_warden.receive_hit(t78_w_hit, 1, &"ground_x1")
+	var t78_w_post_ok := t78_warden.runtime.hp == 480 and t78_warden.is_enraged()
+	_assert(
+		t78_w_pre_ok and t78_w_post_ok,
+		"T78 Warden enrage boundary hp*2<=max_hp: hp=481 enraged=%s, after 1 real dmg hp=%d enraged=%s (expected 480/true)" % [
+			t78_w_pre_enraged, t78_warden.runtime.hp, t78_warden.is_enraged()
+		]
+	)
+	# Swordmaster (max_hp=1560): P1 floor is max_hp/2=780. Crossing to 780 + one step_combat_tick()
+	# latches phase=2; transition sets poise=max_poise, broken=0, invuln=30, cooldown=42, then the
+	# same tick decrements invuln/cooldown once, so observable values are 29/41 and hurtbox closed.
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	var t78_sword := _arena.enemy_container.get_child(0) as ChapterBoss
+	t78_sword.runtime.hp = t78_sword.runtime.max_hp / 2 + 1
+	t78_sword.runtime.poise = 37
+	t78_sword.runtime.poise_broken_frames = 0
+	t78_sword.runtime.invuln_frames = 0
+	var t78_s_hit := HitEffectData.new()
+	t78_s_hit.damage = 1
+	t78_s_hit.poise_damage = 0
+	t78_s_hit.hitstun_frames = 1
+	t78_s_hit.hitstop_frames = 0
+	t78_sword.receive_hit(t78_s_hit, 1, &"ground_x1")
+	var t78_s_at_floor := t78_sword.runtime.hp == 780 and t78_sword.phase == 1
+	t78_sword.step_combat_tick(1.0 / 60.0)
+	var t78_s_p2_ok := t78_s_at_floor and t78_sword.phase == 2 and t78_sword.is_enraged() \
+		and t78_sword.runtime.poise == t78_sword.runtime.max_poise and t78_sword.runtime.max_poise == 250 \
+		and t78_sword.runtime.poise_broken_frames == 0 and t78_sword.runtime.invuln_frames == 29 \
+		and t78_sword._attack_cooldown_frames == 41 and not t78_sword.hurtbox.monitorable
+	var t78_s_p2_poised := t78_sword.runtime.poise
+	var t78_s_p2_invuln := t78_sword.runtime.invuln_frames
+	var t78_s_p2_cooldown := t78_sword._attack_cooldown_frames
+	# Asymmetric latch: healing back above half must NOT revert Swordmaster to P1 (Warden/Kite are formula-based).
+	t78_sword.runtime.hp = t78_sword.runtime.max_hp
+	t78_sword.step_combat_tick(1.0 / 60.0)
+	var t78_s_latch_ok := t78_sword.phase == 2 and t78_sword.is_enraged() and t78_sword.runtime.hp == 1560
+	_assert(
+		t78_s_p2_ok and t78_s_latch_ok,
+		"T78 Swordmaster P2 latch: atFloor=%s p2Poise=%d/%d invuln=%d cooldown=%d; healed full phase=%d enraged=%s (expected poise 250, invuln 29, cooldown 41 after one tick)" % [
+			t78_s_at_floor, t78_s_p2_poised, t78_sword.runtime.max_poise,
+			t78_s_p2_invuln, t78_s_p2_cooldown, t78_sword.phase, t78_sword.is_enraged()
+		]
+	)
+
+	# T79 (Wave 8 moon edicts): MoonLibrary pure data (U3 §3, Wave 7 table).
+	var moon_seed_ok := true
+	var moon_keys: Array[String] = ["id", "title", "scroll_suffix", "bgm_track", "tempo_mult", "telegraph_mult", "hp_mult", "poise_mult", "summons_enabled", "heal_between_hp", "ult_gauge_start", "gallery_suffix"]
+	for moon_seed: int in [0, 1, 42, 20261226]:
+		var moon_draw_a: Dictionary = MoonLibrary.resolve_for_seed(moon_seed)
+		var moon_draw_b: Dictionary = MoonLibrary.resolve_for_seed(moon_seed)
+		if moon_draw_a.size() != moon_draw_b.size() or not MoonLibrary.MOON_ORDER.has(StringName(moon_draw_a.get("id", &""))):
+			moon_seed_ok = false
+		for moon_key: String in moon_keys:
+			if moon_draw_a.get(moon_key) != moon_draw_b.get(moon_key):
+				moon_seed_ok = false
+	_assert(moon_seed_ok, "MoonLibrary resolve_for_seed is deterministic per seed (field-equal twice) and always draws one of the four edicts")
+	var moon_now: Dictionary = Time.get_date_dict_from_system()
+	var moon_daily_ok: bool = MoonLibrary.daily_seed_for_date(2026, 12, 26) == 2026 * 372 + 12 * 31 + 26 \
+		and MoonLibrary.daily_seed() == MoonLibrary.daily_seed_for_date(int(moon_now.get("year", 0)), int(moon_now.get("month", 0)), int(moon_now.get("day", 0)))
+	_assert(moon_daily_ok, "MoonLibrary daily seed uses year*372+month*31+day (2026-12-26 formula and live daily_seed wiring)")
+	var moon_tele_ok := true
+	for moon_tid2: StringName in MoonLibrary.MOON_ORDER:
+		if float(MoonLibrary.get_moon(moon_tid2).get("telegraph_mult", 0.0)) < 1.0:
+			moon_tele_ok = false
+	_assert(moon_tele_ok and MoonLibrary.MOON_ORDER.size() == 4, "All four moon edicts keep telegraph_mult >= 1.0 (warnings only lengthen)")
+	var moon_id_ok: bool = MoonLibrary.moon_id_for(&"moon_bloodmoon") == &"moon_bloodmoon" \
+		and MoonLibrary.moon_id_for(&"moon_longnight") == &"moon_longnight" \
+		and MoonLibrary.MOON_ORDER.has(MoonLibrary.moon_id_for(&"moon_daily")) \
+		and MoonLibrary.moon_id_for(&"") == &"" and MoonLibrary.moon_id_for(&"moon_unknown") == &""
+	_assert(moon_id_ok, "moon_id_for: explicit edict passes through, moon_daily defers to the seed draw, empty/unknown mean no edict")
+	var moon_blood_rule: Dictionary = MoonLibrary.resolve_for_selection(&"moon_bloodmoon")
+	var moon_base_rule: Dictionary = MoonLibrary.resolve_for_selection(&"")
+	_assert(
+		StringName(moon_blood_rule.get("id", &"")) == &"moon_bloodmoon" and is_equal_approx(float(moon_blood_rule.get("hp_mult", 0.0)), 1.15)
+		and StringName(moon_base_rule.get("id", &"x")) == &"" and is_equal_approx(float(moon_base_rule.get("hp_mult", 0.0)), 1.0)
+		and int(moon_base_rule.get("heal_between_hp", -1)) == 35,
+		"resolve_for_selection honors explicit Blood Moon and maps empty selection to the no-edict baseline (heal 35)"
+	)
+	var moon_summon_counts: Array[int] = [0]
+	var moon_summon_cb := func(_b: Node, _s: Array) -> void: moon_summon_counts[0] += 1
+	CombatDirector.boss_summon_requested.connect(moon_summon_cb)
+	# No-edict baseline through the real rush path must match pre-Wave-7 values.
+	_arena.moon_rule = {}
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	var moon_base_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var moon_base_ok: bool = moon_base_boss != null and _arena.active_moon_id() == &"" \
+		and moon_base_boss.runtime.max_hp == 960 and moon_base_boss.runtime.max_poise == 185 \
+		and is_equal_approx(moon_base_boss._tempo_scale(), 1.0)
+	if moon_base_boss != null:
+		moon_base_boss._set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+		moon_base_ok = moon_base_ok and moon_base_boss.telegraph_frames == 40
+	_assert(moon_base_ok, "No-edict rush baseline: Warden 960/185, tempo 1.0, telegraph x1.0, active moon empty")
+	_player.runtime.hp = 40
+	_arena._begin_boss_rush_duel(1, true)
+	var moon_base_kite := _arena.enemy_container.get_child(0) as ChapterBoss
+	_assert(
+		_player.runtime.hp == 75 and moon_base_kite != null and moon_base_kite.runtime.max_hp == 1426 and moon_base_kite.runtime.max_poise == 247,
+		"No-edict rush between-duel heal is +35 (40 -> 75) into rush-tier Kite 1426/247"
+	)
+	var moon_base_summon0: int = moon_summon_counts[0]
+	if moon_base_kite != null:
+		moon_base_kite.trigger_boss_summon(false)
+	_assert(moon_base_kite != null and moon_summon_counts[0] == moon_base_summon0 + 1, "No-edict rush summons stay enabled (direct trigger emits boss_summon_requested)")
+
+	# Blood Moon through the wave-10 rush path: HP x1.15, tempo x1.08, heal 20.
+	_arena.moon_rule = MoonLibrary.resolve_for_selection(&"moon_bloodmoon")
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	var moon_blood_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var moon_blood_ok: bool = moon_blood_boss != null and _arena.active_moon_id() == &"moon_bloodmoon" \
+		and moon_blood_boss.runtime.max_hp == 1104 and moon_blood_boss.runtime.max_poise == 185 \
+		and is_equal_approx(moon_blood_boss._tempo_scale(), 1.08)
+	if moon_blood_boss != null:
+		moon_blood_boss._set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+		moon_blood_ok = moon_blood_ok and moon_blood_boss.telegraph_frames == 40
+	_assert(moon_blood_ok, "Blood Moon rush Warden: HP 960x1.15=1104, poise 185, tempo x1.08, telegraph x1.00")
+	_player.runtime.hp = 70
+	_arena._begin_boss_rush_duel(1, true)
+	_assert(_player.runtime.hp == 90, "Blood Moon between-duel heal is +20 (70 -> 90)")
+	# Residual Lamp on tier-2 Swordmaster: HP x0.85, poise x0.80, tempo 0.82x1.15, heal 0.
+	_arena.moon_rule = MoonLibrary.resolve_for_selection(&"moon_residual_lamp")
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	_arena._begin_boss_rush_duel(2, false)
+	await _step_frames(2)
+	var moon_resid_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var moon_resid_ok: bool = moon_resid_boss != null and _arena.active_moon_id() == &"moon_residual_lamp" \
+		and moon_resid_boss.runtime.max_hp == 1724 and moon_resid_boss.runtime.max_poise == 260 \
+		and is_equal_approx(moon_resid_boss._tempo_scale(), 0.82 * 1.15)
+	if moon_resid_boss != null:
+		moon_resid_boss._set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+		moon_resid_ok = moon_resid_ok and moon_resid_boss.telegraph_frames == 40
+	_assert(moon_resid_ok, "Residual Lamp rush Swordmaster tier2: HP 2028x0.85=1724, poise 325x0.80=260, tempo 0.82x1.15, telegraph x1.00")
+	_player.runtime.hp = 70
+	_arena._begin_boss_rush_duel(1, true)
+	_assert(_player.runtime.hp == 70, "Residual Lamp between-duel heal is +0 (70 -> 70)")
+	# Still Lake on tier-1 Kite: poise x1.10, tempo 0.90x0.85, telegraph x1.25, summons off.
+	_arena.moon_rule = MoonLibrary.resolve_for_selection(&"moon_still_lake")
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	_arena._begin_boss_rush_duel(1, false)
+	await _step_frames(2)
+	var moon_still_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var moon_still_ok: bool = moon_still_boss != null and _arena.active_moon_id() == &"moon_still_lake" \
+		and moon_still_boss.runtime.max_hp == 1426 and moon_still_boss.runtime.max_poise == 272 \
+		and is_equal_approx(moon_still_boss._tempo_scale(), 0.90 * 0.85)
+	if moon_still_boss != null:
+		moon_still_boss._set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+		moon_still_ok = moon_still_ok and moon_still_boss.telegraph_frames == 50
+	_assert(moon_still_ok, "Still Lake rush Kite tier1: HP 1426, poise 247x1.10=272, tempo 0.90x0.85, telegraph x1.25 (40 -> 50)")
+	var moon_still_call0: int = moon_summon_counts[0]
+	if moon_still_boss != null:
+		moon_still_boss.trigger_boss_summon(false)
+		moon_still_boss.trigger_boss_summon(true)
+		moon_still_boss._summon_cooldown_frames = 0
+		moon_still_boss.step_combat_tick(1.0 / 60.0)
+	_assert(moon_still_boss != null and moon_summon_counts[0] == moon_still_call0, "Still Lake blocks direct and cooldown boss summons (no boss_summon_requested)")
+	# Longnight on tier-0 Warden: tempo x0.90, telegraph x1.15, summons off, pools unscaled.
+	_arena.moon_rule = MoonLibrary.resolve_for_selection(&"moon_longnight")
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	var moon_long_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var moon_long_ok: bool = moon_long_boss != null and _arena.active_moon_id() == &"moon_longnight" \
+		and moon_long_boss.runtime.max_hp == 960 and moon_long_boss.runtime.max_poise == 185 \
+		and is_equal_approx(moon_long_boss._tempo_scale(), 0.90)
+	var moon_long_call0: int = moon_summon_counts[0]
+	if moon_long_boss != null:
+		moon_long_boss._set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+		moon_long_ok = moon_long_ok and moon_long_boss.telegraph_frames == 46
+		moon_long_boss.trigger_boss_summon(false)
+		moon_long_boss._summon_cooldown_frames = 0
+		moon_long_boss.step_combat_tick(1.0 / 60.0)
+	_assert(moon_long_ok and moon_summon_counts[0] == moon_long_call0, "Longnight rush: tempo x0.90, telegraph x1.15 (40 -> 46), pools 960/185, direct+cooldown summons blocked")
+	# Manual BGM override must survive a moon-track request inside _start_duel.
+	var moon_bgm: BgmPlayer = _arena.bgm_player
+	moon_bgm.clear_manual_override()
+	moon_bgm.play_track(&"title_bamboo", true)
+	_arena.moon_rule = MoonLibrary.resolve_for_selection(&"moon_bloodmoon")
+	_arena.reset_arena(10)
+	await _step_frames(2)
+	_assert(
+		moon_bgm.manual_override and moon_bgm.current_track_id == &"title_bamboo" and moon_bgm.get_context_track_id() == &"boss_bloom",
+		"Manual BGM override is not replaced by the moon track (context remembers boss_bloom)"
+	)
+	moon_bgm.clear_manual_override()
+	# Solo duel (wave 12) under a pending moon rule: baseline stats, summons on, no active edict.
+	_arena.moon_rule = MoonLibrary.resolve_for_selection(&"moon_bloodmoon")
+	_arena.reset_arena(12)
+	await _step_frames(2)
+	var moon_solo_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var moon_solo_ok: bool = moon_solo_boss != null and _arena.active_moon_id() == &"" \
+		and moon_solo_boss.runtime.max_hp == 1240 and moon_solo_boss.runtime.max_poise == 215 \
+		and is_equal_approx(moon_solo_boss._tempo_scale(), 1.0)
+	if moon_solo_boss != null:
+		moon_solo_boss._set_strike(40, 10, Vector2.ZERO, Vector2.ZERO)
+		moon_solo_ok = moon_solo_ok and moon_solo_boss.telegraph_frames == 40
+	_assert(moon_solo_ok, "Solo wave12 ignores a pending moon rule: Kite 1240/215 baseline, tempo/telegraph x1.0, no active edict")
+	var moon_solo_call0: int = moon_summon_counts[0]
+	if moon_solo_boss != null:
+		moon_solo_boss.trigger_boss_summon(false)
+	_assert(moon_solo_boss != null and moon_summon_counts[0] == moon_solo_call0 + 1, "Solo duel summons stay enabled under a pending moon rule")
+	CombatDirector.boss_summon_requested.disconnect(moon_summon_cb)
+	_arena.moon_rule = {}
+	_arena._clear_moon_state()
+	_arena.reset_arena(1)
+	await _step_frames(2)
+
+	print("=== SUMMARY: %d passed, %d failures ===" % [_pass_count, _failures.size()])
 	get_tree().quit(0 if _failures.is_empty() else 1)
