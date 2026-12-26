@@ -293,6 +293,13 @@ func _test_title_and_pause_ui() -> void:
 		_check(arena.enemy_container.get_child(0) == live_enemy_after and actor.runtime.hp == live_hp_after and arena.session.wave == wave_before, "%s theme sweep leaves combatants and HP untouched" % map_id)
 	_check(backdrop._fireflies.is_empty() or backdrop.theme_id == &"stormspire", "Weather particles reinitialize only for the active scene theme")
 	_check(backdrop._rain.size() == 126 and backdrop._fireflies.is_empty() and backdrop._embers.is_empty(), "Theme switch replaces mist/ember particle sets with storm rain")
+	# R9 photosensitivity gate: flash_scale 0 zeroes the storm sky uniform.
+	var flash_before := SettingsManager.flash_scale
+	SettingsManager.set_flash_scale(0.0)
+	arena.apply_selected_battlefield_map()
+	_check(is_equal_approx(float(grid._sky_material.get_shader_parameter("flash_scale")), 0.0) and is_equal_approx(backdrop._flash_gate(), 0.0), "flash_scale 0 gates the storm sky shader uniform and backdrop flash to zero")
+	SettingsManager.set_flash_scale(flash_before)
+	arena.apply_selected_battlefield_map()
 
 	# Re-select the bamboo mist and verify chapter rooms inherit the selected environment.
 	_check(ArenaMapLibrary.select_map(&"mistveil"), "Atlas can re-equip 雾涧竹影 after the sweep")
