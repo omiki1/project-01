@@ -169,3 +169,56 @@ static func resolve_step_25d(
 		"grounded": grounded,
 		"on_wall": on_wall,
 	}
+
+
+const ALIGN_HIT_BAND_CAP := 40.0
+const ALIGN_RANGE_X := 150.0
+const ALIGN_RANGE_Y := 80.0
+const ALIGN_STICKY := 12.0
+
+
+static func is_alignment_in_band(player_z: float, center_z: float, disp_band: float) -> bool:
+	return absf(player_z - center_z) <= minf(disp_band, ALIGN_HIT_BAND_CAP)
+
+
+static func is_alignment_in_range(dx_abs: float, plane_dy_abs: float) -> bool:
+	return dx_abs <= ALIGN_RANGE_X and plane_dy_abs <= ALIGN_RANGE_Y
+
+
+static func alignment_score(dx_abs: float, plane_dy_abs: float) -> float:
+	return dx_abs + 0.5 * plane_dy_abs
+
+
+static func pick_alignment_winner(candidates: Array[Dictionary], prev_id: int) -> int:
+	if candidates.is_empty():
+		return -1
+	var has_best: bool = false
+	var best_id: int = -1
+	var best_score: float = INF
+	var best_dz_abs: float = INF
+	var prev_found: bool = false
+	var prev_score: float = INF
+	for cand: Dictionary in candidates:
+		var cid: int = int(cand.get("id", -1))
+		var cscore: float = float(cand.get("score", INF))
+		var cdz: float = float(cand.get("dz_abs", INF))
+		if cid == prev_id:
+			prev_found = true
+			prev_score = cscore
+		var is_better: bool = false
+		if not has_best:
+			is_better = true
+		elif cscore < best_score:
+			is_better = true
+		elif cscore == best_score and cdz < best_dz_abs:
+			is_better = true
+		elif cscore == best_score and cdz == best_dz_abs and cid < best_id:
+			is_better = true
+		if is_better:
+			has_best = true
+			best_id = cid
+			best_score = cscore
+			best_dz_abs = cdz
+	if prev_found and prev_score <= best_score + ALIGN_STICKY:
+		return prev_id
+	return best_id

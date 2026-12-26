@@ -1738,7 +1738,7 @@ func settings_row_count(tab: int = -1) -> int:
 		0:
 			return 5
 		1:
-			return 7
+			return 8
 		_:
 			return 3 + SettingsManager.KEYBIND_ORDER.size()
 
@@ -1814,7 +1814,7 @@ func _hover_settings(local: Vector2) -> bool:
 			return true
 		return false
 	if settings_tab == 1:
-		for r in range(7):
+		for r in range(8):
 			if _settings_display_row_rect(r).has_point(local):
 				settings_row = r
 				return true
@@ -1919,7 +1919,7 @@ func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
 		return &""
 
 	if settings_tab == 1:
-		for r in range(7):
+		for r in range(8):
 			var rr := _settings_display_row_rect(r)
 			if not rr.has_point(local):
 				continue
@@ -1964,6 +1964,8 @@ func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
 					SettingsManager.set_show_combo_guide_default(not SettingsManager.show_combo_guide_default)
 				6:
 					SettingsManager.set_show_hitboxes_default(not SettingsManager.show_hitboxes_default)
+				7:
+					SettingsManager.set_show_alignment_band_default(not SettingsManager.show_alignment_band_default)
 			queue_redraw()
 			return &"display"
 		return &""
@@ -2183,8 +2185,9 @@ func _draw_settings_display_tab(cyan: Color, jade: Color, coral: Color, muted: C
 		["显示实时帧率 (FPS)", "在战斗右上角显示紧凑的像素 FPS 指示牌", &"hourglass"],
 		["开战默认显示连段提示", "进入战斗时默认展开左侧招式连段表 (H 键可随时开关)", &"scroll"],
 		["开战默认显示判定框", "进入战斗时默认开启攻防判定框调试视图", &"shield"],
+		["对齐带显示", "敌脚下亮带提示同线可击（关闭则隐藏）", &"dash"],
 	]
-	for r in range(7):
+	for r in range(8):
 		var rr := _settings_display_row_rect(r)
 		var focused := settings_row == r
 		_draw_settings_row_frame(rr, focused, cyan)
@@ -2207,6 +2210,8 @@ func _draw_settings_display_tab(cyan: Color, jade: Color, coral: Color, muted: C
 				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_combo_guide_default, "默认展开", "默认收起", jade, muted)
 			6:
 				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_hitboxes_default, "默认开启", "默认关闭", coral, muted)
+			7:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_alignment_band_default, "默认开启", "默认关闭", jade, muted)
 
 
 func _draw_settings_feel_keybind_tab(cyan: Color, jade: Color, coral: Color, muted: Color) -> void:

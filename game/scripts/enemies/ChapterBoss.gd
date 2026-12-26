@@ -260,6 +260,7 @@ func step_combat_tick(delta: float) -> void:
 		depth_vel = 0.0
 		_followup_move = -1
 		runtime.poise = runtime.max_poise
+		_whiff_backbreak_used = false
 		runtime.poise_broken_frames = 0
 		runtime.invuln_frames = 30
 		hurtbox.set_vulnerable(false)
@@ -343,6 +344,18 @@ func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
 	if animator != null:
 		animator.trigger_aura(COLORS[kind], 0.52)
 	CombatDirector.boss_summon_requested.emit(self, specs)
+
+
+func _is_whiff_eligible() -> bool:
+	if _whiff_backbreak_used:
+		return false
+	if _ranged_shot_queued:
+		return false
+	if telegraph_frames < 12:
+		return false
+	if _get_attack_z_band() > 46.0:
+		return false
+	return move in [Move.SWEEP, Move.HAMMER, Move.CUT, Move.PHANTOM_MIRAGE]
 
 
 func _get_attack_z_band() -> float:

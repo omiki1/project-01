@@ -2942,6 +2942,1411 @@ func _run_all() -> void:
 		]
 	)
 
+	# T79 (Wave 9-A W1-4: moving depth-evade band + whiff back-exposure + alignment-band pure functions)
+	# API under test: PlayerController.is_depth_evading()/incoming_z_band(), EnemyController freeze-frame
+	# _judge_whiff_now() after _step_body_25d, CombatDirector.whiff_back_exposed, DepthPlane alignment helpers.
+	# Swing driving paradigm: real _start_enemy_attack()/_prepare_strike(), then fast-forward telegraph by
+	# _state_frame = telegraph_frames - 1 so exactly one telegraph tick runs; moving cases re-pin player z
+	# after every physics frame (drift direction chosen so the boundary side cannot flip).
+	ProgressionManager.reset_for_tests()
+	CombatDirector.reset_arena_state()
+	_arena.moon_rule = {}
+	# A1 pure band arithmetic: standing keeps the band; RUN + W/S held narrows x0.6 up to 58, 220 exempt.
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.state = PlayerController.State.IDLE
+	await _step_frames(1)
+	var t79_a1_stand_ok := is_equal_approx(_player.incoming_z_band(40.0), 40.0) \
+		and is_equal_approx(_player.incoming_z_band(46.0), 46.0) \
+		and is_equal_approx(_player.incoming_z_band(220.0), 220.0) \
+		and not _player.is_depth_evading()
+	_assert(t79_a1_stand_ok, "T79-A1 standing incoming_z_band unchanged (40/46/220, evading=%s)" % _player.is_depth_evading())
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 1.0)
+	await _step_frames(2)
+	var t79_a1_move_ok := _player.is_depth_evading() \
+		and absf(_player.incoming_z_band(40.0) - 24.0) <= 0.01 \
+		and absf(_player.incoming_z_band(46.0) - 27.6) <= 0.01 \
+		and absf(_player.incoming_z_band(58.0) - 34.8) <= 0.01 \
+		and absf(_player.incoming_z_band(220.0) - 220.0) <= 0.01
+	_assert(
+		t79_a1_move_ok,
+		"T79-A1 moving(RUN+S) incoming_z_band x0.6: 40->%.2f 46->%.2f 58->%.2f 220->%.2f evading=%s" % [
+			_player.incoming_z_band(40.0), _player.incoming_z_band(46.0),
+			_player.incoming_z_band(58.0), _player.incoming_z_band(220.0), _player.is_depth_evading()
+		]
+	)
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	await _step_frames(1)
+	# A5 state matrix (pure predicate): air/attack/dash/hurt/perfect-window and A/D-only never narrow; W+A does.
+	var t79_a5_ok := true
+	for t79_st in [PlayerController.State.JUMP_RISE, PlayerController.State.AIR_FALL, PlayerController.State.ATTACK_ACTIVE, PlayerController.State.DASH, PlayerController.State.HURT, PlayerController.State.PERFECT_DODGE_WINDOW]:
+		_player.state = t79_st
+		_player._live_move_z = 1.0
+		_player._grounded_25d = not (t79_st in [PlayerController.State.JUMP_RISE, PlayerController.State.AIR_FALL])
+		_player.runtime.is_grounded = _player._grounded_25d
+		if _player.is_depth_evading():
+			t79_a5_ok = false
+	_player.state = PlayerController.State.RUN
+	_player._grounded_25d = true
+	_player.runtime.is_grounded = true
+	_player._live_move_z = 0.0
+	if _player.is_depth_evading():
+		t79_a5_ok = false # A/D-only: horizontal input alone must not narrow
+	_player._live_move_z = -1.0
+	if not _player.is_depth_evading():
+		t79_a5_ok = false # W+A diagonal (move_z held) must narrow
+	_player._live_move_z = 0.0
+	_player.state = PlayerController.State.IDLE
+	_assert(t79_a5_ok, "T79-A5 depth-evade state matrix: JUMP_RISE/AIR_FALL/ATTACK_ACTIVE/DASH/HURT/PERFECT_DODGE_WINDOW + A/D-only no-narrow, W+A diagonal narrows")
+	# A2 standing regression (ArmoredGuard real swing, 40 band): dz39/40 hit, dz41 miss.
+	var t79_a2_dmg: Array[int] = []
+	for t79_dz in [39.0, 40.0, 41.0]:
+		_arena.reset_arena(3)
+		await _step_frames(2)
+		var t79_a2_g := _arena.enemy_container.get_child(0) as EnemyController
+		t79_a2_g.set_depth_z(0.0)
+		t79_a2_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_a2_g.velocity = Vector2.ZERO
+		t79_a2_g.depth_vel = 0.0
+		t79_a2_g.runtime.facing = 1
+		t79_a2_g.runtime.exposed_back_frames = 0
+		t79_a2_g.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(float(t79_dz))
+		_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + float(t79_dz))
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_a2_g._start_enemy_attack()
+		t79_a2_g._state_frame = t79_a2_g.telegraph_frames - 1
+		var t79_a2_hp0 := _player.runtime.hp
+		for t79_i in range(30):
+			await _step_frames(1)
+			if t79_a2_g.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		t79_a2_dmg.append(t79_a2_hp0 - _player.runtime.hp)
+	_assert(
+		t79_a2_dmg.size() == 3 and t79_a2_dmg[0] > 0 and t79_a2_dmg[1] > 0 and t79_a2_dmg[2] == 0,
+		"T79-A2 standing guard 40-band closed interval: dz39 dmg=%d dz40 dmg=%d dz41 dmg=%d (expected >0/>0/0)" % [
+			t79_a2_dmg[0] if t79_a2_dmg.size() > 0 else -1,
+			t79_a2_dmg[1] if t79_a2_dmg.size() > 1 else -1,
+			t79_a2_dmg[2] if t79_a2_dmg.size() > 2 else -1
+		]
+	)
+	# A3+A4 moving guard band (40 -> 24): dz24 hits; dz25/32/40 miss; dz-32 with W held (away) misses symmetrically.
+	var t79_a3_ok := true
+	var t79_a3_log := ""
+	for t79_case in [[24.0, -1.0, true], [25.0, 1.0, false], [32.0, 1.0, false], [40.0, 1.0, false], [-32.0, -1.0, false]]:
+		var t79_a3_dz: float = float(t79_case[0])
+		var t79_a3_mz: float = float(t79_case[1])
+		var t79_a3_expect: bool = bool(t79_case[2])
+		_arena.reset_arena(3)
+		await _step_frames(2)
+		var t79_a3_g := _arena.enemy_container.get_child(0) as EnemyController
+		t79_a3_g.set_depth_z(0.0)
+		t79_a3_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_a3_g.velocity = Vector2.ZERO
+		t79_a3_g.depth_vel = 0.0
+		t79_a3_g.runtime.facing = 1
+		t79_a3_g.runtime.exposed_back_frames = 0
+		t79_a3_g.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, t79_a3_mz)
+		_player.set_depth_z(t79_a3_dz)
+		_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + t79_a3_dz)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_a3_g._start_enemy_attack()
+		t79_a3_g._state_frame = t79_a3_g.telegraph_frames - 1
+		var t79_a3_hp0 := _player.runtime.hp
+		for t79_i in range(30):
+			await _step_frames(1)
+			_player.set_depth_z(t79_a3_dz)
+			_player.depth_vel = 0.0
+			if t79_a3_g.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		var t79_a3_hit := _player.runtime.hp < t79_a3_hp0
+		if t79_a3_hit != t79_a3_expect:
+			t79_a3_ok = false
+		t79_a3_log += "dz=%.0f mz=%.0f hit=%s;" % [t79_a3_dz, t79_a3_mz, t79_a3_hit]
+	_assert(t79_a3_ok, "T79-A3/A4 moving guard narrowed band 24: %s (expected hit only at dz24mz-1)" % t79_a3_log)
+	# A3 stop recovery: same dz32 misses while holding S, hits again once move_z returns to 0.
+	var t79_a3s_hits: Array[bool] = []
+	for t79_a3s_moving in [true, false]:
+		_arena.reset_arena(3)
+		await _step_frames(2)
+		var t79_a3s_g := _arena.enemy_container.get_child(0) as EnemyController
+		t79_a3s_g.set_depth_z(0.0)
+		t79_a3s_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_a3s_g.velocity = Vector2.ZERO
+		t79_a3s_g.depth_vel = 0.0
+		t79_a3s_g.runtime.facing = 1
+		t79_a3s_g.runtime.exposed_back_frames = 0
+		t79_a3s_g.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 1.0 if t79_a3s_moving else 0.0)
+		_player.set_depth_z(32.0)
+		_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 32.0)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_a3s_g._start_enemy_attack()
+		t79_a3s_g._state_frame = t79_a3s_g.telegraph_frames - 1
+		var t79_a3s_hp0 := _player.runtime.hp
+		for t79_i in range(30):
+			await _step_frames(1)
+			_player.set_depth_z(32.0)
+			_player.depth_vel = 0.0
+			if t79_a3s_g.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		t79_a3s_hits.append(_player.runtime.hp < t79_a3s_hp0)
+	_assert(
+		t79_a3s_hits.size() == 2 and not t79_a3s_hits[0] and t79_a3s_hits[1],
+		"T79-A3 stop recovery at dz32: moving hit=%s standing hit=%s (expected false/true)" % [
+			t79_a3s_hits[0] if t79_a3s_hits.size() > 0 else "?", t79_a3s_hits[1] if t79_a3s_hits.size() > 1 else "?"
+		]
+	)
+	# A6 Boss 46 band (WARDEN SWEEP): moving dz27 (W toward boss) hits 27.6 band; dz28 (S away) misses and whiff-grants.
+	var t79_a6_ok := true
+	var t79_a6_log := ""
+	for t79_case in [[27.0, -1.0, true, 0], [28.0, 1.0, false, 45]]:
+		var t79_a6_dz: float = float(t79_case[0])
+		var t79_a6_mz: float = float(t79_case[1])
+		var t79_a6_expect_hit: bool = bool(t79_case[2])
+		var t79_a6_expect_exp: int = int(t79_case[3])
+		_arena.reset_arena(11)
+		await _step_frames(2)
+		var t79_a6_b := _arena.enemy_container.get_child(0) as ChapterBoss
+		t79_a6_b.set_depth_z(0.0)
+		t79_a6_b.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_a6_b.velocity = Vector2.ZERO
+		t79_a6_b.depth_vel = 0.0
+		t79_a6_b.runtime.facing = 1
+		t79_a6_b.runtime.exposed_back_frames = 0
+		t79_a6_b.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, t79_a6_mz)
+		_player.set_depth_z(t79_a6_dz)
+		_player.global_position = Vector2(260.0, CombatArena.FLOOR_Y + t79_a6_dz)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_a6_b.move = ChapterBoss.Move.SWEEP
+		t79_a6_b._prepare_strike(false)
+		t79_a6_b._state_frame = t79_a6_b.telegraph_frames - 1
+		var t79_a6_hp0 := _player.runtime.hp
+		for t79_i in range(30):
+			await _step_frames(1)
+			_player.set_depth_z(t79_a6_dz)
+			_player.depth_vel = 0.0
+			if t79_a6_b.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		var t79_a6_hit := _player.runtime.hp < t79_a6_hp0
+		if t79_a6_hit != t79_a6_expect_hit or t79_a6_b.runtime.exposed_back_frames != t79_a6_expect_exp:
+			t79_a6_ok = false
+		t79_a6_log += "dz=%.0f hit=%s exp=%d;" % [t79_a6_dz, t79_a6_hit, t79_a6_b.runtime.exposed_back_frames]
+	_assert(t79_a6_ok, "T79-A6 boss SWEEP 46 band moving: %s (expected dz27 hit/exp0, dz28 miss/exp45)" % t79_a6_log)
+	# A7+B14 MOON full-lane exemption: dz140 while holding S still hits and never whiff-grants.
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var t79_a7_b := _arena.enemy_container.get_child(0) as ChapterBoss
+	t79_a7_b.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_a7_b.set_depth_z(-64.0)
+	t79_a7_b.velocity = Vector2.ZERO
+	t79_a7_b.depth_vel = 0.0
+	t79_a7_b.runtime.facing = 1
+	t79_a7_b.runtime.exposed_back_frames = 0
+	t79_a7_b.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 1.0)
+	_player.set_depth_z(76.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 76.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_a7_b.move = ChapterBoss.Move.MOON
+	t79_a7_b._prepare_strike(false)
+	t79_a7_b._state_frame = t79_a7_b.telegraph_frames - 1
+	var t79_a7_hp0 := _player.runtime.hp
+	for t79_i in range(30):
+		await _step_frames(1)
+		_player.set_depth_z(76.0)
+		_player.depth_vel = 0.0
+		if t79_a7_b.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_a7_moon_ok := _player.runtime.hp < t79_a7_hp0 and t79_a7_b.runtime.exposed_back_frames == 0
+	_assert(t79_a7_moon_ok, "T79-A7/B14 MOON 220-band exempt at dz140 moving: hit=%s exposed=%d (expected true/0)" % [_player.runtime.hp < t79_a7_hp0, t79_a7_b.runtime.exposed_back_frames])
+	# A8a clash-band regression (T44 paradigm, player holding S at dz40): 46 clash band must not narrow.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_cl_g := _arena.enemy_container.get_child(0) as EnemyController
+	_player.set_depth_z(40.0)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y + 40.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_cl_g.set_depth_z(0.0)
+	t79_cl_g.global_position = Vector2(96.0, CombatArena.FLOOR_Y)
+	t79_cl_g.velocity = Vector2.ZERO
+	t79_cl_g.depth_vel = 0.0
+	t79_cl_g.runtime.exposed_back_frames = 0
+	t79_cl_g.reset_physics_interpolation()
+	_player.skill_i_cd = 2.0
+	var t79_cl_hp0 := _player.runtime.hp
+	var t79_cl_poise0 := t79_cl_g.runtime.poise
+	var t79_cl_seen: Array[bool] = [false]
+	var t79_cl_cb := func(_p: Node, _e: Node, _pos: Vector2) -> void: t79_cl_seen[0] = true
+	CombatDirector.blade_clashed.connect(t79_cl_cb)
+	_player.inject_test_input(&"attack_heavy", Vector2i(1, 0), 0.0, false, 1.0)
+	for t79_i in range(8):
+		await _step_frames(1)
+		_player.set_depth_z(40.0)
+		_player.depth_vel = 0.0
+	var t79_c_seg := HitboxSegmentData.new()
+	t79_c_seg.box_offset = t79_cl_g.attack_box_offset
+	t79_c_seg.box_size = t79_cl_g.attack_box_size
+	var t79_c_eff := HitEffectData.new()
+	t79_c_eff.damage = 22
+	t79_c_seg.effect = t79_c_eff
+	t79_cl_g.state = EnemyController.State.ATTACK_ACTIVE
+	t79_cl_g._state_frame = 1
+	t79_cl_g.hitbox.activate(t79_cl_g, 991, t79_c_seg, &"enemy_attack", "Guard Slash", -1)
+	for t79_i in range(6):
+		await _step_frames(1)
+		_player.set_depth_z(40.0)
+		_player.depth_vel = 0.0
+	CombatDirector.blade_clashed.disconnect(t79_cl_cb)
+	_assert(
+		t79_cl_seen[0] and _player.runtime.hp == t79_cl_hp0 and t79_cl_g.runtime.poise == t79_cl_poise0 - 45 \
+			and _player.skill_i_cd <= 1.22 and t79_cl_g.runtime.exposed_back_frames == 0,
+		"T79-A8/B20 clash band not narrowed while holding S (dz40 clash=%s hpOK=%s poise %d->%d cd=%.2f exposed=%d): clashed swing grants no whiff exposure" % [
+			t79_cl_seen[0], _player.runtime.hp == t79_cl_hp0, t79_cl_poise0, t79_cl_g.runtime.poise,
+			_player.skill_i_cd, t79_cl_g.runtime.exposed_back_frames
+		]
+	)
+	# A8b perfect-dodge sensor regression: dz44 (>27.6 narrowed, <=46 sensor band) while moving still triggers.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_se_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_se_g.set_depth_z(0.0)
+	t79_se_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_se_g.velocity = Vector2.ZERO
+	t79_se_g.depth_vel = 0.0
+	t79_se_g.runtime.facing = 1
+	t79_se_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 1.0)
+	_player.set_depth_z(44.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 44.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_se_g._start_enemy_attack()
+	t79_se_g._state_frame = t79_se_g.telegraph_frames - 2
+	_player.runtime.perfect_dodge_window_frames = 10
+	for t79_i in range(5):
+		await _step_frames(1)
+		_player.set_depth_z(44.0)
+		_player.depth_vel = 0.0
+		if _player.state == PlayerController.State.PERFECT_DODGE_WINDOW:
+			break
+	var t79_sensor_ok := _player.state == PlayerController.State.PERFECT_DODGE_WINDOW
+	CombatDirector.end_slowmo()
+	_assert(t79_sensor_ok, "T79-A8 perfect-dodge sensor unaffected by move narrowing (dz44 moving, state=%s)" % _player.state)
+	# B9+B10 main whiff path: guard swing at dz41 grants exactly 45 at the freeze frame (0 during active), frontal heavy cashes in.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b9_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b9_g.set_depth_z(0.0)
+	t79_b9_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b9_g.velocity = Vector2.ZERO
+	t79_b9_g.depth_vel = 0.0
+	t79_b9_g.runtime.facing = 1
+	t79_b9_g.runtime.exposed_back_frames = 0
+	t79_b9_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b9_g._start_enemy_attack()
+	t79_b9_g._state_frame = t79_b9_g.telegraph_frames - 1
+	var t79_b9_active_zero := false
+	var t79_b9_done := false
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b9_g.state == EnemyController.State.ATTACK_ACTIVE:
+			t79_b9_active_zero = t79_b9_g.runtime.exposed_back_frames == 0
+		if t79_b9_g.state == EnemyController.State.ATTACK_RECOVERY:
+			t79_b9_done = true
+			break
+	var t79_b9_exposed := t79_b9_g.runtime.exposed_back_frames
+	_assert(
+		t79_b9_done and t79_b9_active_zero and t79_b9_exposed == 45,
+		"T79-B9 whiff grant at freeze frame: swingDone=%s activeExposed0=%s exposed=%d (expected true/true/45)" % [
+			t79_b9_done, t79_b9_active_zero, t79_b9_exposed
+		]
+	)
+	var t79_b10_poise0 := t79_b9_g.runtime.poise
+	var t79_b10_out := t79_b9_g.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b9_g.global_position + Vector2(60.0, 0.0))
+	var t79_b10_expect_poise := maxi(0, t79_b10_poise0 - int(round(float(heavy_eff.poise_damage) * 2.0)))
+	_assert(
+		bool(t79_b10_out.get("back_break", false)) and t79_b9_g.runtime.exposed_back_frames == 0 \
+			and t79_b9_g.runtime.poise == t79_b10_expect_poise,
+		"T79-B10 whiff cash-in frontal heavy: back_break=%s poise %d->%d (expected %d) exposed=%d" % [
+			bool(t79_b10_out.get("back_break", false)), t79_b10_poise0, t79_b9_g.runtime.poise,
+			t79_b10_expect_poise, t79_b9_g.runtime.exposed_back_frames
+		]
+	)
+	# B11 expiry safe band (never assert the exact 44/45 boundary): <=43f after grant still cashes in, >=46f expired.
+	var t79_b11_results: Array[bool] = []
+	for t79_b11_wait in [43, 46]:
+		_arena.reset_arena(3)
+		await _step_frames(2)
+		var t79_b11_g := _arena.enemy_container.get_child(0) as EnemyController
+		t79_b11_g.set_depth_z(0.0)
+		t79_b11_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_b11_g.velocity = Vector2.ZERO
+		t79_b11_g.depth_vel = 0.0
+		t79_b11_g.runtime.facing = 1
+		t79_b11_g.runtime.exposed_back_frames = 0
+		t79_b11_g.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(41.0)
+		_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_b11_g._start_enemy_attack()
+		t79_b11_g._state_frame = t79_b11_g.telegraph_frames - 1
+		for t79_i in range(30):
+			await _step_frames(1)
+			if t79_b11_g.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		for t79_w in range(int(t79_b11_wait)):
+			await _step_frames(1)
+			t79_b11_g.set_depth_z(0.0)
+			t79_b11_g.depth_vel = 0.0
+			t79_b11_g.velocity = Vector2.ZERO
+		var t79_b11_out := t79_b11_g.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b11_g.global_position + Vector2(60.0, 0.0))
+		t79_b11_results.append(bool(t79_b11_out.get("back_break", false)))
+	_assert(
+		t79_b11_results.size() == 2 and t79_b11_results[0] and not t79_b11_results[1],
+		"T79-B11 whiff expiry safe band: back_break at +43f=%s at +46f=%s (expected true/false)" % [
+			t79_b11_results[0] if t79_b11_results.size() > 0 else "?", t79_b11_results[1] if t79_b11_results.size() > 1 else "?"
+		]
+	)
+	# B12 far away never grants: player entirely outside the hitbox X rect for the whole swing.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b12_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b12_g.set_depth_z(0.0)
+	t79_b12_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b12_g.velocity = Vector2.ZERO
+	t79_b12_g.depth_vel = 0.0
+	t79_b12_g.runtime.facing = 1
+	t79_b12_g.runtime.exposed_back_frames = 0
+	t79_b12_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(-80.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b12_g._start_enemy_attack()
+	t79_b12_g._state_frame = t79_b12_g.telegraph_frames - 1
+	var t79_b12_done := false
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b12_g.state == EnemyController.State.ATTACK_RECOVERY:
+			t79_b12_done = true
+			break
+	_assert(
+		t79_b12_done and t79_b12_g.runtime.exposed_back_frames == 0,
+		"T79-B12 out-of-rect whiff never grants: swingDone=%s exposed=%d (expected true/0)" % [
+			t79_b12_done, t79_b12_g.runtime.exposed_back_frames
+		]
+	)
+	# B13 clean hit never grants: dz0 swing damages the player and leaves exposed at 0.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b13_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b13_g.set_depth_z(0.0)
+	t79_b13_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b13_g.velocity = Vector2.ZERO
+	t79_b13_g.depth_vel = 0.0
+	t79_b13_g.runtime.facing = 1
+	t79_b13_g.runtime.exposed_back_frames = 0
+	t79_b13_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b13_g._start_enemy_attack()
+	t79_b13_g._state_frame = t79_b13_g.telegraph_frames - 1
+	var t79_b13_hp0 := _player.runtime.hp
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b13_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	_assert(
+		_player.runtime.hp < t79_b13_hp0 and t79_b13_g.runtime.exposed_back_frames == 0,
+		"T79-B13 clean hit grants nothing: playerHit=%s exposed=%d (expected true/0)" % [
+			_player.runtime.hp < t79_b13_hp0, t79_b13_g.runtime.exposed_back_frames
+		]
+	)
+	# B15 linkage: boss SWEEP (46 band), player holding S at dz37 (outside 27.6 narrowed, inside raw 46) whiffs, then cashes in.
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var t79_b15_b := _arena.enemy_container.get_child(0) as ChapterBoss
+	t79_b15_b.set_depth_z(0.0)
+	t79_b15_b.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b15_b.velocity = Vector2.ZERO
+	t79_b15_b.depth_vel = 0.0
+	t79_b15_b.runtime.facing = 1
+	t79_b15_b.runtime.exposed_back_frames = 0
+	t79_b15_b.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 1.0)
+	_player.set_depth_z(37.0)
+	_player.global_position = Vector2(260.0, CombatArena.FLOOR_Y + 37.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b15_b.move = ChapterBoss.Move.SWEEP
+	t79_b15_b._prepare_strike(false)
+	t79_b15_b._state_frame = t79_b15_b.telegraph_frames - 1
+	var t79_b15_hp0 := _player.runtime.hp
+	for t79_i in range(30):
+		await _step_frames(1)
+		_player.set_depth_z(37.0)
+		_player.depth_vel = 0.0
+		if t79_b15_b.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b15_poise0 := t79_b15_b.runtime.poise
+	var t79_b15_out := t79_b15_b.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b15_b.global_position + Vector2(60.0, 0.0))
+	var t79_b15_expect_poise := maxi(0, t79_b15_poise0 - int(round(float(heavy_eff.poise_damage) * 2.0)))
+	_assert(
+		_player.runtime.hp == t79_b15_hp0 and t79_b15_b.runtime.exposed_back_frames == 0 \
+			and bool(t79_b15_out.get("back_break", false)) and t79_b15_b.runtime.poise == t79_b15_expect_poise,
+		"T79-B15 move-narrow linkage (SWEEP dz37 moving): unhit=%s back_break=%s poise %d->%d exposedAfter=%d" % [
+			_player.runtime.hp == t79_b15_hp0, bool(t79_b15_out.get("back_break", false)),
+			t79_b15_poise0, t79_b15_b.runtime.poise, t79_b15_b.runtime.exposed_back_frames
+		]
+	)
+	# B16 no-stacking (maxi semantics): dash-through residual R, then a fresh whiff grant yields max(R_at_judge, 45) = 45.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b16_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b16_g.set_depth_z(0.0)
+	t79_b16_g.global_position = Vector2(_player.global_position.x + 64.0, CombatArena.FLOOR_Y)
+	t79_b16_g.reset_physics_interpolation()
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(13)
+	var t79_b16_resid := t79_b16_g.runtime.exposed_back_frames
+	t79_b16_g.set_depth_z(0.0)
+	t79_b16_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b16_g.velocity = Vector2.ZERO
+	t79_b16_g.depth_vel = 0.0
+	t79_b16_g.runtime.facing = 1
+	t79_b16_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b16_g._start_enemy_attack()
+	t79_b16_g._state_frame = t79_b16_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b16_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b16_after := t79_b16_g.runtime.exposed_back_frames
+	_assert(
+		t79_b16_resid > 0 and t79_b16_resid < 45 and t79_b16_after == maxi(t79_b16_resid, 45),
+		"T79-B16 whiff grant max-semantics over dash-through residual: R=%d after=%d (expected max(R,45)=45)" % [
+			t79_b16_resid, t79_b16_after
+		]
+	)
+	# B17 shadow 75f window is not washed down by a whiff grant (maxi keeps the larger residual).
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.toggle_free_keystone(&"node_shadow_4")
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b17_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b17_g.set_depth_z(0.0)
+	t79_b17_g.global_position = Vector2(_player.global_position.x + 64.0, CombatArena.FLOOR_Y)
+	t79_b17_g.reset_physics_interpolation()
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(13)
+	var t79_b17_resid := t79_b17_g.runtime.exposed_back_frames
+	t79_b17_g.set_depth_z(0.0)
+	t79_b17_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b17_g.velocity = Vector2.ZERO
+	t79_b17_g.depth_vel = 0.0
+	t79_b17_g.runtime.facing = 1
+	t79_b17_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b17_g._start_enemy_attack()
+	t79_b17_g._state_frame = t79_b17_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b17_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b17_after := t79_b17_g.runtime.exposed_back_frames
+	ProgressionManager.reset_for_tests()
+	_assert(
+		t79_b17_resid >= 60 and t79_b17_after > 45 and t79_b17_after >= t79_b17_resid - 12,
+		"T79-B17 shadow 75f window survives whiff grant: resid75=%d after=%d (expected still >45, not washed to 45)" % [
+			t79_b17_resid, t79_b17_after
+		]
+	)
+	# B18 non-melee / area swings never grant: bow ranged shot and boss MAGMA_PILLARS both stay at exposed 0.
+	_arena.reset_arena(8)
+	await _step_frames(2)
+	var t79_b18_bow: EnemyController = null
+	for t79_ch in _arena.enemy_container.get_children():
+		if t79_ch is EnemyController and (t79_ch as EnemyController).archetype == EnemyController.Archetype.BOW_ASHIGARU:
+			t79_b18_bow = t79_ch as EnemyController
+			break
+	for t79_ch in _arena.enemy_container.get_children():
+		if t79_ch is EnemyController and t79_ch != t79_b18_bow:
+			(t79_ch as EnemyController).global_position = Vector2(-620.0, CombatArena.FLOOR_Y)
+			(t79_ch as EnemyController).reset_physics_interpolation()
+	t79_b18_bow.set_depth_z(0.0)
+	t79_b18_bow.global_position = Vector2(340.0, CombatArena.FLOOR_Y)
+	t79_b18_bow.velocity = Vector2.ZERO
+	t79_b18_bow.depth_vel = 0.0
+	t79_b18_bow.runtime.facing = -1
+	t79_b18_bow.runtime.exposed_back_frames = 0
+	t79_b18_bow.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(140.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = -1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b18_bow._ranged_shot_queued = true
+	t79_b18_bow._start_enemy_attack()
+	t79_b18_bow._state_frame = t79_b18_bow.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b18_bow.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b18_bow_exposed := t79_b18_bow.runtime.exposed_back_frames
+	var t79_b18_bow_ok := t79_b18_bow_exposed == 0
+	_arena.reset_arena(11)
+	await _step_frames(2)
+	var t79_b18_b := _arena.enemy_container.get_child(0) as ChapterBoss
+	t79_b18_b.set_depth_z(0.0)
+	t79_b18_b.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b18_b.velocity = Vector2.ZERO
+	t79_b18_b.depth_vel = 0.0
+	t79_b18_b.runtime.facing = 1
+	t79_b18_b.runtime.exposed_back_frames = 0
+	t79_b18_b.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(47.0)
+	_player.global_position = Vector2(260.0, CombatArena.FLOOR_Y + 47.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b18_b.move = ChapterBoss.Move.MAGMA_PILLARS
+	t79_b18_b._prepare_strike(false)
+	t79_b18_b._state_frame = t79_b18_b.telegraph_frames - 1
+	for t79_i in range(40):
+		await _step_frames(1)
+		if t79_b18_b.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b18_magma_exposed := t79_b18_b.runtime.exposed_back_frames
+	var t79_b18_magma_ok := t79_b18_magma_exposed == 0
+	_assert(
+		t79_b18_bow_ok and t79_b18_magma_ok,
+		"T79-B18 non-melee/area swings grant nothing: bowRanged exposed=%d magma exposed=%d (expected 0/0)" % [
+			t79_b18_bow_exposed, t79_b18_magma_exposed
+		]
+	)
+	# B19 invulnerability gate: player invuln for the whole swing -> out-of-band overlap still grants nothing.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b19_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b19_g.set_depth_z(0.0)
+	t79_b19_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b19_g.velocity = Vector2.ZERO
+	t79_b19_g.depth_vel = 0.0
+	t79_b19_g.runtime.facing = 1
+	t79_b19_g.runtime.exposed_back_frames = 0
+	t79_b19_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 30
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b19_g._start_enemy_attack()
+	t79_b19_g._state_frame = t79_b19_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b19_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	_assert(
+		t79_b19_g.runtime.exposed_back_frames == 0,
+		"T79-B19 invuln gate: exposed=%d while player invuln through whole swing (expected 0)" % t79_b19_g.runtime.exposed_back_frames
+	)
+	# B20 counter-interrupt gate: heavy counter-break during telegraph cancels the swing; nothing is granted even frames later.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b20_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b20_g.set_depth_z(0.0)
+	t79_b20_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b20_g.velocity = Vector2.ZERO
+	t79_b20_g.depth_vel = 0.0
+	t79_b20_g.runtime.facing = 1
+	t79_b20_g.runtime.exposed_back_frames = 0
+	t79_b20_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b20_g._start_enemy_attack()
+	t79_b20_g._state_frame = 8
+	var t79_b20_out := t79_b20_g.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b20_g.global_position + Vector2(60.0, 0.0))
+	var t79_b20_counter := bool(t79_b20_out.get("counter_break", false))
+	await _step_frames(8)
+	_assert(
+		t79_b20_counter and t79_b20_g.runtime.exposed_back_frames == 0,
+		"T79-B20 counter-interrupted swing grants nothing: counter_break=%s exposed=%d after 8f (expected true/0)" % [
+			t79_b20_counter, t79_b20_g.runtime.exposed_back_frames
+		]
+	)
+	# B21 hit latch revokes the grant: out-of-band on early active frames, step into band at active frame 2 and get hit.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b21_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b21_g.set_depth_z(0.0)
+	t79_b21_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b21_g.velocity = Vector2.ZERO
+	t79_b21_g.depth_vel = 0.0
+	t79_b21_g.runtime.facing = 1
+	t79_b21_g.runtime.exposed_back_frames = 0
+	t79_b21_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b21_g._start_enemy_attack()
+	t79_b21_g._state_frame = t79_b21_g.telegraph_frames - 1
+	var t79_b21_hp0 := _player.runtime.hp
+	var t79_b21_moved_in := false
+	var t79_b21_done := false
+	for t79_i in range(30):
+		await _step_frames(1)
+		if not t79_b21_moved_in and t79_b21_g.state == EnemyController.State.ATTACK_ACTIVE:
+			await _step_frames(1)
+			_player.set_depth_z(0.0)
+			_player.velocity = Vector2.ZERO
+			_player.depth_vel = 0.0
+			t79_b21_moved_in = true
+		if t79_b21_g.state == EnemyController.State.ATTACK_RECOVERY:
+			t79_b21_done = true
+			break
+	_assert(
+		t79_b21_moved_in and t79_b21_done and _player.runtime.hp < t79_b21_hp0 and t79_b21_g.runtime.exposed_back_frames == 0,
+		"T79-B21 late step-in latch revokes grant: hit=%s exposed=%d (expected true/0)" % [
+			_player.runtime.hp < t79_b21_hp0, t79_b21_g.runtime.exposed_back_frames
+		]
+	)
+	# B22 z-band both-side boundaries: 40-band dz40 hits/no-grant; 46-band dz46 hits/no-grant, dz47 misses/grants.
+	var t79_b22_ok := true
+	var t79_b22_log := ""
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b22_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b22_g.set_depth_z(0.0)
+	t79_b22_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b22_g.velocity = Vector2.ZERO
+	t79_b22_g.depth_vel = 0.0
+	t79_b22_g.runtime.facing = 1
+	t79_b22_g.runtime.exposed_back_frames = 0
+	t79_b22_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(40.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 40.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b22_g._start_enemy_attack()
+	t79_b22_g._state_frame = t79_b22_g.telegraph_frames - 1
+	var t79_b22_hp0 := _player.runtime.hp
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b22_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	if not (_player.runtime.hp < t79_b22_hp0 and t79_b22_g.runtime.exposed_back_frames == 0):
+		t79_b22_ok = false
+	t79_b22_log += "guard40 hit=%s exp=%d;" % [_player.runtime.hp < t79_b22_hp0, t79_b22_g.runtime.exposed_back_frames]
+	for t79_b22_case in [[46.0, true, 0], [47.0, false, 45]]:
+		var t79_b22_dz: float = float(t79_b22_case[0])
+		var t79_b22_expect_hit: bool = bool(t79_b22_case[1])
+		var t79_b22_expect_exp: int = int(t79_b22_case[2])
+		_arena.reset_arena(11)
+		await _step_frames(2)
+		var t79_b22_b := _arena.enemy_container.get_child(0) as ChapterBoss
+		t79_b22_b.set_depth_z(0.0)
+		t79_b22_b.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_b22_b.velocity = Vector2.ZERO
+		t79_b22_b.depth_vel = 0.0
+		t79_b22_b.runtime.facing = 1
+		t79_b22_b.runtime.exposed_back_frames = 0
+		t79_b22_b.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(t79_b22_dz)
+		_player.global_position = Vector2(260.0, CombatArena.FLOOR_Y + t79_b22_dz)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_b22_b.move = ChapterBoss.Move.SWEEP
+		t79_b22_b._prepare_strike(false)
+		t79_b22_b._state_frame = t79_b22_b.telegraph_frames - 1
+		var t79_b22_bhp0 := _player.runtime.hp
+		for t79_i in range(30):
+			await _step_frames(1)
+			if t79_b22_b.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		var t79_b22_bhit := _player.runtime.hp < t79_b22_bhp0
+		if t79_b22_bhit != t79_b22_expect_hit or t79_b22_b.runtime.exposed_back_frames != t79_b22_expect_exp:
+			t79_b22_ok = false
+		t79_b22_log += "sweep%.0f hit=%s exp=%d;" % [t79_b22_dz, t79_b22_bhit, t79_b22_b.runtime.exposed_back_frames]
+	_assert(t79_b22_ok, "T79-B22 z-boundary pairs: %s (expected guard40 hit/0, sweep46 hit/0, sweep47 miss/45)" % t79_b22_log)
+	# B23 whitelist positives: boss SWEEP/HAMMER/CUT/PHANTOM_MIRAGE at dz47 each grant 45; ordinary Striker/Ronin/Guard at dz41 grant 45.
+	var t79_b23_ok := true
+	var t79_b23_log := ""
+	for t79_mv in [ChapterBoss.Move.SWEEP, ChapterBoss.Move.HAMMER, ChapterBoss.Move.CUT, ChapterBoss.Move.PHANTOM_MIRAGE]:
+		var t79_b23_wave: int = 13 if t79_mv in [ChapterBoss.Move.CUT, ChapterBoss.Move.PHANTOM_MIRAGE] else 11
+		_arena.reset_arena(t79_b23_wave)
+		await _step_frames(2)
+		var t79_b23_b := _arena.enemy_container.get_child(0) as ChapterBoss
+		t79_b23_b.set_depth_z(0.0)
+		t79_b23_b.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_b23_b.velocity = Vector2.ZERO
+		t79_b23_b.depth_vel = 0.0
+		t79_b23_b.runtime.facing = 1
+		t79_b23_b.runtime.exposed_back_frames = 0
+		t79_b23_b.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(47.0)
+		_player.global_position = Vector2(260.0, CombatArena.FLOOR_Y + 47.0)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		match t79_mv:
+			ChapterBoss.Move.SWEEP:
+				t79_b23_b.move = ChapterBoss.Move.SWEEP
+			ChapterBoss.Move.HAMMER:
+				t79_b23_b.move = ChapterBoss.Move.HAMMER
+			ChapterBoss.Move.CUT:
+				t79_b23_b.move = ChapterBoss.Move.CUT
+			ChapterBoss.Move.PHANTOM_MIRAGE:
+				t79_b23_b.move = ChapterBoss.Move.PHANTOM_MIRAGE
+		t79_b23_b._prepare_strike(false)
+		t79_b23_b._state_frame = t79_b23_b.telegraph_frames - 1
+		for t79_i in range(30):
+			await _step_frames(1)
+			if t79_b23_b.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		if t79_b23_b.runtime.exposed_back_frames != 45:
+			t79_b23_ok = false
+		t79_b23_log += "bossMove%d exp=%d;" % [int(t79_mv), t79_b23_b.runtime.exposed_back_frames]
+	for t79_b23_w in [2, 6, 3]:
+		_arena.reset_arena(int(t79_b23_w))
+		await _step_frames(2)
+		var t79_b23_e := _arena.enemy_container.get_child(0) as EnemyController
+		t79_b23_e.set_depth_z(0.0)
+		t79_b23_e.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_b23_e.velocity = Vector2.ZERO
+		t79_b23_e.depth_vel = 0.0
+		t79_b23_e.runtime.facing = 1
+		t79_b23_e.runtime.exposed_back_frames = 0
+		t79_b23_e.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(41.0)
+		_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_b23_e._start_enemy_attack()
+		t79_b23_e._state_frame = t79_b23_e.telegraph_frames - 1
+		for t79_i in range(30):
+			await _step_frames(1)
+			if t79_b23_e.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		if t79_b23_e.runtime.exposed_back_frames != 45:
+			t79_b23_ok = false
+		t79_b23_log += "wave%d exp=%d;" % [int(t79_b23_w), t79_b23_e.runtime.exposed_back_frames]
+	# B23 whitelist negatives: DIVE / FLAME_CHARGE full swings and SkyTengu dive gate all stay at exposed 0
+	# (ranged bow, MAGMA area and MOON already asserted in T79-B18 / T79-A7 and folded into this checklist).
+	for t79_b23_neg in [ChapterBoss.Move.DIVE, ChapterBoss.Move.FLAME_CHARGE]:
+		_arena.reset_arena(11)
+		await _step_frames(2)
+		var t79_b23_nb := _arena.enemy_container.get_child(0) as ChapterBoss
+		t79_b23_nb.set_depth_z(0.0)
+		t79_b23_nb.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_b23_nb.velocity = Vector2.ZERO
+		t79_b23_nb.depth_vel = 0.0
+		t79_b23_nb.runtime.facing = 1
+		t79_b23_nb.runtime.exposed_back_frames = 0
+		t79_b23_nb.reset_physics_interpolation()
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(50.0)
+		_player.global_position = Vector2(260.0, CombatArena.FLOOR_Y + 50.0)
+		_player.velocity = Vector2.ZERO
+		_player.depth_vel = 0.0
+		_player.runtime.facing = 1
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		match t79_b23_neg:
+			ChapterBoss.Move.DIVE:
+				t79_b23_nb.move = ChapterBoss.Move.DIVE
+			ChapterBoss.Move.FLAME_CHARGE:
+				t79_b23_nb.move = ChapterBoss.Move.FLAME_CHARGE
+		t79_b23_nb._prepare_strike(false)
+		t79_b23_nb._state_frame = t79_b23_nb.telegraph_frames - 1
+		for t79_i in range(45):
+			await _step_frames(1)
+			if t79_b23_nb.state == EnemyController.State.ATTACK_RECOVERY:
+				break
+		if t79_b23_nb.runtime.exposed_back_frames != 0:
+			t79_b23_ok = false
+		t79_b23_log += "negMove%d exp=%d;" % [int(t79_b23_neg), t79_b23_nb.runtime.exposed_back_frames]
+	_arena.reset_arena(7)
+	await _step_frames(2)
+	var t79_b23_tengu: EnemyController = null
+	for t79_ch in _arena.enemy_container.get_children():
+		if t79_ch is EnemyController and (t79_ch as EnemyController).archetype == EnemyController.Archetype.SKY_TENGU:
+			t79_b23_tengu = t79_ch as EnemyController
+			break
+	var t79_b23_tengu_ok := false
+	if t79_b23_tengu != null:
+		t79_b23_tengu.set_depth_z(0.0)
+		t79_b23_tengu.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+		t79_b23_tengu.runtime.exposed_back_frames = 0
+		t79_b23_tengu._swing_eligible = false
+		_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+		_player.set_depth_z(47.0)
+		_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 47.0)
+		_player.runtime.invuln_frames = 0
+		_player.state = PlayerController.State.IDLE
+		_player.reset_physics_interpolation()
+		t79_b23_tengu._judge_whiff_now()
+		t79_b23_tengu_ok = not t79_b23_tengu._is_whiff_eligible() and t79_b23_tengu.runtime.exposed_back_frames == 0
+	if not t79_b23_tengu_ok:
+		t79_b23_ok = false
+	t79_b23_log += "tenguEligibleGate=%s;" % t79_b23_tengu_ok
+	_assert(
+		t79_b23_ok and t79_b18_bow_ok and t79_b18_magma_ok and t79_a7_moon_ok,
+		"T79-B23 whitelist: %s (boss SWEEP/HAMMER/CUT/MIRAGE + striker/ronin/guard grant 45; DIVE/FLAME_CHARGE/tengu/bow/magma/MOON grant 0)" % t79_b23_log
+	)
+	# B24 counter-break clears a whiff grant: grant first, then frontal heavy during the next telegraph frame 8.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b24_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b24_g.set_depth_z(0.0)
+	t79_b24_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b24_g.velocity = Vector2.ZERO
+	t79_b24_g.depth_vel = 0.0
+	t79_b24_g.runtime.facing = 1
+	t79_b24_g.runtime.exposed_back_frames = 0
+	t79_b24_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b24_g._start_enemy_attack()
+	t79_b24_g._state_frame = t79_b24_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b24_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b24_grant := t79_b24_g.runtime.exposed_back_frames
+	t79_b24_g.state = EnemyController.State.ATTACK_TELEGRAPH
+	t79_b24_g._state_frame = 8
+	var t79_b24_out := t79_b24_g.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b24_g.global_position + Vector2(60.0, 0.0))
+	_assert(
+		t79_b24_grant == 45 and bool(t79_b24_out.get("counter_break", false)) and t79_b24_g.runtime.exposed_back_frames == 0,
+		"T79-B24 counter-break clears whiff exposure: grant=%d counter=%s exposed=%d (expected 45/true/0)" % [
+			t79_b24_grant, bool(t79_b24_out.get("counter_break", false)), t79_b24_g.runtime.exposed_back_frames
+		]
+	)
+	# B25 anti-farm: one whiff back-break per poise bar; same-bar re-whiff grants nothing, refill re-arms the grant.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b25_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b25_g.set_depth_z(0.0)
+	t79_b25_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25_g.velocity = Vector2.ZERO
+	t79_b25_g.depth_vel = 0.0
+	t79_b25_g.runtime.facing = 1
+	t79_b25_g.runtime.exposed_back_frames = 0
+	t79_b25_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b25_g._start_enemy_attack()
+	t79_b25_g._state_frame = t79_b25_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b25_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b25_out1 := t79_b25_g.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b25_g.global_position + Vector2(60.0, 0.0))
+	var t79_b25_back1 := bool(t79_b25_out1.get("back_break", false))
+	var t79_b25_used1 := t79_b25_g._whiff_backbreak_used
+	t79_b25_g.set_depth_z(0.0)
+	t79_b25_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25_g.velocity = Vector2.ZERO
+	t79_b25_g.depth_vel = 0.0
+	t79_b25_g.runtime.facing = 1
+	t79_b25_g.reset_physics_interpolation()
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b25_g._start_enemy_attack()
+	t79_b25_g._state_frame = t79_b25_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b25_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b25_after2 := t79_b25_g.runtime.exposed_back_frames
+	t79_b25_g.state = EnemyController.State.IDLE
+	t79_b25_g.runtime.poise_broken_frames = 1
+	t79_b25_g.velocity = Vector2.ZERO
+	t79_b25_g.depth_vel = 0.0
+	await _step_frames(3)
+	var t79_b25_used_after := t79_b25_g._whiff_backbreak_used
+	var t79_b25_poise_full := t79_b25_g.runtime.poise == t79_b25_g.runtime.max_poise
+	t79_b25_g.set_depth_z(0.0)
+	t79_b25_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25_g.velocity = Vector2.ZERO
+	t79_b25_g.depth_vel = 0.0
+	t79_b25_g.runtime.facing = 1
+	t79_b25_g.reset_physics_interpolation()
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b25_g._start_enemy_attack()
+	t79_b25_g._state_frame = t79_b25_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b25_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b25_after3 := t79_b25_g.runtime.exposed_back_frames
+	_assert(
+		t79_b25_back1 and t79_b25_used1 and t79_b25_after2 == 0 and not t79_b25_used_after and t79_b25_poise_full \
+			and t79_b25_after3 == 45,
+		"T79-B25 anti-farm per poise bar: back1=%s used=%s rewhiffExp=%d usedAfterRefill=%s poiseFull=%s rewhiffExp3=%d" % [
+			t79_b25_back1, t79_b25_used1, t79_b25_after2, t79_b25_used_after, t79_b25_poise_full, t79_b25_after3
+		]
+	)
+	# B25b anti-farm gradual refill: partial poise recovery keeps the whiff grant spent; only gradual +2 refill to full (no break/wakeup/phase reset) re-arms it.
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b25b_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b25b_g.set_depth_z(0.0)
+	t79_b25b_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25b_g.velocity = Vector2.ZERO
+	t79_b25b_g.depth_vel = 0.0
+	t79_b25b_g.runtime.facing = 1
+	t79_b25b_g.runtime.exposed_back_frames = 0
+	t79_b25b_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b25b_g._start_enemy_attack()
+	t79_b25b_g._state_frame = t79_b25b_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b25b_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b25b_out1 := t79_b25b_g.receive_hit(heavy_eff, 1, &"ground_breaker_xxy", t79_b25b_g.global_position + Vector2(60.0, 0.0))
+	var t79_b25b_back1 := bool(t79_b25b_out1.get("back_break", false))
+	var t79_b25b_used1 := t79_b25b_g._whiff_backbreak_used
+	t79_b25b_g.state = EnemyController.State.IDLE
+	t79_b25b_g.runtime.poise_broken_frames = 0
+	t79_b25b_g.runtime.poise_recover_delay_frames = 0
+	t79_b25b_g.runtime.poise = t79_b25b_g.runtime.max_poise - 8
+	t79_b25b_g.runtime.exposed_back_frames = 0
+	t79_b25b_g.set_depth_z(0.0)
+	t79_b25b_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25b_g.velocity = Vector2.ZERO
+	t79_b25b_g.depth_vel = 0.0
+	t79_b25b_g.runtime.facing = 1
+	t79_b25b_g.reset_physics_interpolation()
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(340.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 600
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	for t79_i in range(60):
+		await _step_frames(1)
+		if t79_b25b_g.runtime.poise >= t79_b25b_g.runtime.max_poise - 4:
+			break
+	var t79_b25b_partial_poise := t79_b25b_g.runtime.poise
+	var t79_b25b_used_partial := t79_b25b_g._whiff_backbreak_used
+	t79_b25b_g.set_depth_z(0.0)
+	t79_b25b_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25b_g.velocity = Vector2.ZERO
+	t79_b25b_g.depth_vel = 0.0
+	t79_b25b_g.runtime.facing = 1
+	t79_b25b_g.reset_physics_interpolation()
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b25b_g._start_enemy_attack()
+	t79_b25b_g._state_frame = t79_b25b_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b25b_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b25b_after_neg := t79_b25b_g.runtime.exposed_back_frames
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(340.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 600
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	for t79_i in range(300):
+		await _step_frames(1)
+		if t79_b25b_g.runtime.poise >= t79_b25b_g.runtime.max_poise:
+			break
+	var t79_b25b_used_after := t79_b25b_g._whiff_backbreak_used
+	var t79_b25b_poise_full := t79_b25b_g.runtime.poise == t79_b25b_g.runtime.max_poise
+	var t79_b25b_broken_after := t79_b25b_g.runtime.poise_broken_frames
+	t79_b25b_g.set_depth_z(0.0)
+	t79_b25b_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b25b_g.velocity = Vector2.ZERO
+	t79_b25b_g.depth_vel = 0.0
+	t79_b25b_g.runtime.facing = 1
+	t79_b25b_g.reset_physics_interpolation()
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b25b_g._start_enemy_attack()
+	t79_b25b_g._state_frame = t79_b25b_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b25b_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b25b_after_pos := t79_b25b_g.runtime.exposed_back_frames
+	_assert(
+		t79_b25b_back1 and t79_b25b_used1 and t79_b25b_partial_poise < t79_b25b_g.runtime.max_poise and t79_b25b_used_partial \
+			and t79_b25b_after_neg == 0 and t79_b25b_broken_after == 0 and not t79_b25b_used_after and t79_b25b_poise_full \
+			and t79_b25b_after_pos == 45,
+		"T79-B25b gradual refill re-arms whiff grant: back1=%s used=%s partialPoise=%d usedPartial=%s negExp=%d broken=%d usedAfterRefill=%s poiseFull=%s posExp=%d" % [
+			t79_b25b_back1, t79_b25b_used1, t79_b25b_partial_poise, t79_b25b_used_partial, t79_b25b_after_neg,
+			t79_b25b_broken_after, t79_b25b_used_after, t79_b25b_poise_full, t79_b25b_after_pos
+		]
+	)
+	# B26 multi-enemy isolation: two strikers volley the same player from both sides; each grants independently, bystander stays 0.
+	_arena.reset_arena(4)
+	await _step_frames(2)
+	var t79_b26_a := _arena.enemy_container.get_child(0) as EnemyController
+	var t79_b26_b := _arena.enemy_container.get_child(1) as EnemyController
+	var t79_b26_by := _arena.enemy_container.get_child(4) as EnemyController
+	t79_b26_a.set_depth_z(0.0)
+	t79_b26_a.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b26_a.velocity = Vector2.ZERO
+	t79_b26_a.depth_vel = 0.0
+	t79_b26_a.runtime.facing = 1
+	t79_b26_a.runtime.exposed_back_frames = 0
+	t79_b26_a.reset_physics_interpolation()
+	t79_b26_b.set_depth_z(0.0)
+	t79_b26_b.global_position = Vector2(340.0, CombatArena.FLOOR_Y)
+	t79_b26_b.velocity = Vector2.ZERO
+	t79_b26_b.depth_vel = 0.0
+	t79_b26_b.runtime.facing = -1
+	t79_b26_b.runtime.exposed_back_frames = 0
+	t79_b26_b.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(240.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b26_a._start_enemy_attack()
+	t79_b26_a._state_frame = t79_b26_a.telegraph_frames - 1
+	t79_b26_b._start_enemy_attack()
+	t79_b26_b._state_frame = t79_b26_b.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b26_a.state == EnemyController.State.ATTACK_RECOVERY and t79_b26_b.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	_assert(
+		t79_b26_a.runtime.exposed_back_frames >= 44 and t79_b26_b.runtime.exposed_back_frames >= 44 \
+			and t79_b26_by.runtime.exposed_back_frames == 0,
+		"T79-B26 multi-enemy isolation: A exp=%d B exp=%d bystander exp=%d (expected >=44/>=44/0)" % [
+			t79_b26_a.runtime.exposed_back_frames, t79_b26_b.runtime.exposed_back_frames,
+			t79_b26_by.runtime.exposed_back_frames
+		]
+	)
+	# B27 whiff signal: exactly one whiff_back_exposed per attack instance at the freeze frame; dash-through source never emits it.
+	var t79_sig_events: Array[Dictionary] = []
+	var t79_sig_cb := func(e: Node, _pos: Vector2) -> void:
+		var en := e as EnemyController
+		t79_sig_events.append({"enemy": e.get_instance_id(), "attack": en.runtime.active_attack_instance_id if en != null else -1})
+	CombatDirector.whiff_back_exposed.connect(t79_sig_cb)
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b27_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b27_g.set_depth_z(0.0)
+	t79_b27_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b27_g.velocity = Vector2.ZERO
+	t79_b27_g.depth_vel = 0.0
+	t79_b27_g.runtime.facing = 1
+	t79_b27_g.runtime.exposed_back_frames = 0
+	t79_b27_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b27_g._start_enemy_attack()
+	t79_b27_g._state_frame = t79_b27_g.telegraph_frames - 1
+	var t79_b27_attack_id := t79_b27_g.runtime.active_attack_instance_id
+	var t79_b27_during := -1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b27_during < 0 and t79_b27_g.state == EnemyController.State.ATTACK_ACTIVE:
+			t79_b27_during = t79_sig_events.size()
+		if t79_b27_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b27_sig_ok := t79_b27_during == 0 and t79_sig_events.size() == 1 \
+		and int(t79_sig_events[0].get("enemy", -1)) == t79_b27_g.get_instance_id() \
+		and int(t79_sig_events[0].get("attack", -2)) == t79_b27_attack_id
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b27_dg := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b27_dg.set_depth_z(0.0)
+	t79_b27_dg.global_position = Vector2(_player.global_position.x + 64.0, CombatArena.FLOOR_Y)
+	t79_b27_dg.reset_physics_interpolation()
+	_player.inject_test_input(&"dash", Vector2i(1, 0))
+	await _step_frames(13)
+	var t79_b27_dash_exposed := t79_b27_dg.runtime.exposed_back_frames
+	CombatDirector.whiff_back_exposed.disconnect(t79_sig_cb)
+	_assert(
+		t79_b27_sig_ok and t79_b27_dash_exposed > 0 and t79_sig_events.size() == 1,
+		"T79-B27 whiff_back_exposed exactly-once per attack (duringActive=%d events=%d dashThroughExp=%d)" % [
+			t79_b27_during, t79_sig_events.size(), t79_b27_dash_exposed
+		]
+	)
+	# B28 poise-break smoke through the real player heavy path (direct receive_hit bypasses the poise_broken emit).
+	var t79_b28_count: Array[int] = [0]
+	var t79_b28_cb := func(_t: Node, _pos: Vector2) -> void: t79_b28_count[0] += 1
+	CombatDirector.poise_broken.connect(t79_b28_cb)
+	_arena.reset_arena(3)
+	await _step_frames(2)
+	var t79_b28_g := _arena.enemy_container.get_child(0) as EnemyController
+	t79_b28_g.set_depth_z(0.0)
+	t79_b28_g.global_position = Vector2(140.0, CombatArena.FLOOR_Y)
+	t79_b28_g.velocity = Vector2.ZERO
+	t79_b28_g.depth_vel = 0.0
+	t79_b28_g.runtime.facing = 1
+	t79_b28_g.runtime.exposed_back_frames = 0
+	t79_b28_g.reset_physics_interpolation()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(41.0)
+	_player.global_position = Vector2(200.0, CombatArena.FLOOR_Y + 41.0)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	t79_b28_g._start_enemy_attack()
+	t79_b28_g._state_frame = t79_b28_g.telegraph_frames - 1
+	for t79_i in range(30):
+		await _step_frames(1)
+		if t79_b28_g.state == EnemyController.State.ATTACK_RECOVERY:
+			break
+	var t79_b28_grant := t79_b28_g.runtime.exposed_back_frames
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(78.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.depth_vel = 0.0
+	_player.runtime.facing = 1
+	_player.runtime.invuln_frames = 0
+	_player.state = PlayerController.State.IDLE
+	_player.reset_physics_interpolation()
+	_player.inject_test_input(&"attack_heavy")
+	await _step_frames(22)
+	CombatDirector.poise_broken.disconnect(t79_b28_cb)
+	_assert(
+		t79_b28_grant == 45 and t79_b28_g.runtime.poise == 0 and t79_b28_g.runtime.poise_broken_frames > 0 and t79_b28_count[0] == 1,
+		"T79-B28 whiff->real heavy x2.0 poise-break smoke: grant=%d poise=%d brokenFrames=%d poise_brokenSignals=%d" % [
+			t79_b28_grant, t79_b28_g.runtime.poise, t79_b28_g.runtime.poise_broken_frames, t79_b28_count[0]
+		]
+	)
+	# C29-C32 DepthPlane alignment pure functions (gold band clamps disp_band to 40; range 150/80; score dx+0.5dy; sticky winner).
+	var t79_c29_ok := not DepthPlane.is_alignment_in_band(44.0, 0.0, 46.0) \
+		and DepthPlane.is_alignment_in_band(40.0, 0.0, 46.0) \
+		and not DepthPlane.is_alignment_in_band(45.0, 0.0, 220.0) \
+		and DepthPlane.is_alignment_in_band(39.0, 0.0, 220.0) \
+		and not DepthPlane.is_alignment_in_band(50.0, 0.0, 58.0)
+	_assert(t79_c29_ok, "T79-C29 is_alignment_in_band clamps disp to 40: dz44/band46=false dz40=true band220 dz45=false dz39=true band58 dz50=false")
+	var t79_c30_ok := DepthPlane.is_alignment_in_range(150.0, 80.0) \
+		and not DepthPlane.is_alignment_in_range(150.5, 80.0) \
+		and not DepthPlane.is_alignment_in_range(150.0, 80.5)
+	_assert(t79_c30_ok, "T79-C30 is_alignment_in_range dual gate: 150/80=true 150.5/80=false 150/80.5=false")
+	var t79_c31_ok := is_equal_approx(DepthPlane.alignment_score(50.0, 20.0), 60.0) \
+		and DepthPlane.alignment_score(100.0, 20.0) > DepthPlane.alignment_score(50.0, 20.0) \
+		and is_equal_approx(DepthPlane.alignment_score(50.0, 40.0) - DepthPlane.alignment_score(50.0, 20.0), 10.0)
+	_assert(t79_c31_ok, "T79-C31 alignment_score=dx+0.5*dy monotonic: score(50,20)=%.1f score(100,20)=%.1f dyWeightOK=%s" % [
+		DepthPlane.alignment_score(50.0, 20.0), DepthPlane.alignment_score(100.0, 20.0),
+		is_equal_approx(DepthPlane.alignment_score(50.0, 40.0) - DepthPlane.alignment_score(50.0, 20.0), 10.0)
+	])
+	var t79_c32_empty: Array[Dictionary] = []
+	var t79_c32_single: Array[Dictionary] = [{"id": 9, "score": 42.0, "dz_abs": 5.0}]
+	var t79_c32_nearest: Array[Dictionary] = [{"id": 5, "score": 80.0, "dz_abs": 10.0}, {"id": 7, "score": 60.0, "dz_abs": 30.0}]
+	var t79_c32_tie_dz: Array[Dictionary] = [{"id": 5, "score": 60.0, "dz_abs": 30.0}, {"id": 7, "score": 60.0, "dz_abs": 10.0}]
+	var t79_c32_tie_id: Array[Dictionary] = [{"id": 7, "score": 60.0, "dz_abs": 10.0}, {"id": 5, "score": 60.0, "dz_abs": 10.0}]
+	var t79_c32_sticky: Array[Dictionary] = [{"id": 5, "score": 72.0, "dz_abs": 40.0}, {"id": 7, "score": 60.0, "dz_abs": 10.0}]
+	var t79_c32_sticky_over: Array[Dictionary] = [{"id": 5, "score": 73.0, "dz_abs": 40.0}, {"id": 7, "score": 60.0, "dz_abs": 10.0}]
+	var t79_c32_ok := DepthPlane.pick_alignment_winner(t79_c32_empty, -1) == -1 \
+		and DepthPlane.pick_alignment_winner(t79_c32_single, -1) == 9 \
+		and DepthPlane.pick_alignment_winner(t79_c32_nearest, -1) == 7 \
+		and DepthPlane.pick_alignment_winner(t79_c32_tie_dz, -1) == 7 \
+		and DepthPlane.pick_alignment_winner(t79_c32_tie_id, -1) == 5 \
+		and DepthPlane.pick_alignment_winner(t79_c32_sticky, 5) == 5 \
+		and DepthPlane.pick_alignment_winner(t79_c32_sticky_over, 5) == 7 \
+		and DepthPlane.pick_alignment_winner(t79_c32_nearest, 99) == 7
+	_assert(t79_c32_ok, "T79-C32 pick_alignment_winner: empty=-1 single=9 nearest=7 tieDz=7 tieId=5 sticky(+12)=5 stickyOver=7 prevAbsent=7")
+	# T79 cleanup: leave no progression, slow-mo, axes or moon state behind for the following sections.
+	ProgressionManager.reset_for_tests()
+	CombatDirector.end_slowmo()
+	_player.set_test_axes(0.0, Vector2i.ZERO, false, 0.0)
+	_player._live_move_z = 0.0
+	_player.state = PlayerController.State.IDLE
+	_arena.moon_rule = {}
+	_arena.reset_arena(1)
+	await _step_frames(2)
+
 	# T74 (Regression: Poise-Break Execution KO on Reward Bounty Elite & Perfect Dodge during Execution must NEVER deadlock Engine.time_scale!)
 	_arena.reset_arena(4)
 	await _step_frames(2)

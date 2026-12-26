@@ -514,9 +514,12 @@ func _draw_ground_shadow(canvas: CanvasItem, actor: Node2D, radius: float, only_
 	var scale_factor := clampf(1.0 - (surface - plane_y) / 380.0, 0.36, 1.0)
 	var alpha := clampf(0.46 + 0.50 * scale_factor, 0.46, 0.96)
 	var center := Vector2(x, surface + z + 2.0)
-	var extent := Vector2(radius * 1.48, 10.5) * scale_factor
+	var ink_ring_scale: float = 1.0
+	if actor is PlayerController:
+		ink_ring_scale = (actor as PlayerController).get_ink_ring_scale()
+	var extent := Vector2(radius * 1.48, 10.5 * ink_ring_scale) * scale_factor
 	canvas.draw_texture_rect(GLOW, Rect2(center - extent, extent * 2.0), false, Color(0.01, 0.01, 0.06, alpha))
-	var core := Vector2(radius * 0.82, 5.2) * scale_factor
+	var core := Vector2(radius * 0.82, 5.2 * ink_ring_scale) * scale_factor
 	canvas.draw_texture_rect(GLOW, Rect2(center - core, core * 2.0), false, Color(0.0, 0.0, 0.03, alpha * 0.72))
 
 
