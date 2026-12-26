@@ -1,33 +1,96 @@
 #!/usr/bin/env python3
 """Project-01 v3.6 Document Governance & Link Validator."""
+import os
 import re
 import sys
 from pathlib import Path
-import yaml
+
+try:
+    import yaml
+except ImportError:
+    print("ERROR: PyYAML is not installed. Run: pip install pyyaml==6.0.2", file=sys.stderr)
+    sys.exit(1)
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG_PATH = ROOT / "project-docs/_meta/doc-catalog.yaml"
 
+# RULE A/A2 (index exemption): iteration files whose names mark them as
+# implementation plans / acceptance records are not required in the catalog.
+RULE_A_RE = re.compile(
+    r"实施清单|实施计划|详细实施计划|[Pp]lan|roadmap|落地清单|acceptance|验收",
+    re.IGNORECASE,
+)
+
+
+def _warn_protocol_version_mismatch(catalog_version) -> None:
+    """WARN (never fail) when the catalog protocol_version differs from the
+    global governance protocol file, when that file is readable."""
+    candidates: list[Path] = []
+    sentra_home = os.environ.get("SENTRA_HOME")
+    if sentra_home:
+        env_path = Path(sentra_home).expanduser()
+        candidates.append(
+            env_path if env_path.suffix == ".md" else env_path / "document-governance-protocol.md"
+        )
+    candidates.append(Path.home() / ".sentra" / "document-governance-protocol.md")
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            head = cand.read_text(encoding="utf-8", errors="ignore")[:8192]
+        except OSError:
+            return
+        m = re.search(r"\d{4}-\d{2}-\d{2}-v[\d.]+", head)
+        if m and catalog_version and m.group(0) != str(catalog_version):
+            print(
+                f"WARN: catalog protocol_version={catalog_version} differs from "
+                f"global protocol {m.group(0)} ({cand})"
+            )
+        return
+
 
 def main() -> int:
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
-    valid_status = set(data["status_enum"])
-    docs = data["documents"]
+    if not CATALOG_PATH.is_file():
+        print("DOC_VALIDATION: FAIL")
+        print(f" - Missing catalog file: {CATALOG_PATH.relative_to(ROOT).as_posix()}")
+        return 1
+    try:
+        data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        print("DOC_VALIDATION: FAIL")
+        print(f" - Invalid YAML in doc-catalog.yaml: {exc}")
+        return 1
+    if not isinstance(data, dict) or "status_enum" not in data or "documents" not in data:
+        print("DOC_VALIDATION: FAIL")
+        print(" - doc-catalog.yaml missing required top-level keys: status_enum, documents")
+        return 1
+    _warn_protocol_version_mismatch(data.get("protocol_version"))
+    valid_status = set(data.get("status_enum") or [])
+    docs = data.get("documents") or []
 
     errors: list[str] = []
     seen_ids: set[str] = set()
     indexed_paths: set[str] = set()
 
     for d in docs:
-        if d["id"] in seen_ids:
-            errors.append(f"Duplicate id: {d['id']}")
-        seen_ids.add(d["id"])
-        if d["status"] not in valid_status:
-            errors.append(f"Invalid status for {d['id']}: {d['status']}")
-        p = ROOT / d["path"]
+        doc_id = d.get("id")
+        if not doc_id:
+            errors.append("Catalog document missing 'id'")
+            continue
+        if doc_id in seen_ids:
+            errors.append(f"Duplicate id: {doc_id}")
+        seen_ids.add(doc_id)
+        status = d.get("status")
+        if status not in valid_status:
+            errors.append(f"Invalid status for {doc_id}: {status}")
+        doc_path = d.get("path")
+        if not doc_path:
+            errors.append(f"Catalog document {doc_id} missing 'path'")
+            continue
+        p = ROOT / doc_path
         if not p.exists():
-            errors.append(f"Missing catalog file: {d['path']}")
-        rel = d["path"].replace("\\", "/")
+            errors.append(f"Missing catalog file: {doc_path}")
+        rel = doc_path.replace("\\", "/")
         indexed_paths.add(rel)
 
         fname = Path(rel).name
@@ -48,15 +111,18 @@ def main() -> int:
                 errors.append(f"Missing YYYY-MM-DD- prefix: {rel}")
 
     all_md: list[Path] = []
-    for base in (ROOT / "AGENT.md", ROOT / "README.md", ROOT / "game/assets/CREDITS.md"):
+    for base in (ROOT / "AGENT.md", ROOT / "README.md", ROOT / "CLAUDE.md", ROOT / "game/assets/CREDITS.md"):
         if base.exists():
             all_md.append(base)
+    rules_dir = ROOT / ".claude" / "rules"
+    if rules_dir.is_dir():
+        all_md.extend(sorted(rules_dir.glob("*.md")))
     for p in sorted((ROOT / "project-docs").rglob("*.md")):
         all_md.append(p)
         rel = p.relative_to(ROOT).as_posix()
         if p.name == "README.md":
             continue
-        if rel.startswith("project-docs/iterations/") and ("实施计划" in p.name or "验收" in p.name):
+        if rel.startswith("project-docs/iterations/") and RULE_A_RE.search(p.name):
             continue
         if rel not in indexed_paths:
             errors.append(f"Unindexed doc: {rel}")

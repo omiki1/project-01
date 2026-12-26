@@ -1,0 +1,19 @@
+schema_version: 1
+installed_version: 1.31.2
+protocol_version: "2026-12-02-v3"
+platforms: [claude]
+installed_at: 2026-12-26T07:18:51Z
+updated_at: 2026-12-26T07:18:51Z
+assets:
+  rules:
+    - { path: .claude/rules/memory-capture.md, sha256: 03f18c6c67c09c656f3da0160ac74932ccab86c81baafce645441138c96ef53b, source_version: 1.31.2 }
+    - { path: .claude/rules/memory-general.md, sha256: 27ae3e138f38e443831a38801d492369422a7a138259a98738dba317f4315545, source_version: 1.31.2 }
+    - { path: .claude/rules/memory-database.md, sha256: ed07d553f66b6e751c70a28250b4180507a58cb0dadcd6ffcc1583c30040eb3c, source_version: 1.31.2 }
+    - { path: .claude/rules/memory-config.md, sha256: e7f6ad0e1d8ad06c53fec4eeb76a468efe4979aa7a5a36beb6400f98df9c9f11, source_version: 1.31.2 }
+  hooks:
+    - { path: .claude/hooks/detect-stale-iteration.sh, sha256: d1ad505417afb87458310d2d9f9b9fbb360fc93a1176782202e325b6d3e7c613, source_version: 1.31.2 }
+    - { path: .claude/hooks/check-harness-version.sh, sha256: b24217f66e45c0cbdd945dae0754125607339102e22567d9a44d677c0347c992, source_version: 1.31.2 }
+  scaffolds:
+    - { path: project-docs/domain/README.md, sha256: b6c237a3c8e6cf8f24dfefb5fa8e6edbe51a55dda7cc7cab6c188d9db7c913c8, source_version: 1.31.2 }
+    - { path: project-docs/decisions/README.md, sha256: 7fc554c24055da1bc0a20883b278779b7067053459de056312134d9d5b41a932, source_version: 1.31.2 }
+    - { path: project-docs/learnings/README.md, sha256: 0918d5cad27dcba0042220437a2719f8e39fdd1447d9de9eea6821d0256f824e, source_version: 1.31.2 }
