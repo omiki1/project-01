@@ -22,6 +22,8 @@ const BOSS_RUSH_SOLO_MODE_BASE := 11
 const BOSS_RUSH_HEAL_BETWEEN := 35
 const BOSS_RUSH_TRANSITION_FRAMES := 96
 const BOSS_RUSH_ORDER := [ChapterBoss.Kind.WARDEN, ChapterBoss.Kind.KITE, ChapterBoss.Kind.SWORDMASTER]
+const CRIMSON_ARENA_EXPAND_PX := 160.0
+const CRIMSON_ARENA_MAX_HALF_WIDTH := 1080.0
 
 var player: PlayerController
 var camera_rig: CameraRig
@@ -74,6 +76,8 @@ var _room_wave_index: int = 0
 var _room_wave_delay_sec: float = 0.0
 var _room_transition_sent: bool = false
 var _current_half_width: float = ARENA_HALF_WIDTH
+var crimson_arena_expanded: bool = false
+var _crimson_pre_expand_half_width: float = 0.0
 var plane_bounds := DepthPlane.ArenaBounds.new()
 
 # 独立首领再战模式（三圣连战 / 单挑重温），与首章进度、机关补给和检查点解耦。
@@ -1417,6 +1421,7 @@ func _training_evaluate_round() -> void:
 func load_chapter_room(room_idx: int, preserve_hp: bool = true, room_override: CombatRoomData = null) -> void:
 	CombatDirector.end_slowmo()
 	var clamped_idx := clampi(room_idx, 0, maxi(0, chapter_rooms.size() - 1))
+	_reset_crimson_arena_state(false)
 	_clear_training_state()
 	_clear_moon_state()
 	boss_rush_active = false
@@ -1522,6 +1527,7 @@ func _ensure_default_arena_layout() -> void:
 	boss_rush_index = 0
 	boss_rush_defeated = 0
 	_clear_training_state()
+	_reset_crimson_arena_state(false)
 	ProgressionManager.enforce_skill_tree = false
 	ProgressionManager.refill_items(99)
 	if arrow_rain != null:
@@ -1617,9 +1623,10 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 	_gauntlet_active = false
 	_clear_training_state()
 	_clear_moon_state()
-	if chapter_active or boss_rush_active or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9, 10, 11, 12, 13]:
+	if chapter_active or boss_rush_active or crimson_arena_expanded or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9, 10, 11, 12, 13]:
 		_ensure_default_arena_layout()
 	else:
+		_reset_crimson_arena_state(false)
 		_clear_container(projectile_container)
 		_clear_container(hazard_container)
 		_clear_borrow_state()
@@ -1843,6 +1850,7 @@ func _boss_rush_props(id: ChapterBoss.Kind) -> Array[Dictionary]:
 
 func _start_duel(id: ChapterBoss.Kind) -> void:
 	_clear_training_state()
+	_reset_crimson_arena_state(true)
 	CombatDirector.end_slowmo()
 	_clear_container(hazard_container)
 	_clear_borrow_state()
@@ -1900,6 +1908,68 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 		chapter_boss_started.emit(_room_wave_index)
 
 
+func _reset_crimson_arena_state(restore_bounds: bool = false) -> void:
+	var was_expanded := crimson_arena_expanded
+	var prev_hw := _crimson_pre_expand_half_width
+	crimson_arena_expanded = false
+	_crimson_pre_expand_half_width = 0.0
+	if not restore_bounds or not was_expanded or prev_hw <= 0.0 or is_equal_approx(_current_half_width, prev_hw):
+		return
+	_rebuild_world_bounds(prev_hw, plane_bounds.platforms, plane_bounds.has_bridge_gap, plane_bounds.gap_start_x, plane_bounds.gap_end_x)
+	if arena_grid != null:
+		arena_grid.current_half_width = prev_hw
+		arena_grid.biome_tint = current_room.biome_tint if current_room != null else Color.WHITE
+		arena_grid.queue_redraw()
+	if left_gate != null:
+		left_gate.position.x = -prev_hw + 58.0
+		plane_bounds.left_gate_x = left_gate.position.x
+	if right_gate != null:
+		right_gate.position.x = prev_hw - 58.0
+		plane_bounds.right_gate_x = right_gate.position.x
+	if player != null:
+		player.arena_half_width = prev_hw
+	if enemy_container != null:
+		for child: Node in enemy_container.get_children():
+			if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
+				(child as EnemyController).arena_half_width = prev_hw
+	if arrow_rain != null:
+		arrow_rain.arena_half_width = prev_hw
+	if camera_rig != null:
+		camera_rig.set_room_bounds(-prev_hw, prev_hw, current_room.ceiling_y if current_room != null else -340.0, 720.0)
+
+
+func _expand_crimson_arena() -> void:
+	if crimson_arena_expanded:
+		return
+	crimson_arena_expanded = true
+	_crimson_pre_expand_half_width = _current_half_width
+	var new_hw := minf(CRIMSON_ARENA_MAX_HALF_WIDTH, _current_half_width + CRIMSON_ARENA_EXPAND_PX)
+	_rebuild_world_bounds(new_hw, plane_bounds.platforms, plane_bounds.has_bridge_gap, plane_bounds.gap_start_x, plane_bounds.gap_end_x)
+	if arena_grid != null:
+		arena_grid.current_half_width = new_hw
+		arena_grid.biome_tint = Color(1.12, 0.74, 0.78)
+		arena_grid.queue_redraw()
+	if left_gate != null:
+		left_gate.position.x = -new_hw + 58.0
+		plane_bounds.left_gate_x = left_gate.position.x
+	if right_gate != null:
+		right_gate.position.x = new_hw - 58.0
+		plane_bounds.right_gate_x = right_gate.position.x
+	if player != null:
+		player.arena_half_width = new_hw
+	if enemy_container != null:
+		for child: Node in enemy_container.get_children():
+			if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
+				(child as EnemyController).arena_half_width = new_hw
+	if arrow_rain != null:
+		arrow_rain.arena_half_width = new_hw
+	if camera_rig != null:
+		camera_rig.set_room_bounds(-new_hw, new_hw, current_room.ceiling_y if current_room != null else -400.0, 720.0)
+	var flank_x := new_hw - 120.0
+	_spawn_fire(-flank_x, HazardZone.Allegiance.ENEMY, 0.0, 168.0, 360)
+	_spawn_fire(flank_x, HazardZone.Allegiance.ENEMY, 0.0, 168.0, 360)
+
+
 func _on_crimson_phase() -> void:
 	# Wave 5「描月」: new phase re-arms counting; a pending eclipse is forfeit.
 	# Visuals keep the current boss ref so the moon fades as the break window closes.
@@ -1908,12 +1978,21 @@ func _on_crimson_phase() -> void:
 	_moon_eclipse_done = false
 	if training_active:
 		return
-	for prop: BreakableProp in prop_container.get_children():
-		if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR:
-			prop.take_hit(prop.hp, -1 if prop.position.x > 0 else 1)
-			_spawn_fire(prop.position.x, HazardZone.Allegiance.ENEMY, prop.depth_z)
-	CombatDirector.camera_impulse_requested.emit(0.68, 0.06, 0, Vector2.ZERO)
-	CombatDirector.wave_status_changed.emit("绯月 · 断潮", "跃上高台避开横斩，引剑圣入火削韧", Color("ff7080"))
+	if prop_container != null:
+		for child: Node in prop_container.get_children():
+			if not (child is BreakableProp):
+				continue
+			var prop := child as BreakableProp
+			if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR and not prop.broken:
+				prop.take_hit(prop.hp, -1 if prop.position.x > 0.0 else 1)
+				_spawn_fire(prop.position.x, HazardZone.Allegiance.ENEMY, prop.depth_z)
+				if slash_vfx != null:
+					slash_vfx.spawn_slam_pillar(prop.global_position)
+	_expand_crimson_arena()
+	CombatDirector.play_cinematic_slowmo(0.24, 0.28)
+	CombatDirector.impact_flash_requested.emit(0.68, Color("ff3b5c"), true)
+	CombatDirector.camera_impulse_requested.emit(0.76, 0.08, 0.0, Vector2.ZERO)
+	CombatDirector.wave_status_changed.emit("绯月 · 破柱燃殿", "承重灯柱尽碎 · 战场外扩，火海封边！", Color("ff7080"))
 
 
 func _spawn_fire(x: float, allegiance: int, z: float = 0.0, width: float = 156.0, duration_frames: int = 210, burn_poise: int = 6) -> void:
@@ -2145,6 +2224,7 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyC
 
 func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 	_clear_training_state()
+	_reset_crimson_arena_state(false)
 	if wave_id >= 1 and wave_id <= BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1:
 		_current_wave = wave_id
 	CombatDirector.reset_arena_state()

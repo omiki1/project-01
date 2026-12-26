@@ -2070,6 +2070,12 @@ func _run_all() -> void:
 			w5_phase1_moon_total, w5_sword.phase, w5_phase2_count, str(w5_phase2_done), str(w5_phase2_pending), w5_sword.runtime.poise
 		]
 	)
+	# Let the W13-3 Crimson Moon transition finish and clear cinematic slowmo before testing P2 blade clashes.
+	for _w5_t in range(ChapterBoss.CRIMSON_TRANSITION_FRAMES + 4):
+		if not w5_sword.is_in_crimson_transition():
+			break
+		w5_sword.step_combat_tick(1.0 / 60.0)
+	CombatDirector.end_slowmo()
 	for w5_round2 in range(3):
 		w5_sword.runtime.invuln_frames = 0
 		w5_sword._attack_cooldown_frames = 600
@@ -3221,8 +3227,9 @@ func _run_all() -> void:
 		]
 	)
 	# Swordmaster (max_hp=1560): P1 floor is max_hp/2=780. Crossing to 780 + one step_combat_tick()
-	# latches phase=2; transition sets poise=max_poise, broken=0, invuln=30, cooldown=42, then the
-	# same tick decrements invuln/cooldown once, so observable values are 29/41 and hurtbox closed.
+	# latches phase=2 into CrimsonBeat.GATHER; transition sets poise=max_poise, broken=0,
+	# invuln=CRIMSON_TRANSITION_FRAMES, cooldown=6, then the same tick steps frame 1 so observable
+	# values are invuln=CRIMSON_TRANSITION_FRAMES-1 (41), cooldown=6, and hurtbox closed.
 	_arena.reset_arena(13)
 	await _step_frames(2)
 	var t78_sword := _arena.enemy_container.get_child(0) as ChapterBoss
@@ -3239,9 +3246,11 @@ func _run_all() -> void:
 	var t78_s_at_floor := t78_sword.runtime.hp == 780 and t78_sword.phase == 1
 	t78_sword.step_combat_tick(1.0 / 60.0)
 	var t78_s_p2_ok := t78_s_at_floor and t78_sword.phase == 2 and t78_sword.is_enraged() \
+		and t78_sword.is_in_crimson_transition() and t78_sword.crimson_beat == ChapterBoss.CrimsonBeat.GATHER \
 		and t78_sword.runtime.poise == t78_sword.runtime.max_poise and t78_sword.runtime.max_poise == 250 \
-		and t78_sword.runtime.poise_broken_frames == 0 and t78_sword.runtime.invuln_frames == 29 \
-		and t78_sword._attack_cooldown_frames == 41 and not t78_sword.hurtbox.monitorable
+		and t78_sword.runtime.poise_broken_frames == 0 \
+		and t78_sword.runtime.invuln_frames == ChapterBoss.CRIMSON_TRANSITION_FRAMES - 1 \
+		and t78_sword._attack_cooldown_frames == 6 and not t78_sword.hurtbox.monitorable
 	var t78_s_p2_poised := t78_sword.runtime.poise
 	var t78_s_p2_invuln := t78_sword.runtime.invuln_frames
 	var t78_s_p2_cooldown := t78_sword._attack_cooldown_frames
@@ -3249,11 +3258,13 @@ func _run_all() -> void:
 	t78_sword.runtime.hp = t78_sword.runtime.max_hp
 	t78_sword.step_combat_tick(1.0 / 60.0)
 	var t78_s_latch_ok := t78_sword.phase == 2 and t78_sword.is_enraged() and t78_sword.runtime.hp == 1560
+	CombatDirector.end_slowmo()
 	_assert(
 		t78_s_p2_ok and t78_s_latch_ok,
-		"T78 Swordmaster P2 latch: atFloor=%s p2Poise=%d/%d invuln=%d cooldown=%d; healed full phase=%d enraged=%s (expected poise 250, invuln 29, cooldown 41 after one tick)" % [
+		"T78 Swordmaster P2 latch: atFloor=%s p2Poise=%d/%d invuln=%d cooldown=%d beat=%d; healed full phase=%d enraged=%s (expected poise 250, invuln %d, cooldown 6 after one tick)" % [
 			t78_s_at_floor, t78_s_p2_poised, t78_sword.runtime.max_poise,
-			t78_s_p2_invuln, t78_s_p2_cooldown, t78_sword.phase, t78_sword.is_enraged()
+			t78_s_p2_invuln, t78_s_p2_cooldown, int(t78_sword.crimson_beat),
+			t78_sword.phase, t78_sword.is_enraged(), ChapterBoss.CRIMSON_TRANSITION_FRAMES - 1
 		]
 	)
 
@@ -3871,6 +3882,138 @@ func _run_all() -> void:
 	)
 	ChallengeLedger.reset_for_tests()
 	_assert(ChallengeLedger.boss_record(&"boss_0").is_empty(), "W12 R8 ledger restored empty by reset_for_tests")
+
+	# =========================================================================
+	# W13-3: Crimson Moon Phase-2 Pillar-Shatter & Arena Expansion Transition
+	# =========================================================================
+	_arena.reset_arena(13)
+	await _step_frames(2)
+	CombatDirector.end_slowmo()
+	var w13_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	var w13_pre_hw: float = _arena._current_half_width
+	var w13_pre_pillars: int = 0
+	for w13_p_node: Node in _arena.prop_container.get_children():
+		if w13_p_node is BreakableProp and (w13_p_node as BreakableProp).prop_kind == BreakableProp.PropKind.LANTERN_PILLAR and not (w13_p_node as BreakableProp).broken:
+			w13_pre_pillars += 1
+	w13_boss.set_depth_z(24.0)
+	w13_boss.global_position = Vector2(360.0, CombatArena.FLOOR_Y + 24.0)
+	w13_boss.runtime.hp = w13_boss.runtime.max_hp / 2
+	w13_boss.runtime.invuln_frames = 0
+	w13_boss.step_combat_tick(1.0 / 60.0)
+	var w13_entered_gather := w13_boss.phase == 2 and w13_boss.crimson_beat == ChapterBoss.CrimsonBeat.GATHER \
+		and w13_boss.is_in_crimson_transition() and w13_boss.runtime.invuln_frames > 0 and not w13_boss.hurtbox.monitorable
+	var w13_probe_hit := HitEffectData.new()
+	w13_probe_hit.damage = 50
+	w13_probe_hit.poise_damage = 30
+	w13_probe_hit.hitstop_frames = 0
+	var w13_mid_hp := w13_boss.runtime.hp
+	var w13_mid_out: Dictionary = w13_boss.receive_hit(w13_probe_hit, 1, &"ground_x1")
+	var w13_invuln_blocked := bool(w13_mid_out.get("ignored", false)) and w13_boss.runtime.hp == w13_mid_hp
+	var w13_saw_cleave := false
+	var w13_saw_expand := false
+	var w13_stayed_invuln := not w13_boss.hurtbox.monitorable
+	for w13_step in range(2, ChapterBoss.CRIMSON_TRANSITION_FRAMES + 1):
+		w13_boss.step_combat_tick(1.0 / 60.0)
+		if w13_boss.crimson_beat == ChapterBoss.CrimsonBeat.CLEAVE:
+			w13_saw_cleave = true
+		elif w13_boss.crimson_beat == ChapterBoss.CrimsonBeat.EXPAND:
+			w13_saw_expand = true
+		if w13_step < ChapterBoss.CRIMSON_TRANSITION_FRAMES and w13_boss.hurtbox.monitorable:
+			w13_stayed_invuln = false
+	_assert(
+		w13_entered_gather and w13_invuln_blocked and w13_saw_cleave and w13_saw_expand and w13_stayed_invuln
+		and w13_boss.crimson_beat == ChapterBoss.CrimsonBeat.NONE and not w13_boss.is_in_crimson_transition()
+		and absf(w13_boss.global_position.x) < 20.0 and absf(w13_boss.depth_z) < 2.0
+		and w13_boss.runtime.invuln_frames == 0 and w13_boss.hurtbox.monitorable,
+		"W13-3 Swordmaster Crimson transition GATHER->CLEAVE->EXPAND->NONE in %d frames: gather=%s blocked=%s cleave=%s expand=%s invuln=%s beat=%d pos=(%.1f,z=%.1f) vuln=%s" % [
+			ChapterBoss.CRIMSON_TRANSITION_FRAMES, str(w13_entered_gather), str(w13_invuln_blocked),
+			str(w13_saw_cleave), str(w13_saw_expand), str(w13_stayed_invuln), int(w13_boss.crimson_beat),
+			w13_boss.global_position.x, w13_boss.depth_z, str(w13_boss.hurtbox.monitorable)
+		]
+	)
+	var w13_intact_after: int = 0
+	for w13_p_node2: Node in _arena.prop_container.get_children():
+		if w13_p_node2 is BreakableProp and (w13_p_node2 as BreakableProp).prop_kind == BreakableProp.PropKind.LANTERN_PILLAR and not (w13_p_node2 as BreakableProp).broken:
+			w13_intact_after += 1
+	var w13_expected_hw: float = minf(CombatArena.CRIMSON_ARENA_MAX_HALF_WIDTH, w13_pre_hw + CombatArena.CRIMSON_ARENA_EXPAND_PX)
+	var w13_flank_x: float = w13_expected_hw - 120.0
+	var w13_enemy_fires: int = 0
+	var w13_has_left_wall := false
+	var w13_has_right_wall := false
+	for w13_h_node: Node in _arena.hazard_container.get_children():
+		if w13_h_node is HazardZone:
+			var w13_hz := w13_h_node as HazardZone
+			if w13_hz.allegiance == HazardZone.Allegiance.ENEMY:
+				w13_enemy_fires += 1
+				if absf(w13_hz.position.x + w13_flank_x) < 2.0 and is_equal_approx(w13_hz.zone_width, 168.0) and w13_hz.duration_frames == 360:
+					w13_has_left_wall = true
+				if absf(w13_hz.position.x - w13_flank_x) < 2.0 and is_equal_approx(w13_hz.zone_width, 168.0) and w13_hz.duration_frames == 360:
+					w13_has_right_wall = true
+	var w13_haz_before_idem: int = _arena.hazard_container.get_child_count()
+	_arena._expand_crimson_arena()
+	var w13_idem_ok := is_equal_approx(_arena._current_half_width, w13_expected_hw) and _arena.hazard_container.get_child_count() == w13_haz_before_idem
+	_assert(
+		w13_pre_pillars >= 2 and w13_intact_after == 0 and _arena.crimson_arena_expanded
+		and is_equal_approx(_arena._current_half_width, w13_expected_hw)
+		and is_equal_approx(_player.arena_half_width, w13_expected_hw)
+		and is_equal_approx(w13_boss.arena_half_width, w13_expected_hw)
+		and is_equal_approx(_arena.arena_grid.current_half_width, w13_expected_hw)
+		and w13_enemy_fires == w13_pre_pillars + 2 and w13_has_left_wall and w13_has_right_wall and w13_idem_ok,
+		"W13-3 Crimson arena expansion: pillars %d->%d expanded=%s hw=%.1f/%.1f player=%.1f boss=%.1f grid=%.1f enemyFires=%d walls=%s/%s idem=%s" % [
+			w13_pre_pillars, w13_intact_after, str(_arena.crimson_arena_expanded),
+			_arena._current_half_width, w13_expected_hw, _player.arena_half_width,
+			w13_boss.arena_half_width, _arena.arena_grid.current_half_width,
+			w13_enemy_fires, str(w13_has_left_wall), str(w13_has_right_wall), str(w13_idem_ok)
+		]
+	)
+	# Reloading chapter room and restarting duel both reset crimson_arena_expanded back to false.
+	CombatDirector.end_slowmo()
+	_arena.load_chapter_room(14, false)
+	var w13_room_reset_ok := not _arena.crimson_arena_expanded and is_equal_approx(_arena._current_half_width, _arena.current_room.half_width)
+	_arena._start_duel(ChapterBoss.Kind.SWORDMASTER)
+	var w13_r15_boss := _arena.enemy_container.get_child(0) as ChapterBoss
+	w13_r15_boss.runtime.hp = w13_r15_boss.runtime.max_hp / 2
+	w13_r15_boss.step_combat_tick(1.0 / 60.0)
+	var w13_r15_hw: float = minf(CombatArena.CRIMSON_ARENA_MAX_HALF_WIDTH, _arena.current_room.half_width + CombatArena.CRIMSON_ARENA_EXPAND_PX)
+	var w13_gates_synced := _arena.crimson_arena_expanded and _arena.left_gate != null and _arena.right_gate != null \
+		and is_equal_approx(_arena.left_gate.position.x, -w13_r15_hw + 58.0) \
+		and is_equal_approx(_arena.right_gate.position.x, w13_r15_hw - 58.0)
+	_arena._start_duel(ChapterBoss.Kind.SWORDMASTER)
+	var w13_duel_reset_ok := not _arena.crimson_arena_expanded and is_equal_approx(_arena._current_half_width, _arena.current_room.half_width)
+	CombatDirector.end_slowmo()
+	_assert(
+		w13_room_reset_ok and w13_gates_synced and w13_duel_reset_ok,
+		"W13-3 room/duel reload resets expansion and syncs room gates: roomReset=%s gatesSynced=%s duelReset=%s hw=%.1f" % [
+			str(w13_room_reset_ok), str(w13_gates_synced), str(w13_duel_reset_ok), _arena._current_half_width
+		]
+	)
+	# Training mode (training_active == true) must NOT expand arena or shatter pillars on phase 2.
+	var w13_tr_started: bool = _arena.start_training_boss(int(ChapterBoss.Kind.SWORDMASTER), int(ChapterBoss.Move.CUT))
+	var w13_tr_hw: float = _arena._current_half_width
+	var w13_tr_boss: ChapterBoss = _arena._training_boss
+	var w13_tr_pillars_before: int = 0
+	for w13_tp: Node in _arena.prop_container.get_children():
+		if w13_tp is BreakableProp and (w13_tp as BreakableProp).prop_kind == BreakableProp.PropKind.LANTERN_PILLAR and not (w13_tp as BreakableProp).broken:
+			w13_tr_pillars_before += 1
+	if w13_tr_boss != null:
+		w13_tr_boss.runtime.hp = w13_tr_boss.runtime.max_hp / 2
+		w13_tr_boss.step_combat_tick(1.0 / 60.0)
+	var w13_tr_pillars_after: int = 0
+	for w13_tp2: Node in _arena.prop_container.get_children():
+		if w13_tp2 is BreakableProp and (w13_tp2 as BreakableProp).prop_kind == BreakableProp.PropKind.LANTERN_PILLAR and not (w13_tp2 as BreakableProp).broken:
+			w13_tr_pillars_after += 1
+	_assert(
+		w13_tr_started and _arena.training_active and w13_tr_boss != null and w13_tr_boss.phase == 2
+		and not _arena.crimson_arena_expanded and is_equal_approx(_arena._current_half_width, w13_tr_hw)
+		and w13_tr_pillars_before >= 2 and w13_tr_pillars_after == w13_tr_pillars_before
+		and _arena.hazard_container.get_child_count() == 0,
+		"W13-3 training mode suppresses arena expansion and pillar shatter on P2: started=%s expanded=%s hw=%.1f/%.1f pillars=%d->%d hazards=%d" % [
+			str(w13_tr_started), str(_arena.crimson_arena_expanded), _arena._current_half_width, w13_tr_hw,
+			w13_tr_pillars_before, w13_tr_pillars_after, _arena.hazard_container.get_child_count()
+		]
+	)
+	_arena.stop_training()
+	CombatDirector.end_slowmo()
 
 	print("=== SUMMARY: %d passed, %d failures ===" % [_pass_count, _failures.size()])
 	get_tree().quit(0 if _failures.is_empty() else 1)

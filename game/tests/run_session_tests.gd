@@ -291,7 +291,7 @@ func _test_chapter_duels(arena: CombatArena) -> void:
 				boss.apply_burn_tick(9999, 10)
 				await _frames(4)
 				_check(boss.phase == 2 and boss.runtime.hp == 780 and arena.room_locked, "Burn cannot skip blood moon phase (HP=780)")
-				_check(arena.hazard_container.get_child_count() == 2 and boss.get_break_exec_threshold() == 15, "Phase change lights both flanks and enables 15-hit break burst")
+				_check(arena.hazard_container.get_child_count() == 4 and arena.crimson_arena_expanded and boss.get_break_exec_threshold() == 15, "Phase change lights shattered pillars + expanded flanks and enables 15-hit break burst")
 				await _frames(66)
 				_check(boss.move == ChapterBoss.Move.MOON and not boss.get_upcoming_attack_rect().has_point(Vector2(480, CombatArena.PLATFORM_Y)), "Blood moon spares the platforms")
 				for i in range(50):
@@ -417,7 +417,7 @@ func _test_boss_rush(arena: CombatArena) -> void:
 	# Finish Swordmaster (two phases), verify victory, then fresh-run reset.
 	actor.runtime.invuln_frames = 1000
 	third.receive_hit(lethal, 1, &"flash_counter")
-	await _frames(40)
+	await _frames(64)
 	var phase_two := third.phase == 2 and third.state != EnemyController.State.DEAD
 	third.receive_hit(lethal, 1, &"flash_counter")
 	await _frames(150)
@@ -514,7 +514,7 @@ func _test_moon_edict(arena: CombatArena) -> void:
 	var moon_third := arena.enemy_container.get_child(0) as ChapterBoss
 	if moon_third != null:
 		moon_third.receive_hit(moon_lethal, 1, &"flash_counter")
-		await _frames(40)
+		await _frames(64)
 		moon_third.receive_hit(moon_lethal, 1, &"flash_counter")
 	await _frames(150)
 	var moon_doc := menu.ink_doc
