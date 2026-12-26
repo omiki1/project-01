@@ -2005,5 +2005,55 @@ func _run_all() -> void:
 		]
 	)
 
+	# T74 (Regression: Poise-Break Execution KO on Reward Bounty Elite & Perfect Dodge during Execution must NEVER deadlock Engine.time_scale!)
+	_arena.reset_arena(4)
+	await _step_frames(2)
+	var rew_exec: EnemyController = null
+	for ch: Node in _arena.enemy_container.get_children():
+		if ch is EnemyController and (ch as EnemyController).is_reward_bounty:
+			rew_exec = ch as EnemyController
+			break
+	var exec_reward_ok := false
+	var handoff_ok := false
+	var natural_restore_ok := false
+	if rew_exec != null:
+		rew_exec.runtime.poise = 0
+		rew_exec.runtime.poise_broken_frames = 240
+		rew_exec.break_exec_hits = rew_exec.get_break_exec_threshold() - 1
+		var tap_hit := HitEffectData.new()
+		tap_hit.damage = 1
+		tap_hit.poise_damage = 0
+		var exec_out := rew_exec.receive_hit(tap_hit, 1, &"ground_x1")
+		exec_reward_ok = bool(exec_out.get("elite_executed", false)) \
+			and CombatDirector._execution_slowmo_active \
+			and CombatDirector.is_reward_bullet_time_active() \
+			and Engine.time_scale <= 0.20
+		# Advance 0.42s real time: execution slow-mo must expire while reward bullet-time continues at ~0.26x
+		for _t in range(26):
+			CombatDirector._process(Engine.time_scale / 60.0)
+		handoff_ok = (not CombatDirector._execution_slowmo_active) \
+			and CombatDirector.is_reward_bullet_time_active() \
+			and Engine.time_scale >= 0.24 and Engine.time_scale <= 0.30
+		# Advance remaining 0.92s real time (total ~1.34s > 1.20s): MUST restore naturally to 1.0x without end_slowmo()!
+		for _t in range(56):
+			CombatDirector._process(Engine.time_scale / 60.0)
+		natural_restore_ok = (not CombatDirector._execution_slowmo_active) \
+			and (not CombatDirector.is_reward_bullet_time_active()) \
+			and is_equal_approx(Engine.time_scale, 1.0)
+	# Also verify overlapping Execution + Perfect Dodge expires cleanly back to 1.0x
+	CombatDirector.trigger_elite_execution_slowmo(_player, _player.global_position, 1, true, 0.36, 0.16)
+	CombatDirector.trigger_perfect_dodge_slowmo(_player, _player, 0.56, 0.18)
+	for _t in range(40):
+		CombatDirector._process(Engine.time_scale / 60.0)
+	var exec_dodge_restore_ok := (not CombatDirector._execution_slowmo_active) \
+		and (not CombatDirector._perfect_dodge_slowmo_active) \
+		and is_equal_approx(Engine.time_scale, 1.0)
+	_assert(
+		exec_reward_ok and handoff_ok and natural_restore_ok and exec_dodge_restore_ok,
+		"Slow-mo overlap deadlock fixed: execReward=%s handoff0.26=%s naturalRestore1.0=%s(ts=%.2f) execDodgeRestore=%s" % [
+			exec_reward_ok, handoff_ok, natural_restore_ok, Engine.time_scale, exec_dodge_restore_ok
+		]
+	)
+
 	print("=== SUMMARY: %d failures ===" % _failures.size())
 	get_tree().quit(0 if _failures.is_empty() else 1)
