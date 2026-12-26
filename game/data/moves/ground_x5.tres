@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="Resource_mvrgl"]
 script = ExtResource("2_toe70")
 damage = 11
-poise_damage = 5
+poise_damage = 8
 hitstun_frames = 20
 hitstop_frames = 3
 ground_knockback = Vector2(85, 0)
@@ -27,7 +27,7 @@ effect = SubResource("Resource_mvrgl")
 [sub_resource type="Resource" id="Resource_wer5y"]
 script = ExtResource("2_toe70")
 damage = 17
-poise_damage = 7
+poise_damage = 12
 hitstun_frames = 25
 hitstop_frames = 6
 ground_knockback = Vector2(480, -165)
