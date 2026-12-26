@@ -1,12 +1,14 @@
 class_name ChallengeLedger
 extends RefCounted
 
-## Account-level cosmetic ledger for Chapter 1 stage seals (关印) and 「临帖」 trial seals (帖印).
+## Account-level cosmetic ledger for Chapter 1 stage seals (关印), 「临帖」 trial seals (帖印)
+## and Three-Saint boss records (best time / best scroll score / preset per bucket).
 ## Deliberately separate from ProgressionManager checkpoints: death/retry never rolls back earned seals.
 ## No combat stats, items or currency live here.
 
 const SAVE_PATH := "user://challenge_ledger.json"
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
+const BOSS_RECORD_BUCKETS: Array[String] = ["boss_rush", "boss_0", "boss_1", "boss_2"]
 const SaveFileHelper := preload("res://scripts/core/SaveFile.gd")
 const TRIAL_SEAL_ORDER: Array[StringName] = [&"lin", &"wu", &"shen"]
 const TRIAL_SEAL_LABELS := {&"lin": "临", &"wu": "悟", &"shen": "神"}
@@ -45,7 +47,7 @@ static func enable_file_persistence_for_tests(path: String = SAVE_PATH) -> void:
 
 
 static func _fresh_data() -> Dictionary:
-	return {"version": SAVE_VERSION, "stage_seals": {}, "trials": {}}
+	return {"version": SAVE_VERSION, "stage_seals": {}, "trials": {}, "boss_records": {}}
 
 
 static func _files_enabled() -> bool:
@@ -66,11 +68,13 @@ static func _ensure_loaded() -> void:
 	var raw := SaveFileHelper.load_json_dict(_storage_path)
 	if raw.is_empty():
 		return
-	var raw_version: Variant = raw.get("version", SAVE_VERSION)
-	if not (raw_version is int or raw_version is float) or int(raw_version) != SAVE_VERSION:
-		push_warning("ChallengeLedger: unsupported ledger version %s in %s (expected %d); starting fresh" % [str(raw_version), _storage_path, SAVE_VERSION])
+	# Missing version is treated as v1 so pre-versioned files migrate below.
+	var raw_version: Variant = raw.get("version", 1)
+	if not (raw_version is int or raw_version is float) or int(raw_version) < 1 or int(raw_version) > SAVE_VERSION:
+		push_warning("ChallengeLedger: unsupported ledger version %s in %s (expected 1..%d); starting fresh" % [str(raw_version), _storage_path, SAVE_VERSION])
 		SaveFileHelper.isolate_corrupt(_storage_path)
 		return
+	var is_v1 := int(raw_version) == 1
 	var seals: Variant = raw.get("stage_seals", {})
 	if seals is Dictionary:
 		for raw_id: Variant in (seals as Dictionary).keys():
@@ -92,6 +96,28 @@ static func _ensure_loaded() -> void:
 					if bool((raw_seals as Dictionary).get(String(key), false)):
 						clean["seals"][String(key)] = true
 			_data["trials"][String(tid)] = clean
+	# Boss records exist only from v2; v1 files load with an empty segment.
+	var boss_records: Variant = raw.get("boss_records", {})
+	if boss_records is Dictionary:
+		for raw_bid: Variant in (boss_records as Dictionary).keys():
+			var bid := String(raw_bid)
+			var bentry: Variant = (boss_records as Dictionary)[raw_bid]
+			if not (bid in BOSS_RECORD_BUCKETS) or not (bentry is Dictionary):
+				continue
+			var bd := bentry as Dictionary
+			var preset_id := String(bd.get("best_preset_id", "custom"))
+			if preset_id.is_empty():
+				preset_id = "custom"
+			_data["boss_records"][bid] = {
+				"best_time_sec": maxf(0.0, float(bd.get("best_time_sec", 0.0))),
+				"best_score": maxi(0, int(bd.get("best_score", 0))),
+				"best_grade": clampi(int(bd.get("best_grade", 0)), 0, 3),
+				"best_preset_id": preset_id,
+			}
+	if is_v1:
+		# v1 -> v2 migration: seals/trials above are preserved verbatim and the
+		# upgraded ledger (with the new empty boss_records segment) is written back.
+		_save()
 
 
 static func _save() -> void:
@@ -178,3 +204,54 @@ static func trial_seal_count() -> int:
 			if has_trial_seal(tid, key):
 				total += 1
 	return total
+
+
+## Stored Three-Saint record for one bucket ("boss_rush" / "boss_0" .. "boss_2"),
+## or {} when the bucket has never been cleared. Keys: best_time_sec (float,
+## smaller is better, 0.0 = none recorded), best_score, best_grade, best_preset_id.
+static func boss_record(bucket_id: StringName) -> Dictionary:
+	_ensure_loaded()
+	var records: Variant = _data.get("boss_records", {})
+	if not (records is Dictionary):
+		return {}
+	var stored: Variant = (records as Dictionary).get(String(bucket_id), {})
+	if stored is Dictionary and not (stored as Dictionary).is_empty():
+		return (stored as Dictionary).duplicate(true)
+	return {}
+
+
+static func has_boss_record(bucket_id: StringName) -> bool:
+	return not boss_record(bucket_id).is_empty()
+
+
+## Records a victorious boss scroll. Best time and best score are tracked
+## independently (min time / max score); best_grade and best_preset_id follow
+## the run that set the best score. Defeats and unknown buckets change nothing.
+static func record_boss_result(bucket_id: StringName, doc: InkScrollDoc, preset_id: StringName = &"custom") -> Dictionary:
+	_ensure_loaded()
+	if not (String(bucket_id) in BOSS_RECORD_BUCKETS) or doc == null or not doc.victory:
+		return {"best_time": false, "best_score": false, "record": boss_record(bucket_id)}
+	var rec := boss_record(bucket_id)
+	var has_old := not rec.is_empty()
+	var old_best_time := float(rec.get("best_time_sec", 0.0)) if has_old else 0.0
+	var old_best_score := int(rec.get("best_score", 0)) if has_old else 0
+	var best_score_now := not has_old or doc.score > old_best_score
+	var best_time_now := doc.elapsed > 0.0 and (not has_old or old_best_time <= 0.0 or doc.elapsed < old_best_time)
+	if not best_score_now and not best_time_now:
+		return {"best_time": false, "best_score": false, "record": rec}
+	var pid := String(preset_id)
+	if pid.is_empty():
+		pid = "custom"
+	if best_score_now:
+		rec["best_score"] = doc.score
+		rec["best_grade"] = int(doc.grade)
+		rec["best_preset_id"] = pid
+	if best_time_now:
+		rec["best_time_sec"] = doc.elapsed
+	elif not has_old:
+		rec["best_time_sec"] = maxf(0.0, doc.elapsed)
+	if not (_data.get("boss_records", {}) is Dictionary):
+		_data["boss_records"] = {}
+	_data["boss_records"][String(bucket_id)] = rec
+	_save()
+	return {"best_time": best_time_now, "best_score": best_score_now, "record": rec.duplicate(true)}
