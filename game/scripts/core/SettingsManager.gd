@@ -10,7 +10,8 @@ const SFX_BUS_NAME := "SFX"
 
 const DISPLAY_MODE_LABELS: Array[String] = ["窗口", "无边框全屏", "独占全屏"]
 const SHAKE_PRESETS: Array[float] = [0.0, 0.5, 1.0, 1.3]
-const FLASH_PRESETS: Array[float] = [0.35, 0.70, 1.0]
+const FLASH_PRESETS: Array[float] = [0.0, 0.35, 0.70, 1.0]
+const JOY_DEADZONE_PRESETS: Array[float] = [0.10, 0.20, 0.35]
 const INPUT_BUFFER_PRESETS: Array[int] = [6, 10, 14]
 const HITSTOP_PRESETS: Array[float] = [0.0, 0.6, 1.0]
 
@@ -80,6 +81,8 @@ static var display_mode: int = 0
 static var vsync_enabled: bool = true
 static var shake_scale: float = 1.0
 static var flash_scale: float = 1.0
+static var joy_deadzone: float = 0.20
+static var reduce_motion: bool = false
 static var show_fps: bool = false
 static var show_combo_guide_default: bool = false
 static var show_hitboxes_default: bool = false
@@ -103,6 +106,8 @@ static func _init_default_values() -> void:
 	vsync_enabled = true
 	shake_scale = 1.0
 	flash_scale = 1.0
+	joy_deadzone = 0.20
+	reduce_motion = false
 	show_fps = false
 	show_combo_guide_default = false
 	show_hitboxes_default = false
@@ -188,6 +193,8 @@ static func serialize_to_dict() -> Dictionary:
 		"vsync_enabled": vsync_enabled,
 		"shake_scale": shake_scale,
 		"flash_scale": flash_scale,
+		"joy_deadzone": joy_deadzone,
+		"reduce_motion": reduce_motion,
 		"show_fps": show_fps,
 		"show_combo_guide_default": show_combo_guide_default,
 		"show_hitboxes_default": show_hitboxes_default,
@@ -209,6 +216,8 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 	vsync_enabled = bool(d.get("vsync_enabled", true))
 	shake_scale = _nearest_preset_float(float(d.get("shake_scale", 1.0)), SHAKE_PRESETS)
 	flash_scale = _nearest_preset_float(float(d.get("flash_scale", 1.0)), FLASH_PRESETS)
+	joy_deadzone = _nearest_preset_float(float(d.get("joy_deadzone", 0.20)), JOY_DEADZONE_PRESETS)
+	reduce_motion = bool(d.get("reduce_motion", false))
 	show_fps = bool(d.get("show_fps", false))
 	show_combo_guide_default = bool(d.get("show_combo_guide_default", false))
 	show_hitboxes_default = bool(d.get("show_hitboxes_default", false))
@@ -328,6 +337,17 @@ static func apply_input_map() -> void:
 			sec_ev.physical_keycode = sec_key
 			sec_ev.keycode = sec_key
 			InputMap.action_add_event(action, sec_ev)
+	_apply_joy_deadzone()
+
+
+## Pushes joy_deadzone onto every InputMap action that carries a joypad
+## event (motion or button); keyboard-only actions keep their deadzone.
+static func _apply_joy_deadzone() -> void:
+	for action: StringName in InputMap.get_actions():
+		for ev: InputEvent in InputMap.action_get_events(action):
+			if ev is InputEventJoypadMotion or ev is InputEventJoypadButton:
+				InputMap.action_set_deadzone(action, joy_deadzone)
+				break
 
 
 static func _is_valid_bind_key(k: Key) -> bool:
@@ -526,6 +546,39 @@ static func step_flash_scale(delta: int) -> void:
 	save_settings()
 
 
+## Flash scale for consumers that clamp a floor (ImpactOverlay/SlashVfx use
+## clampf(fs, 0.2, 1.0)): the 0% preset must mean fully off, so it bypasses
+## the floor instead of rendering at the floor value.
+static func effective_flash_scale() -> float:
+	if flash_scale <= 0.001:
+		return 0.0
+	return clampf(flash_scale, 0.2, 1.0)
+
+
+static func set_joy_deadzone(v: float) -> void:
+	joy_deadzone = _nearest_preset_float(v, JOY_DEADZONE_PRESETS)
+	_apply_joy_deadzone()
+	save_settings()
+
+
+static func step_joy_deadzone(delta: int) -> void:
+	var idx := _preset_index_float(joy_deadzone, JOY_DEADZONE_PRESETS)
+	joy_deadzone = JOY_DEADZONE_PRESETS[posmod(idx + delta, JOY_DEADZONE_PRESETS.size())]
+	_apply_joy_deadzone()
+	save_settings()
+
+
+static func set_reduce_motion(enabled: bool) -> void:
+	reduce_motion = enabled
+	save_settings()
+
+
+## 1.0 normally; 0.25 while reduce_motion is on (weather sway/pulse phases
+## in ArenaMapBackdrop). Camera punch-in consumers are a follow-up.
+static func motion_scale() -> float:
+	return 0.25 if reduce_motion else 1.0
+
+
 static func set_show_fps(enabled: bool) -> void:
 	show_fps = enabled
 	save_settings()
@@ -601,6 +654,10 @@ static func get_shake_preset_index() -> int:
 
 static func get_flash_preset_index() -> int:
 	return _preset_index_float(flash_scale, FLASH_PRESETS)
+
+
+static func get_joy_deadzone_preset_index() -> int:
+	return _preset_index_float(joy_deadzone, JOY_DEADZONE_PRESETS)
 
 
 static func get_input_buffer_preset_index() -> int:

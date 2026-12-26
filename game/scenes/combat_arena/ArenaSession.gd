@@ -1247,6 +1247,10 @@ func _handle_settings_key(key: Key) -> void:
 				SettingsManager.set_show_combo_guide_default(not SettingsManager.show_combo_guide_default)
 			6:
 				SettingsManager.set_show_hitboxes_default(not SettingsManager.show_hitboxes_default)
+			7:
+				SettingsManager.step_joy_deadzone(dir)
+			8:
+				SettingsManager.set_reduce_motion(not SettingsManager.reduce_motion)
 	else:
 		if menu.settings_row < 3:
 			var dir := step if step != 0 else 1
