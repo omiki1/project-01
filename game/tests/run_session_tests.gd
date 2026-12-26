@@ -222,6 +222,7 @@ func _run() -> void:
 	await _test_ink_gallery(arena)
 	await _test_settings_system(arena)
 	await _test_skill_tree_and_presets(arena)
+	await _test_wave12_session_additions(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
 
@@ -1330,3 +1331,353 @@ func _test_skill_tree_and_presets(arena: CombatArena) -> void:
 
 	_key(KEY_C)
 	ProgressionManager.reset_for_tests()
+
+
+## Wave 12 / T2 additions: ledger v1->v2 migration + boss-record retention,
+## BOSS_RUSH record display, 拆招谱 select/pause flow, settings rows 7-8,
+## R4 workshop G panel lifecycle, and the scroll page via Title index 6.
+## Runs last; every section restores the managers it touches.
+func _test_wave12_session_additions(arena: CombatArena) -> void:
+	var menu := arena.session.menu
+	var session := arena.session
+
+	# --- R8: ChallengeLedger v1 -> v2 file migration -------------------------
+	var v2_path := "user://test_ledger_v2.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(v2_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(v2_path + ".corrupt"))
+	var v1_file := FileAccess.open(v2_path, FileAccess.WRITE)
+	v1_file.store_string(JSON.stringify({
+		"version": 1,
+		"stage_seals": {"seal_rest_bridge": true, "seal_bogus": true},
+		"trials": {"trial_arrow_rain": {"best_score": 500, "best_grade": 2, "best_time": 42.5, "clears": 1, "seals": {"lin": true}}},
+	}))
+	v1_file.close()
+	ChallengeLedger.enable_file_persistence_for_tests(v2_path)
+	var v1_trial: Dictionary = ChallengeLedger.trial_record(&"trial_arrow_rain")
+	var v1_rewritten: Dictionary = {}
+	var v1_read := FileAccess.open(v2_path, FileAccess.READ)
+	if v1_read != null:
+		var v1_parsed: Variant = JSON.parse_string(v1_read.get_as_text())
+		v1_read.close()
+		if v1_parsed is Dictionary:
+			v1_rewritten = v1_parsed as Dictionary
+	var v1_boss_seg: Variant = v1_rewritten.get("boss_records", null)
+	_check(
+		ChallengeLedger.SAVE_VERSION == 2
+		and ChallengeLedger.has_stage_seal(&"seal_rest_bridge")
+		and not ChallengeLedger.has_stage_seal(&"seal_bogus")
+		and int(v1_trial.get("best_score", 0)) == 500
+		and int(v1_trial.get("best_grade", -1)) == 2
+		and ChallengeLedger.has_trial_seal(&"trial_arrow_rain", &"lin")
+		and ChallengeLedger.boss_record(&"boss_0").is_empty()
+		and ChallengeLedger.boss_record(&"boss_rush").is_empty()
+		and int(v1_rewritten.get("version", 0)) == 2
+		and v1_boss_seg is Dictionary and (v1_boss_seg as Dictionary).is_empty(),
+		"Wave12 R8: hand-written v1 ledger keeps stage/trial seals, loads empty boss_records, and is rewritten to version 2 on disk"
+	)
+
+	# --- R8: record_boss_result three-way retention --------------------------
+	var doc_first: InkScrollDoc = _make_gallery_doc("wt12-b0-first", "boss_0", 80, 111, 125.0, 11)
+	var res_first: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", doc_first, &"preset_shadow_flurry")
+	var rec_first: Dictionary = res_first.get("record", {}) as Dictionary
+	_check(
+		bool(res_first.get("best_time", false)) and bool(res_first.get("best_score", false))
+		and absf(float(rec_first.get("best_time_sec", 0.0)) - 125.0) < 0.001
+		and int(rec_first.get("best_score", 0)) == 80
+		and int(rec_first.get("best_grade", -1)) == int(doc_first.grade)
+		and String(rec_first.get("best_preset_id", "")) == "preset_shadow_flurry",
+		"Wave12 R8: first boss win creates the record with time, score, grade and preset"
+	)
+	var doc_faster: InkScrollDoc = _make_gallery_doc("wt12-b0-faster", "boss_0", 70, 222, 100.0, 11)
+	var res_faster: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", doc_faster, &"preset_mountain_breaker")
+	var rec_faster: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_check(
+		bool(res_faster.get("best_time", false)) and not bool(res_faster.get("best_score", false))
+		and absf(float(rec_faster.get("best_time_sec", 0.0)) - 100.0) < 0.001
+		and int(rec_faster.get("best_score", 0)) == 80
+		and int(rec_faster.get("best_grade", -1)) == int(doc_first.grade)
+		and String(rec_faster.get("best_preset_id", "")) == "preset_shadow_flurry",
+		"Wave12 R8: faster weaker win updates only best_time_sec, keeping score, grade and preset"
+	)
+	var doc_higher: InkScrollDoc = _make_gallery_doc("wt12-b0-higher", "boss_0", 90, 333, 200.0, 11)
+	var res_higher: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", doc_higher, &"preset_sky_tempest")
+	var rec_higher: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_check(
+		not bool(res_higher.get("best_time", false)) and bool(res_higher.get("best_score", false))
+		and absf(float(rec_higher.get("best_time_sec", 0.0)) - 100.0) < 0.001
+		and int(rec_higher.get("best_score", 0)) == 90
+		and int(rec_higher.get("best_grade", -1)) == int(doc_higher.grade)
+		and String(rec_higher.get("best_preset_id", "")) == "preset_sky_tempest",
+		"Wave12 R8: higher-score slower win updates only score, grade and preset, keeping best time"
+	)
+	var doc_defeat: InkScrollDoc = _make_gallery_doc("wt12-b0-defeat", "boss_0", 99, 444, 10.0, 11)
+	doc_defeat.victory = false
+	var res_defeat: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", doc_defeat, &"preset_sky_tempest")
+	var doc_bogus_bucket: InkScrollDoc = _make_gallery_doc("wt12-bogus", "boss_9", 99, 555, 10.0, 11)
+	var res_bogus: Dictionary = ChallengeLedger.record_boss_result(&"boss_9", doc_bogus_bucket, &"preset_sky_tempest")
+	var rec_after_reject: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_check(
+		not bool(res_defeat.get("best_time", false)) and not bool(res_defeat.get("best_score", false))
+		and not bool(res_bogus.get("best_time", false)) and not bool(res_bogus.get("best_score", false))
+		and ChallengeLedger.boss_record(&"boss_9").is_empty()
+		and absf(float(rec_after_reject.get("best_time_sec", 0.0)) - 100.0) < 0.001
+		and int(rec_after_reject.get("best_score", 0)) == 90
+		and String(rec_after_reject.get("best_preset_id", "")) == "preset_sky_tempest",
+		"Wave12 R8: defeat and unknown-bucket results write nothing into boss_records"
+	)
+	var doc_custom: InkScrollDoc = _make_gallery_doc("wt12-b1-custom", "boss_1", 85, 666, 125.0, 12)
+	var res_custom: Dictionary = ChallengeLedger.record_boss_result(&"boss_1", doc_custom, &"")
+	var rec_custom: Dictionary = ChallengeLedger.boss_record(&"boss_1")
+	_check(
+		bool(res_custom.get("best_score", false))
+		and String(rec_custom.get("best_preset_id", "")) == "custom",
+		"Wave12 R8: empty preset id normalizes to custom on the boss_1 record"
+	)
+	# Simulated restart: fresh load from the same file must keep all fields.
+	ChallengeLedger.enable_file_persistence_for_tests(v2_path)
+	var rec_reloaded: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_check(
+		absf(float(rec_reloaded.get("best_time_sec", 0.0)) - 100.0) < 0.001
+		and int(rec_reloaded.get("best_score", 0)) == 90
+		and int(rec_reloaded.get("best_grade", -1)) == int(doc_higher.grade)
+		and String(rec_reloaded.get("best_preset_id", "")) == "preset_sky_tempest"
+		and ChallengeLedger.has_stage_seal(&"seal_rest_bridge")
+		and ChallengeLedger.has_trial_seal(&"trial_arrow_rain", &"lin"),
+		"Wave12 R8: boss_0 record and migrated seals survive a persistence reload with all four fields intact"
+	)
+
+	# --- R8: BOSS_RUSH record display text -----------------------------------
+	var text_b0: String = menu._boss_record_text(&"boss_0")
+	var text_b1: String = menu._boss_record_text(&"boss_1")
+	var text_b2_empty: String = menu._boss_record_text(&"boss_2")
+	var high_grade_label: String = String(InkScrollDoc.GRADE_LABELS[clampi(int(doc_higher.grade), 0, InkScrollDoc.GRADE_LABELS.size() - 1)])
+	_check(
+		text_b0.contains("01:40") and text_b0.contains("90") and text_b0.contains(high_grade_label)
+		and text_b0.contains("凌空绝杀流"),
+		"Wave12 R8: boss_0 record text shows mm:ss time, score, grade label and preset display name"
+	)
+	_check(
+		text_b1.contains("02:05") and text_b1.contains("85") and text_b1.contains("自定义构建")
+		and text_b2_empty.contains("尚无记录")
+		and menu._preset_display_label(&"custom") == "自定义构建"
+		and menu._preset_display_label(&"preset_shadow_flurry") == "疾风影闪流",
+		"Wave12 R8: 125s renders 02:05, custom preset renders 自定义构建, empty bucket renders 尚无记录"
+	)
+	session._open(Page.BOSS_RUSH)
+	await _frames(2)
+	var rush_records_ok := true
+	for bucket_id: StringName in [&"boss_rush", &"boss_0", &"boss_1", &"boss_2"]:
+		if menu._boss_record_text(bucket_id).is_empty():
+			rush_records_ok = false
+	_check(
+		menu.page == Page.BOSS_RUSH and menu.options.size() == 7 and rush_records_ok
+		and String(menu.options[4][1]) == "moon_cycle"
+		and String(menu.options[5][1]) == "training_select"
+		and String(menu.options[6][1]) == "back",
+		"Wave12 R8: BOSS_RUSH stays 7 rows with record text reachable for rows 0-3 buckets; rows 4/5/6 are moon, training and back without boss records"
+	)
+	session._change(Page.TITLE)
+	await _frames(35)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(v2_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(v2_path + ".corrupt"))
+	ChallengeLedger.reset_for_tests()
+
+	# --- R9: settings Display tab rows 7-8 -----------------------------------
+	SettingsManager.reset_for_tests()
+	SettingsManager.apply_input_map()
+	menu.settings_tab = 0
+	menu.settings_row = 0
+	session._open(Page.SETTINGS)
+	await _frames(2)
+	_key(KEY_TAB)
+	_check(
+		menu.settings_tab == 1 and menu.settings_row_count() == 9 and menu.settings_row_count(1) == 9
+		and SettingsManager.FLASH_PRESETS.size() == 4 and SettingsManager.JOY_DEADZONE_PRESETS.size() == 3,
+		"Wave12 R9: Display tab reports 9 rows, flash presets segment into 4, deadzone presets into 3"
+	)
+	for _step_down in range(7):
+		_key(KEY_DOWN)
+	_key(KEY_RIGHT)
+	_check(
+		menu.settings_row == 7
+		and is_equal_approx(SettingsManager.joy_deadzone, 0.35)
+		and is_equal_approx(InputMap.action_get_deadzone(&"move_left"), 0.35),
+		"Wave12 R9: Display row 7 Right steps joy_deadzone to 0.35 and InputMap move_left follows"
+	)
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	var reduce_on: bool = SettingsManager.reduce_motion
+	var motion_reduced: float = SettingsManager.motion_scale()
+	_key(KEY_ENTER)
+	_check(
+		menu.settings_row == 8 and reduce_on and is_equal_approx(motion_reduced, 0.25)
+		and not SettingsManager.reduce_motion and is_equal_approx(SettingsManager.motion_scale(), 1.0),
+		"Wave12 R9: Display row 8 Enter toggles reduce_motion with motion_scale 0.25 then back to 1.0"
+	)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_check(menu.page == Page.TITLE, "Wave12 R9: Esc leaves Settings back to Title")
+	SettingsManager.reset_for_tests()
+	SettingsManager.apply_input_map()
+	_check(
+		is_equal_approx(SettingsManager.joy_deadzone, 0.20)
+		and is_equal_approx(InputMap.action_get_deadzone(&"move_left"), 0.20)
+		and not SettingsManager.reduce_motion,
+		"Wave12 R9: reset_for_tests restores deadzone 0.20 in manager and InputMap and clears reduce_motion"
+	)
+	SettingsManager.apply_all(arena)
+
+	# --- R1: 拆招谱 select page + locked rows + back focus -------------------
+	ProgressionManager.reset_for_tests()
+	var prog_snap: Dictionary = ProgressionManager.snapshot_full_state()
+	var locked_before: bool = TrainingLibrary.is_boss_unlocked(0)
+	ProgressionManager.unlock_boss_ultimate(ChapterBoss.Kind.WARDEN)
+	session._open(Page.BOSS_RUSH, 5)
+	await _frames(2)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(
+		TrainingLibrary.TRAINING_ORDER.size() == 14
+		and not locked_before and TrainingLibrary.is_boss_unlocked(0)
+		and menu.page == Page.TRAINING_SELECT and menu.options.size() == 15
+		and String(menu.options[14][1]) == "back"
+		and String(menu.options[0][1]) == "training:train_warden_sweep",
+		"Wave12 R1: TRAINING_ORDER has 14 moves; select page shows 15 rows ending in back with Warden sweep first after unlock"
+	)
+	for _nav_down in range(4):
+		_key(KEY_DOWN)
+	var landed_warden_last: bool = menu.selected == 4
+	_key(KEY_DOWN)
+	_check(
+		landed_warden_last and menu.selected == 14
+		and String(menu.options[5][1]) == "training_locked"
+		and String(menu.options[9][1]) == "training_locked"
+		and menu._training_option_locked(5) and menu._training_option_locked(13)
+		and not menu._training_option_locked(0) and not menu._training_option_locked(14),
+		"Wave12 R1: navigation walks Warden rows 0-4 then skips locked Kite/Swordmaster rows straight to back at 14"
+	)
+	_key(KEY_ESCAPE)
+	_check(
+		menu.page == Page.BOSS_RUSH and menu.selected == 5,
+		"Wave12 R1: Esc from TRAINING_SELECT returns to BOSS_RUSH focused on the training row at 5"
+	)
+
+	# --- R1: real training entry + pause trio + exit -------------------------
+	_key(KEY_ENTER)
+	await _frames(2)
+	menu.selected = 0
+	_key(KEY_ENTER)
+	await _frames(40)
+	_check(
+		session._training_active and session.is_fighting()
+		and arena.training_active,
+		"Wave12 R1: selecting an unlocked move enters a fighting training session"
+	)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_check(
+		menu.page == Page.PAUSE and menu.options.size() == 3
+		and String(menu.options[0][1]) == "resume"
+		and String(menu.options[1][0]) == "返回选招" and String(menu.options[1][1]) == "training_exit"
+		and String(menu.options[2][1]) == "title",
+		"Wave12 R1: training pause shows exactly resume / training_exit / title"
+	)
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(
+		not session._training_active and not arena.training_active
+		and menu.page == Page.TRAINING_SELECT,
+		"Wave12 R1: training_exit restores progression flags and returns to TRAINING_SELECT"
+	)
+	_key(KEY_ESCAPE)
+	ProgressionManager.restore_full_state(prog_snap)
+	session._change(Page.TITLE)
+	await _frames(35)
+	_check(
+		menu.page == Page.BOSS_RUSH or menu.page == Page.TITLE,
+		"Wave12 R1: leaving training flow settles on a menu page before workshop checks"
+	)
+	ProgressionManager.reset_for_tests()
+
+	# --- R4: workshop G panel lifecycle in wave-1 practice -------------------
+	session._change(Page.BATTLE, 1)
+	await _frames(40)
+	_check(
+		session.is_fighting() and session.wave == 1 and session.is_workshop_active()
+		and not session.workshop_panel_open and session.training_stats.active,
+		"Wave12 R4: wave-1 practice battle is workshop-active with panel closed and training stats on"
+	)
+	_key(KEY_G)
+	var panel_opened: bool = session.workshop_panel_open
+	_key(KEY_G)
+	var panel_closed: bool = not session.workshop_panel_open
+	_key(KEY_G)
+	_check(
+		panel_opened and panel_closed and session.workshop_panel_open,
+		"Wave12 R4: G toggles workshop_panel_open on, off, and on again in wave-1 battle"
+	)
+	_key(KEY_DOWN)
+	_key(KEY_DOWN)
+	_key(KEY_RIGHT)
+	_check(
+		session.workshop_selected_row == 2 and session.workshop_slowmo_index == 1
+		and is_equal_approx(CombatDirector.practice_slowmo_scale, 0.5)
+		and CombatDirector.is_practice_slowmo_active(),
+		"Wave12 R4: panel row 2 Right sets practice slow-mo to 0.5x and activates the channel"
+	)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	var pause_collapsed: bool = (menu.page == Page.PAUSE and not session.workshop_panel_open
+		and not CombatDirector.is_practice_slowmo_active()
+		and is_equal_approx(CombatDirector.practice_slowmo_scale, 0.5))
+	_key(KEY_ESCAPE)
+	await _frames(3)
+	_check(
+		pause_collapsed and session.is_fighting() and not session.workshop_panel_open
+		and CombatDirector.is_practice_slowmo_active() and session.training_stats.active,
+		"Wave12 R4: opening pause collapses the panel and deactivates slow-mo; resuming restores the kept tier without reopening the panel"
+	)
+	_key(KEY_G)
+	var panel_reopened: bool = session.workshop_panel_open
+	_key(KEY_G)
+	session._change(Page.BATTLE, 2)
+	await _frames(40)
+	_key(KEY_G)
+	await _frames(2)
+	_check(
+		panel_reopened and not session.workshop_panel_open
+		and session.wave == 2 and session.is_fighting()
+		and not session.is_workshop_active() and not session.training_stats.active
+		and not session.workshop_panel_open,
+		"Wave12 R4: in wave 2 the workshop is inactive, stats stay off, and G no longer opens the panel"
+	)
+	session._change(Page.TITLE)
+	await _frames(40)
+	_check(
+		menu.page == Page.TITLE and is_equal_approx(Engine.time_scale, 1.0)
+		and is_equal_approx(CombatDirector.practice_slowmo_scale, 1.0)
+		and not CombatDirector.is_practice_slowmo_active()
+		and not session.workshop_panel_open,
+		"Wave12 R4: leaving battle forgets the slow-mo tier and restores Engine.time_scale 1.0"
+	)
+
+	# --- R7: scroll page via Title index 6 -----------------------------------
+	menu.selected = 6
+	_key(KEY_ENTER)
+	await _frames(3)
+	var scroll_page_ok: bool = menu.page == Page.SCROLL
+	await _frames(3)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_check(
+		scroll_page_ok and menu.page == Page.TITLE and menu.selected == 6,
+		"Wave12 R7: Title index 6 opens Page.SCROLL for several frames without error and Esc returns focus to 6"
+	)
+
+	# Final hygiene: nothing above may leak into a following run.
+	ChallengeLedger.reset_for_tests()
+	SettingsManager.reset_for_tests()
+	SettingsManager.apply_all(arena)
+	ProgressionManager.reset_for_tests()
+	session.wave = 1
