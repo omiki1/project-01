@@ -371,3 +371,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-26"
+
+  - id: report-wave11-roadmap-nine-features-acceptance-20261226
+    title: Wave 11 路线图九功能落地与测试补强验收报告
+    type: report
+    topic: wave11-roadmap-nine-features-acceptance
+    path: project-docs/reports/2026-12-26-Wave11路线图九功能与测试补强验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-26"
