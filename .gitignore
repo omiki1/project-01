@@ -28,3 +28,7 @@ desktop.ini
 .ci-godot/
 .godot_test_appdata/
 .ci-logs/
+
+# Local agent tooling (harness + worktrees stay local-only)
+.claude/
+__pycache__/
