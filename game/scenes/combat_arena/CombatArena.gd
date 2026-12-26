@@ -308,6 +308,7 @@ func _build_room_props(specs: Array[Dictionary]) -> void:
 	for spec: Dictionary in specs:
 		var prop := BreakableProp.new()
 		prop.prop_kind = int(spec.get("kind", BreakableProp.PropKind.LANTERN_PILLAR)) as BreakableProp.PropKind
+		prop.secret_reward = StringName(spec.get("reward", &""))
 		var pz := DepthPlane.clamp_z(float(spec.get("z", 0.0)))
 		prop.depth_z = pz
 		prop.position = Vector2(float(spec.get("x", 0.0)), float(spec.get("y", FLOOR_Y)) + pz)
@@ -619,6 +620,60 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 			CombatDirector.player_healed.emit(heal_amt, impact_pos)
 			if floating_text != null:
 				floating_text.spawn_text("道具补满!", impact_pos + Vector2(0.0, -118.0), Vector2(0.0, -46.0), Color("54f0a8"), 15, 0.85, true)
+			return
+		BreakableProp.PropKind.BRITTLE_WALL:
+			var wall := prop as BreakableProp
+			var by_slam := wall.breached_by_enemy_slam
+			var reward_kind := wall.secret_reward
+			CombatDirector.brittle_wall_breached.emit(prop, impact_pos, hit_dir, by_slam)
+			if by_slam:
+				var wall_burst := HitEffectData.new()
+				wall_burst.damage = 20
+				wall_burst.poise_damage = 34
+				wall_burst.hitstun_frames = 22
+				wall_burst.hitstop_frames = 4
+				wall_burst.ground_knockback = Vector2(float(hit_dir) * 190.0, -210.0)
+				wall_burst.air_knockback = Vector2(float(hit_dir) * 160.0, -250.0)
+				wall_burst.hit_flash_frames = 2
+				for child: Node in enemy_container.get_children():
+					if not (child is EnemyController):
+						continue
+					var enemy := child as EnemyController
+					if enemy.state == EnemyController.State.DEAD:
+						continue
+					if DepthPlane.within_depth(enemy.depth_z, prop_z, DepthPlane.Z_AOE_BAND) \
+						and absf(enemy.global_position.x - impact_pos.x) <= PROP_SHATTER_RADIUS + 20.0:
+						enemy.receive_hit(wall_burst, hit_dir, &"brittle_wall_breach")
+				CombatDirector.camera_impulse_requested.emit(0.58, 0.08, 0.0, Vector2(float(hit_dir) * 14.0, 0.0))
+				if floating_text != null:
+					floating_text.spawn_text("破墙砸穿! +34破韧", impact_pos + Vector2(0.0, -96.0), Vector2(0.0, -56.0), Color(1.0, 0.84, 0.34), 18, 0.88, true)
+			else:
+				CombatDirector.camera_impulse_requested.emit(0.36, 0.03, 0.0, Vector2.ZERO)
+			match reward_kind:
+				&"alcove_cache":
+					if player != null:
+						if player.runtime.hp < player.runtime.max_hp:
+							var before_hp := player.runtime.hp
+							player.runtime.hp = mini(player.runtime.max_hp, player.runtime.hp + 20)
+							var healed := player.runtime.hp - before_hp
+							if healed > 0:
+								CombatDirector.player_healed.emit(healed, impact_pos)
+						player.ultimate_gauge = clampf(player.ultimate_gauge + 35.0, 0.0, 100.0)
+					_grant_prop_drop(&"item_whetstone_oil", impact_pos)
+					if floating_text != null:
+						floating_text.spawn_text("隐藏暗格 · 拾得秘藏补给!", impact_pos + Vector2(0.0, -58.0), Vector2(0.0, -48.0), Color("7ce8d4"), 17, 0.95, true)
+				&"oil_cache":
+					if player != null:
+						player.ultimate_gauge = clampf(player.ultimate_gauge + 25.0, 0.0, 100.0)
+					_grant_prop_drop(&"item_oil_gourd", impact_pos)
+					if floating_text != null:
+						floating_text.spawn_text("破墙暗藏 · 拾得火油葫芦!", impact_pos + Vector2(0.0, -58.0), Vector2(0.0, -48.0), Color("ff9e3d"), 17, 0.90, true)
+				_:
+					if player != null:
+						player.ultimate_gauge = clampf(player.ultimate_gauge + 20.0, 0.0, 100.0)
+					_grant_prop_drop(&"item_lantern_bomb", impact_pos)
+					if floating_text != null:
+						floating_text.spawn_text("脆墙崩裂!", impact_pos + Vector2(0.0, -58.0), Vector2(0.0, -46.0), Color(0.92, 0.88, 0.78), 16, 0.72)
 			return
 
 	# Default LANTERN_PILLAR: +28 bonus poise shatter shock-burst + one-time Ember Bomb drop!

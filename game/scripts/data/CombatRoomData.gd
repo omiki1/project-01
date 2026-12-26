@@ -191,6 +191,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 			{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": -230.0, "y": fy},
 			{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": 230.0, "y": fy},
 			{"kind": BreakableProp.PropKind.SHOJI_SCREEN, "x": 560.0, "y": fy},
+			{"kind": BreakableProp.PropKind.BRITTLE_WALL, "x": -620.0, "y": fy, "reward": &"oil_cache"},
 		],
 		"waves": [
 			{
@@ -262,6 +263,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		"props": [
 			{"kind": BreakableProp.PropKind.TEA_SHRINE, "x": -270.0, "y": fy},
 			{"kind": BreakableProp.PropKind.SHOJI_SCREEN, "x": 165.0, "y": fy},
+			{"kind": BreakableProp.PropKind.BRITTLE_WALL, "x": 395.0, "y": fy, "reward": &"alcove_cache"},
 		],
 		"waves": [],
 		"tint": Color(0.86, 0.95, 1.06), "bamboo": true, "torii": true,
@@ -445,6 +447,7 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 		"props": [
 			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": -560.0, "y": fy},
 			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 560.0, "y": fy},
+			{"kind": BreakableProp.PropKind.BRITTLE_WALL, "x": 670.0, "y": fy, "reward": &"alcove_cache"},
 		],
 		"waves": [
 			{

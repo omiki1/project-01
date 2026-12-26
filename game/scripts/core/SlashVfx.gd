@@ -418,6 +418,12 @@ func _on_prop_shattered(prop: Node, world_pos: Vector2, hit_dir: int) -> void:
 		spawn_spark_burst(world_pos, Vector2(0.0, -210.0), 10, Color(0.88, 1.0, 0.94), Color(0.30, 0.86, 0.66))
 		return
 	var prop_floor_y := FLOOR_Y + DepthPlane.get_depth_z(prop)
+	if kind == BreakableProp.PropKind.BRITTLE_WALL:
+		spawn_dust_ring(Vector2(world_pos.x, prop_floor_y), 1.85)
+		spawn_shockwave(world_pos, 118.0, Color(0.56, 0.92, 0.84), 0.30)
+		spawn_spark_burst(world_pos, Vector2(float(hit_dir) * 220.0, -240.0), 14, Color(0.82, 0.80, 0.74), Color(0.48, 0.88, 0.80))
+		spawn_spark_burst(Vector2(world_pos.x, prop_floor_y - 36.0), Vector2(float(hit_dir) * 140.0, -180.0), 10, Color(0.58, 0.56, 0.52), Color(0.32, 0.34, 0.38))
+		return
 	if kind == BreakableProp.PropKind.OIL_BRAZIER:
 		spawn_sprite_fx(&"fx_fire_burst", Vector2(world_pos.x, prop_floor_y - 34.0), hit_dir, Vector2(2.4, 2.4), 0.0, 0.42, Color(1.0, 0.86, 0.48, 0.96))
 		spawn_sprite_fx(&"fx_explosion_32", Vector2(world_pos.x, prop_floor_y - 24.0), hit_dir, Vector2(3.2, 3.2), 0.0, 0.30, Color(1.0, 0.62, 0.20, 0.94))
