@@ -1,6 +1,6 @@
-protocol_version: "2026-11-03-v3.6"
+protocol_version: "2026-12-02-v3.7"
 project: "Project-01"
-updated: "2026-12-24"
+updated: "2026-12-26"
 status_enum:
   - draft
   - approved
@@ -76,7 +76,7 @@ documents:
     path: project-docs/product/总体需求.md
     status: active
     canonical: true
-    updated: "2026-12-21"
+    updated: "2026-12-26"
 
   - id: product-master-plan
     title: Project-01 整体实施计划
@@ -85,7 +85,7 @@ documents:
     path: project-docs/product/整体实施计划.md
     status: active
     canonical: true
-    updated: "2026-12-21"
+    updated: "2026-12-26"
 
   - id: product-schema-combat-core
     title: 战斗核心数据结构
@@ -94,7 +94,7 @@ documents:
     path: project-docs/product/数据字典/战斗核心数据结构.md
     status: active
     canonical: true
-    updated: "2026-12-21"
+    updated: "2026-12-26"
 
   - id: product-flow-combat-loop
     title: 战斗主循环与状态机
@@ -112,7 +112,7 @@ documents:
     path: project-docs/product/美术与分镜/战斗表现与分镜规范.md
     status: active
     canonical: true
-    updated: "2026-12-21"
+    updated: "2026-12-26"
 
   # ── L1: domain/ 领域知识（终态化） ───────────────────────────────────────
   - id: domain-aerial-combo-combat-rules
@@ -122,7 +122,7 @@ documents:
     path: project-docs/domain/2026-12-21-高速滞空连段战斗规则.md
     status: active
     canonical: true
-    updated: "2026-12-21"
+    updated: "2026-12-26"
 
   # ── L1: decisions/ 架构与选型决策 ────────────────────────────────────────
   - id: decision-godot2d-combat-architecture-20261221
@@ -133,6 +133,15 @@ documents:
     status: active
     canonical: true
     updated: "2026-12-21"
+
+  - id: decision-depth-axis-single-float-zband-20261226
+    title: 2.5D 深度轴单浮点与 Z 带判定选型
+    type: decision
+    topic: depth-axis-single-float-zband
+    path: project-docs/decisions/2026-12-26-2.5D深度轴单浮点与Z带判定选型.md
+    status: active
+    canonical: true
+    updated: "2026-12-26"
 
   # ── L1: learnings/ 可复用工程实战经验 ────────────────────────────────────
   - id: learning-godot4-2d-act-prototype-lessons-20261221
@@ -150,7 +159,7 @@ documents:
     type: iteration-design
     topic: combat-system-and-arena
     path: project-docs/iterations/战斗系统与测试场方案/2026-12-21-战斗系统与场景架构设计.md
-    status: active
+    status: completed
     canonical: true
     updated: "2026-12-21"
 
@@ -168,7 +177,7 @@ documents:
     type: iteration-design
     topic: phase4-focused-modules-and-assets
     path: project-docs/iterations/阶段4集中开发模块方案/2026-12-21-阶段4集中开发模块设计与支撑材料.md
-    status: active
+    status: completed
     canonical: true
     updated: "2026-12-21"
 
@@ -177,7 +186,7 @@ documents:
     type: iteration-design
     topic: chapter1-level-and-art-unification
     path: project-docs/iterations/首章关卡与美术资产方案/2026-12-21-首章关卡设计与美术资产统一方案.md
-    status: active
+    status: completed
     canonical: true
     updated: "2026-12-21"
 
@@ -186,7 +195,7 @@ documents:
     type: iteration-design
     topic: build-tree-boss-ult-15stages
     path: project-docs/iterations/构筑系统与首章15关方案/2026-12-22-零数值招式树与首领必杀构筑设计.md
-    status: active
+    status: completed
     canonical: true
     updated: "2026-12-22"
 
@@ -195,7 +204,7 @@ documents:
     type: iteration-design
     topic: three-saints-rematch-and-boosted-bosses
     path: project-docs/iterations/三圣连战与首领再战方案/2026-12-22-三圣连战与强化首领设计.md
-    status: active
+    status: completed
     canonical: true
     updated: "2026-12-22"
 
@@ -213,9 +222,18 @@ documents:
     type: iteration-design
     topic: dynamic-battlefield-atlas
     path: project-docs/iterations/动态舆图与战场选图方案/2026-12-24-多地图天候与战场舆图设计.md
-    status: active
+    status: completed
     canonical: true
     updated: "2026-12-24"
+
+  - id: iter-depth-combat-boss-stature-20261226
+    title: 2.5D 深度战斗与首领体型设计
+    type: iteration-design
+    topic: depth-combat-boss-stature
+    path: project-docs/iterations/2.5D深度战斗方案/2026-12-26-2.5D深度战斗与首领体型设计.md
+    status: completed
+    canonical: true
+    updated: "2026-12-26"
 
   # ── deploy/ 运维与环境配置 ───────────────────────────────────────────────
   - id: deploy-godot4-local-dev-env-20261221
@@ -225,7 +243,7 @@ documents:
     path: project-docs/deploy/2026-12-21-Godot4本地开发与测试环境配置.md
     status: active
     canonical: true
-    updated: "2026-12-21"
+    updated: "2026-12-26"
 
   # ── L3: reports/ 时间序列调研与验收报告 ──────────────────────────────────
   - id: report-act-combat-and-godot4-research-20261221
@@ -326,3 +344,21 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-24"
+
+  - id: report-depth-combat-slowmo-acceptance-20261226
+    title: 2.5D 深度战斗与慢动作通道统一验收报告
+    type: report
+    topic: depth-combat-slowmo-acceptance
+    path: project-docs/reports/2026-12-26-2.5D深度战斗与慢动作通道统一验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-26"
+
+  - id: report-full-project-audit-fix-acceptance-20261226
+    title: 全项目多代理审计与修复验收报告（Wave 1–3）
+    type: report
+    topic: full-project-audit-fix-acceptance
+    path: project-docs/reports/2026-12-26-全项目多代理审计与修复验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-26"
