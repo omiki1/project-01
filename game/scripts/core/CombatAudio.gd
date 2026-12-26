@@ -289,6 +289,10 @@ func _on_prop_shattered(prop: Node, _pos: Vector2, _dir: int) -> void:
 			BreakableProp.PropKind.TEA_SHRINE:
 				play_clip(&"tea_shrine_heal", -2.5, 1.0)
 				return
+			BreakableProp.PropKind.BRITTLE_WALL:
+				play_clip(&"hit_wall_bounce", -1.0, 0.82)
+				play_clip(&"prop_lantern_break", -2.2, 0.78)
+				return
 	play_clip(&"prop_lantern_break", -1.8, 1.0)
 
 

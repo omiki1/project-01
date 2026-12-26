@@ -743,7 +743,16 @@ func step_combat_tick(delta: float) -> void:
 			elif not prop.broken and prop.is_destructible() and absf(pre_move_vx) >= 165.0 \
 				and state in [State.GROUND_HITSTUN, State.LAUNCHED, State.AIR_JUGGLED, State.GROUND_BOUNCE] \
 				and DepthPlane.rects_hit_25d(my_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
-				prop.take_hit(2, 1 if pre_move_vx > 0.0 else -1)
+				var slam_dir := 1 if pre_move_vx > 0.0 else -1
+				if prop.prop_kind == BreakableProp.PropKind.BRITTLE_WALL:
+					prop.take_hit(3, slam_dir, true)
+					if state != State.DEAD:
+						velocity = Vector2(-signf(pre_move_vx) * 210.0, -320.0)
+						runtime.is_grounded = false
+						_grounded_25d = false
+						_enter_state(State.AIR_JUGGLED)
+				else:
+					prop.take_hit(2, slam_dir)
 				break
 
 	# Landing transitions for airborne hurt states

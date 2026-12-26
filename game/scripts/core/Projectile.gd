@@ -149,8 +149,9 @@ func _physics_process(delta: float) -> void:
 			if prop.broken or not prop.blocks_projectiles():
 				continue
 			if DepthPlane.rects_hit_25d(my_rect, depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
-				var dir := 1 if velocity.x >= 0.0 else -1
-				prop.take_hit(1, dir)
+				if prop.takes_projectile_damage():
+					var dir := 1 if velocity.x >= 0.0 else -1
+					prop.take_hit(1, dir)
 				_impact_and_free(true)
 				return
 

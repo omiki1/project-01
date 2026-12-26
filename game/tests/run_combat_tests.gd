@@ -3872,5 +3872,153 @@ func _run_all() -> void:
 	ChallengeLedger.reset_for_tests()
 	_assert(ChallengeLedger.boss_record(&"boss_0").is_empty(), "W12 R8 ledger restored empty by reset_for_tests")
 
+	# [W13-2] Breakable Brittle Wall & Hidden Alcove Cache:
+	# 1) max_hp == 3, blocks projectiles without taking projectile damage, light chips, heavy breaks.
+	ProgressionManager.reset_for_tests()
+	_arena.reset_arena()
+	_arena.spawn_wave(2) # StrikerGrunt (no super-armor dmg reduction; verifies exact -34 poise & -20 dmg)
+	await _step_frames(2)
+	var w13_2_wall := BreakableProp.new()
+	w13_2_wall.prop_kind = BreakableProp.PropKind.BRITTLE_WALL
+	w13_2_wall.secret_reward = &""
+	w13_2_wall.depth_z = 0.0
+	w13_2_wall.position = Vector2(260.0, CombatArena.FLOOR_Y)
+	_arena.prop_container.add_child(w13_2_wall)
+	_assert(
+		w13_2_wall.max_hp == 3 and w13_2_wall.hp == 3 and w13_2_wall.blocks_projectiles() and not w13_2_wall.takes_projectile_damage(),
+		"W13-2 BrittleWall init: max_hp=%d hp=%d blocks_proj=%s takes_proj_dmg=%s" % [
+			w13_2_wall.max_hp, w13_2_wall.hp, str(w13_2_wall.blocks_projectiles()), str(w13_2_wall.takes_projectile_damage()),
+		]
+	)
+	var w13_2_arrow := Projectile.new()
+	w13_2_arrow.kind = Projectile.Kind.ARROW
+	w13_2_arrow.velocity = Vector2(-600.0, 0.0)
+	w13_2_arrow.target_player = _player
+	w13_2_arrow.prop_container = _arena.prop_container
+	w13_2_arrow.slash_vfx = _arena.slash_vfx
+	w13_2_arrow.global_position = Vector2(w13_2_wall.global_position.x + 36.0, CombatArena.FLOOR_Y - 72.0)
+	_arena.projectile_container.add_child(w13_2_arrow)
+	await _step_frames(8)
+	_assert(
+		not is_instance_valid(w13_2_arrow) and not w13_2_wall.broken and w13_2_wall.hp == 3,
+		"W13-2 BrittleWall absorbs projectile without taking damage (hp=%d broken=%s)" % [w13_2_wall.hp, str(w13_2_wall.broken)]
+	)
+	var w13_2_light_broke := w13_2_wall.take_hit(1, 1)
+	_assert(
+		not w13_2_light_broke and not w13_2_wall.broken and w13_2_wall.hp == 2,
+		"W13-2 BrittleWall light hit (weight=1) chips hp 3->%d without breaking" % w13_2_wall.hp
+	)
+	var w13_2_heavy_broke := w13_2_wall.take_hit(2, 1)
+	_assert(
+		w13_2_heavy_broke and w13_2_wall.broken and w13_2_wall.hp == 0 and not w13_2_wall.breached_by_enemy_slam,
+		"W13-2 BrittleWall heavy hit (weight=2) breaks wall cleanly (hp=%d by_slam=%s)" % [w13_2_wall.hp, str(w13_2_wall.breached_by_enemy_slam)]
+	)
+
+	# 2) Knocked-back enemy slamming into BrittleWall 1-shots it, emits brittle_wall_breached,
+	#    deals +34 poise / 20 dmg shock burst, and rebounds slamming enemy into AIR_JUGGLED.
+	w13_2_wall.reset_prop()
+	var w13_2_breach_events: Array[Dictionary] = []
+	var w13_2_on_breach := func(p: Node, pos: Vector2, dir: int, by_slam: bool) -> void:
+		w13_2_breach_events.append({"prop": p, "pos": pos, "dir": dir, "by_slam": by_slam})
+	CombatDirector.brittle_wall_breached.connect(w13_2_on_breach)
+	var w13_2_guard := _arena.enemy_container.get_child(0) as EnemyController
+	w13_2_guard.global_position = Vector2(w13_2_wall.global_position.x - 42.0, CombatArena.FLOOR_Y)
+	w13_2_guard.depth_z = 0.0
+	w13_2_guard.runtime.hp = 120
+	w13_2_guard.runtime.max_poise = 80
+	w13_2_guard.runtime.poise = 80
+	w13_2_guard.runtime.poise_broken_frames = 0
+	w13_2_guard.reset_physics_interpolation()
+	w13_2_guard.velocity = Vector2(340.0, -30.0)
+	w13_2_guard.runtime.is_grounded = false
+	w13_2_guard.state = EnemyController.State.LAUNCHED
+	var w13_2_hp_pre := w13_2_guard.runtime.hp
+	var w13_2_poise_pre := w13_2_guard.runtime.poise
+	for _w13_f in range(10):
+		await _step_frames(1)
+		if w13_2_wall.broken:
+			break
+	CombatDirector.brittle_wall_breached.disconnect(w13_2_on_breach)
+	_assert(
+		w13_2_wall.broken and w13_2_wall.breached_by_enemy_slam
+		and w13_2_breach_events.size() == 1 and bool(w13_2_breach_events[0].get("by_slam", false)),
+		"W13-2 Enemy wall-slam 1-shots BrittleWall and emits brittle_wall_breached(by_enemy_slam=true) (events=%d)" % w13_2_breach_events.size()
+	)
+	_assert(
+		w13_2_guard.runtime.poise <= w13_2_poise_pre - 34 and w13_2_guard.runtime.hp <= w13_2_hp_pre - 20
+		and w13_2_guard.state == EnemyController.State.AIR_JUGGLED and w13_2_guard.velocity.x < 0.0 and w13_2_guard.velocity.y < 0.0,
+		"W13-2 Wall-slam breach deals +34 poise (%d->%d) / 20 dmg (%d->%d) and rebounds into AIR_JUGGLED (state=%d vel=%s)" % [
+			w13_2_poise_pre, w13_2_guard.runtime.poise, w13_2_hp_pre, w13_2_guard.runtime.hp, int(w13_2_guard.state), str(w13_2_guard.velocity),
+		]
+	)
+
+	# 3) Alcove cache reward heals injured player, boosts ultimate_gauge, grants drop;
+	#    Stage 6 / Stage 4 / Stage 12 mount BRITTLE_WALL at the end without shifting existing prop indices.
+	ProgressionManager.reset_for_tests()
+	_arena.start_chapter_campaign(5) # Stage 6 s06_rest_bridge
+	await _step_frames(2)
+	var w13_2_s6_p0 := _arena.prop_container.get_child(0) as BreakableProp
+	var w13_2_s6_p1 := _arena.prop_container.get_child(1) as BreakableProp
+	var w13_2_s6_wall := _arena.prop_container.get_child(2) as BreakableProp
+	_assert(
+		w13_2_s6_p0.prop_kind == BreakableProp.PropKind.TEA_SHRINE
+		and w13_2_s6_p1.prop_kind == BreakableProp.PropKind.SHOJI_SCREEN
+		and w13_2_s6_wall.prop_kind == BreakableProp.PropKind.BRITTLE_WALL
+		and w13_2_s6_wall.secret_reward == &"alcove_cache",
+		"W13-2 Stage 6 mounts BRITTLE_WALL(alcove_cache) at index 2 preserving TEA_SHRINE(0) & SHOJI_SCREEN(1)"
+	)
+	_player.runtime.hp = 60
+	_player.ultimate_gauge = 40.0
+	ProgressionManager.consume_item_charge(&"item_whetstone_oil")
+	var w13_2_oil_before := ProgressionManager.get_item_charges(&"item_whetstone_oil")
+	var w13_2_healed_amts: Array[int] = []
+	var w13_2_on_heal := func(amt: int, _pos: Vector2) -> void:
+		w13_2_healed_amts.append(amt)
+	CombatDirector.player_healed.connect(w13_2_on_heal)
+	w13_2_s6_wall.take_hit(3, 1)
+	CombatDirector.player_healed.disconnect(w13_2_on_heal)
+	_assert(
+		_player.runtime.hp == 80 and w13_2_healed_amts == [20]
+		and is_equal_approx(_player.ultimate_gauge, 75.0)
+		and ProgressionManager.get_item_charges(&"item_whetstone_oil") == w13_2_oil_before + 1,
+		"W13-2 Alcove cache heals +20 HP (60->%d), +35 ult (40->%.1f), grants whetstone oil (%d->%d)" % [
+			_player.runtime.hp, _player.ultimate_gauge, w13_2_oil_before, ProgressionManager.get_item_charges(&"item_whetstone_oil"),
+		]
+	)
+
+	_arena.start_chapter_campaign(3) # Stage 4 s04_oil_corridor
+	await _step_frames(2)
+	var w13_2_s4_p1 := _arena.prop_container.get_child(1) as BreakableProp
+	var w13_2_s4_wall := _arena.prop_container.get_child(3) as BreakableProp
+	_assert(
+		w13_2_s4_p1.prop_kind == BreakableProp.PropKind.OIL_BRAZIER
+		and w13_2_s4_wall.prop_kind == BreakableProp.PropKind.BRITTLE_WALL
+		and w13_2_s4_wall.secret_reward == &"oil_cache",
+		"W13-2 Stage 4 mounts BRITTLE_WALL(oil_cache) at index 3 preserving OIL_BRAZIER(1)"
+	)
+	_player.ultimate_gauge = 50.0
+	var w13_2_gourd_before := ProgressionManager.get_item_charges(&"item_oil_gourd")
+	w13_2_s4_wall.take_hit(3, -1)
+	_assert(
+		is_equal_approx(_player.ultimate_gauge, 75.0)
+		and ProgressionManager.get_item_charges(&"item_oil_gourd") == w13_2_gourd_before + 1,
+		"W13-2 Oil cache boosts +25 ult (50->%.1f) and grants oil gourd (%d->%d)" % [
+			_player.ultimate_gauge, w13_2_gourd_before, ProgressionManager.get_item_charges(&"item_oil_gourd"),
+		]
+	)
+
+	_arena.start_chapter_campaign(11) # Stage 12 s12_twin_shadows
+	await _step_frames(2)
+	var w13_2_s12_p0 := _arena.prop_container.get_child(0) as BreakableProp
+	var w13_2_s12_p1 := _arena.prop_container.get_child(1) as BreakableProp
+	var w13_2_s12_wall := _arena.prop_container.get_child(2) as BreakableProp
+	_assert(
+		w13_2_s12_p0.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR
+		and w13_2_s12_p1.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR
+		and w13_2_s12_wall.prop_kind == BreakableProp.PropKind.BRITTLE_WALL
+		and w13_2_s12_wall.secret_reward == &"alcove_cache",
+		"W13-2 Stage 12 mounts BRITTLE_WALL(alcove_cache) at index 2 preserving LANTERN_PILLAR(0,1)"
+	)
+
 	print("=== SUMMARY: %d passed, %d failures ===" % [_pass_count, _failures.size()])
 	get_tree().quit(0 if _failures.is_empty() else 1)

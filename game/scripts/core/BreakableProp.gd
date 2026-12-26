@@ -1,12 +1,13 @@
 class_name BreakableProp
 extends Node2D
 
-## Interactive tactical arena prop supporting 5 archetypes:
+## Interactive tactical arena prop supporting 6 archetypes:
 ## - LANTERN_PILLAR: 2 HP (1 heavy/knockback), shatters for +28 AoE poise burst.
 ## - OIL_BRAZIER: 1 HP, shatters to ignite a 3.5s burning oil HazardZone (-6 poise/0.5s, locks regen).
 ## - SHOJI_SCREEN: 1 HP, blocks 1 enemy arrow; player Dash slices cleanly through with zero slowdown.
 ## - BAMBOO_SPRING: indestructible spring pad, launches player/airborne enemy upward to L2 (Vy = -760).
 ## - TEA_SHRINE: 1 HP, shatters in decompression corridors to heal player +30 HP.
+## - BRITTLE_WALL: 3 HP (1 enemy knockback slam), blocks projectiles undamaged, reveals hidden alcove cache.
 
 enum PropKind {
 	LANTERN_PILLAR,
@@ -14,6 +15,7 @@ enum PropKind {
 	SHOJI_SCREEN,
 	BAMBOO_SPRING,
 	TEA_SHRINE,
+	BRITTLE_WALL,
 }
 
 const LANTERN := preload("res://assets/arena/lantern.png")
@@ -25,10 +27,12 @@ const PROP_WIDTH := 38.0
 const PROP_HEIGHT := 108.0
 
 @export var prop_kind: PropKind = PropKind.LANTERN_PILLAR
+@export var secret_reward: StringName = &""
 
 var max_hp: int = 2
 var hp: int = 2
 var broken: bool = false
+var breached_by_enemy_slam: bool = false
 var spring_cooldown_frames: int = 0
 var depth_z: float = 0.0
 
@@ -98,8 +102,17 @@ func configure_kind(kind: PropKind) -> void:
 			_light.position = Vector2(0.0, -52.0)
 			_light.color = Color("5ce8b6")
 			_try_load_custom("res://assets/arena/tea_shrine.png")
+		PropKind.BRITTLE_WALL:
+			max_hp = 3
+			_prop_width = 48.0
+			_prop_height = 176.0
+			_light.texture_scale = 1.7
+			_light.position = Vector2(0.0, -88.0)
+			_light.color = Color("7ce8d4")
+			_try_load_custom("res://assets/arena/brittle_wall.png")
 	hp = max_hp
 	broken = false
+	breached_by_enemy_slam = false
 	_shake_timer = 0.0
 	_spring_anim = 0.0
 	spring_cooldown_frames = 0
@@ -116,6 +129,7 @@ func _try_load_custom(path: String) -> void:
 func reset_prop() -> void:
 	hp = max_hp
 	broken = false
+	breached_by_enemy_slam = false
 	_shake_timer = 0.0
 	_spring_anim = 0.0
 	spring_cooldown_frames = 0
@@ -127,7 +141,11 @@ func is_destructible() -> bool:
 
 
 func blocks_projectiles() -> bool:
-	return prop_kind in [PropKind.SHOJI_SCREEN, PropKind.LANTERN_PILLAR, PropKind.OIL_BRAZIER]
+	return prop_kind in [PropKind.SHOJI_SCREEN, PropKind.LANTERN_PILLAR, PropKind.OIL_BRAZIER, PropKind.BRITTLE_WALL]
+
+
+func takes_projectile_damage() -> bool:
+	return prop_kind != PropKind.BRITTLE_WALL
 
 
 func trigger_spring(actor: Node) -> bool:
@@ -144,13 +162,14 @@ func get_world_rect() -> Rect2:
 	return Rect2(global_position + Vector2(-_prop_width * 0.5, -_prop_height), Vector2(_prop_width, _prop_height))
 
 
-func take_hit(weight: int, hit_dir: int) -> bool:
+func take_hit(weight: int, hit_dir: int, enemy_slam: bool = false) -> bool:
 	if broken or not is_destructible():
 		return false
 	hp = maxi(0, hp - maxi(1, weight))
 	_shake_timer = 0.16
 	if hp <= 0:
 		broken = true
+		breached_by_enemy_slam = enemy_slam
 		CombatDirector.prop_shattered.emit(self, global_position + Vector2(0.0, -_prop_height * 0.5), hit_dir)
 		queue_redraw()
 		return true
@@ -168,7 +187,7 @@ func _physics_process(_delta: float) -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_light.enabled = not broken
-	var base_energy := 0.55 if prop_kind == PropKind.SHOJI_SCREEN else 0.72
+	var base_energy := 0.55 if prop_kind == PropKind.SHOJI_SCREEN else (0.44 + float(max_hp - hp) * 0.14 if prop_kind == PropKind.BRITTLE_WALL else 0.72)
 	_light.energy = base_energy + 0.10 * sin(_time * 6.8 + _phase_offset)
 	if _shake_timer > 0.0:
 		_shake_timer = maxf(0.0, _shake_timer - delta)
@@ -193,6 +212,8 @@ func _draw() -> void:
 			_draw_bamboo_spring(ox)
 		PropKind.TEA_SHRINE:
 			_draw_tea_shrine(ox)
+		PropKind.BRITTLE_WALL:
+			_draw_brittle_wall(ox)
 
 	if CombatDirector.show_hitboxes and not broken:
 		draw_rect(Rect2(-_prop_width * 0.5, -_prop_height, _prop_width, _prop_height), Color(1.0, 0.76, 0.24, 0.85), false, 1.5)
@@ -371,3 +392,81 @@ func _draw_tea_shrine(ox: float) -> void:
 		]), Color("bfddff"), 1.8, true)
 		draw_circle(Vector2(ox, -44.0), 11.0, Color(0.36, 0.91, 0.71, 0.92))
 		draw_circle(Vector2(ox, -44.0), 5.0, Color(0.92, 1.0, 0.96, 1.0))
+
+
+func _draw_brittle_wall(ox: float) -> void:
+	var pulse := 0.34 + 0.12 * sin(_time * 4.6 + _phase_offset)
+	if broken:
+		# Recessed dark timber archway hinting at the opened hidden alcove + shattered rubble base
+		draw_rect(Rect2(ox - 24.0, -176.0, 48.0, 176.0), Color(0.07, 0.08, 0.11, 0.88), true)
+		draw_rect(Rect2(ox - 16.0, -162.0, 32.0, 148.0), Color(0.04, 0.05, 0.08, 0.92), true)
+		draw_texture_rect(GLOW, Rect2(ox - 34.0, -148.0, 68.0, 128.0), false, Color(0.45, 0.92, 0.80, 0.14 + 0.05 * sin(_time * 3.8 + _phase_offset)))
+		draw_rect(Rect2(ox - 24.0, -176.0, 8.0, 176.0), Color("1f1b24"), true)
+		draw_rect(Rect2(ox + 16.0, -176.0, 8.0, 176.0), Color("1f1b24"), true)
+		draw_rect(Rect2(ox - 26.0, -176.0, 52.0, 14.0), Color("28232e"), true)
+		draw_line(Vector2(ox - 26.0, -176.0), Vector2(ox + 26.0, -176.0), Color(0.62, 0.86, 0.84, 0.45), 1.6)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ox - 30.0, 0.0), Vector2(ox - 24.0, -16.0), Vector2(ox - 8.0, -11.0),
+			Vector2(ox + 4.0, -18.0), Vector2(ox + 18.0, -10.0), Vector2(ox + 30.0, 0.0),
+		]), Color("353944"))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ox - 18.0, 0.0), Vector2(ox - 12.0, -9.0), Vector2(ox + 10.0, -12.0), Vector2(ox + 20.0, 0.0),
+		]), Color("252832"))
+		draw_line(Vector2(ox - 24.0, -16.0), Vector2(ox + 4.0, -18.0), Color(0.76, 0.78, 0.82, 0.55), 1.4)
+		return
+
+	# Subtle emerald/gold light seeping from behind the hidden alcove
+	var dmg_stage := clampi(max_hp - hp, 0, 2)
+	var seep_alpha := 0.18 + float(dmg_stage) * 0.14 + pulse * 0.20
+	draw_texture_rect(GLOW, Rect2(ox - 58.0, -174.0, 116.0, 174.0), false, Color(0.49, 0.91, 0.83, seep_alpha * 0.65))
+	draw_texture_rect(GLOW, Rect2(ox - 40.0, -126.0, 80.0, 96.0), false, Color(0.98, 0.84, 0.46, seep_alpha * 0.42))
+
+	if _custom_tex != null:
+		_draw_custom_fit(_custom_tex, ox, 56.0, 178.0)
+	else:
+		# Dark timber-and-plaster dojo wall (48x176) with vertical wooden studs & plaster panels
+		draw_rect(Rect2(ox - 24.0, -176.0, 48.0, 176.0), Color("14151e"), true)
+		draw_rect(Rect2(ox - 20.0, -172.0, 40.0, 168.0), Color("3c404c"), true)
+		# Lower timber wainscot & upper lintel cross-beams
+		draw_rect(Rect2(ox - 20.0, -34.0, 40.0, 32.0), Color("24202b"), true)
+		draw_rect(Rect2(ox - 22.0, -176.0, 44.0, 10.0), Color("24202b"), true)
+		draw_rect(Rect2(ox - 20.0, -106.0, 40.0, 7.0), Color("231f2a"), true)
+		# Vertical wooden studs
+		draw_rect(Rect2(ox - 24.0, -176.0, 6.0, 176.0), Color("1e1a24"), true)
+		draw_rect(Rect2(ox - 2.0, -172.0, 4.0, 168.0), Color("231f2a"), true)
+		draw_rect(Rect2(ox + 18.0, -176.0, 6.0, 176.0), Color("1e1a24"), true)
+		# Subtle plaster stone-block seam shading
+		draw_line(Vector2(ox - 18.0, -140.0), Vector2(ox + 18.0, -140.0), Color(0.18, 0.20, 0.26, 0.72), 1.5)
+		draw_line(Vector2(ox - 18.0, -70.0), Vector2(ox + 18.0, -70.0), Color(0.18, 0.20, 0.26, 0.72), 1.5)
+		draw_line(Vector2(ox - 24.0, -176.0), Vector2(ox + 24.0, -176.0), Color("bfddff"), 1.6)
+
+	# Glowing diagonal mortar cracks (brighter & wider as hp drops 3 -> 2 -> 1)
+	var crack_w := 2.0 + float(dmg_stage) * 1.15
+	var glow_col := Color(0.56, 0.94, 0.84, 0.62 + float(dmg_stage) * 0.16)
+	var core_col := Color(1.0, 0.92, 0.62, 0.75 + float(dmg_stage) * 0.12)
+	var main_crack := PackedVector2Array([
+		Vector2(ox - 14.0, -146.0),
+		Vector2(ox - 3.0, -124.0),
+		Vector2(ox + 9.0, -102.0),
+		Vector2(ox - 4.0, -78.0),
+		Vector2(ox + 11.0, -52.0),
+	])
+	draw_polyline(main_crack, Color("10121a"), crack_w + 2.4, true)
+	draw_polyline(main_crack, glow_col, crack_w, true)
+	draw_polyline(main_crack, core_col, maxf(1.2, crack_w * 0.45), true)
+	if dmg_stage >= 1:
+		var branch_a := PackedVector2Array([
+			Vector2(ox + 9.0, -102.0),
+			Vector2(ox + 17.0, -118.0),
+			Vector2(ox + 14.0, -134.0),
+		])
+		draw_polyline(branch_a, Color("10121a"), crack_w + 1.8, true)
+		draw_polyline(branch_a, glow_col, crack_w * 0.85, true)
+	if dmg_stage >= 2:
+		var branch_b := PackedVector2Array([
+			Vector2(ox - 4.0, -78.0),
+			Vector2(ox - 16.0, -64.0),
+			Vector2(ox - 12.0, -40.0),
+		])
+		draw_polyline(branch_b, Color("10121a"), crack_w + 2.0, true)
+		draw_polyline(branch_b, core_col, crack_w * 0.9, true)
