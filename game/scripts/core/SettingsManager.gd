@@ -48,6 +48,8 @@ const KEYBIND_META: Dictionary = {
 	&"skill_i": {"label": "使用道具", "icon": &"item"},
 	&"skill_o": {"label": "首领必杀技", "icon": &"ult"},
 	&"cycle_item": {"label": "切换道具", "icon": &"cycle"},
+	&"aim_up": {"label": "纵深上移", "icon": &"move"},
+	&"aim_down": {"label": "纵深下移", "icon": &"move"},
 }
 
 ## Secondary keys kept intact on movement/dash unless another tracked action claims them.
@@ -55,6 +57,13 @@ const SECONDARY_KEYS: Dictionary = {
 	&"move_left": [KEY_LEFT],
 	&"move_right": [KEY_RIGHT],
 	&"dash": [KEY_SHIFT],
+}
+
+## Fixed depth-axis keys from project.godot (aim_up/aim_down). Not rebindable
+## through KEYBIND_ORDER, but a primary bind must never silently claim them.
+const AIM_KEYS: Dictionary = {
+	&"aim_up": [KEY_W, KEY_UP],
+	&"aim_down": [KEY_S, KEY_DOWN],
 }
 
 static var _test_isolated: bool = false
@@ -80,6 +89,9 @@ static var input_buffer_frames: int = 10
 static var hitstop_scale: float = 1.0
 static var rumble_enabled: bool = true
 static var keybinds: Dictionary = {}
+static var last_save_error: Error = OK
+static var save_error_notice: String = ""
+static var _last_saved_json: String = ""
 
 
 static func _init_default_values() -> void:
@@ -103,6 +115,9 @@ static func _init_default_values() -> void:
 static func reset_for_tests() -> void:
 	_test_isolated = true
 	_loaded = true
+	last_save_error = OK
+	save_error_notice = ""
+	_last_saved_json = ""
 	_init_default_values()
 	apply_audio(null)
 	apply_input_map()
@@ -128,13 +143,35 @@ static func ensure_loaded() -> void:
 		deserialize_from_dict(parsed as Dictionary)
 
 
-static func save_settings() -> void:
+static func save_settings() -> Error:
 	if _test_isolated or DisplayServer.get_name() == "headless":
-		return
+		return OK
+	var json_text := JSON.stringify(serialize_to_dict(), "  ")
+	# Skip rewrites when nothing changed (repeated slider steps at a limit
+	# re-enter the setters); the value in memory is already live either way.
+	if json_text == _last_saved_json:
+		last_save_error = OK
+		save_error_notice = ""
+		return OK
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(serialize_to_dict(), "  "))
-		f.close()
+	if f == null:
+		last_save_error = FileAccess.get_open_error()
+		if last_save_error == OK:
+			last_save_error = ERR_CANT_OPEN
+		save_error_notice = "设置保存失败 · %s（设置已即时生效，请检查权限后重试）" % error_string(last_save_error)
+		push_warning("SettingsManager: %s" % save_error_notice)
+		return last_save_error
+	var stored_ok := f.store_string(json_text)
+	f.close()
+	if not stored_ok:
+		last_save_error = ERR_FILE_CANT_WRITE
+		save_error_notice = "设置保存失败 · %s（设置已即时生效，请检查权限后重试）" % error_string(last_save_error)
+		push_warning("SettingsManager: %s" % save_error_notice)
+		return last_save_error
+	_last_saved_json = json_text
+	last_save_error = OK
+	save_error_notice = ""
+	return OK
 
 
 static func serialize_to_dict() -> Dictionary:
@@ -188,7 +225,7 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 			var raw_val: Variant = kb_dict.get(String(action), kb_dict.get(action, null))
 			if raw_val != null:
 				var k: Key = int(raw_val) as Key
-				if _is_valid_bind_key(k) and not used_keys.has(k):
+				if _is_valid_bind_key(k) and not used_keys.has(k) and find_secondary_action_for_key(k, action) == &"":
 					parsed_kb[action] = k
 					used_keys[k] = true
 		keybinds.clear()
@@ -296,11 +333,32 @@ static func apply_input_map() -> void:
 static func _is_valid_bind_key(k: Key) -> bool:
 	if k == KEY_NONE or k == KEY_UNKNOWN:
 		return false
-	if k in [KEY_ESCAPE, KEY_TAB, KEY_ENTER, KEY_KP_ENTER]:
+	# Keys the session layer intercepts ahead of (or alongside) combat binds:
+	# Esc/Tab/Enter/Bksp navigation, PgUp/PgDn settings tabs, C/T workshop,
+	# R retry+reset, H combo guide, M map, P result export, V hero pack,
+	# [ ] BGM cycle, F1-F12 debug/BGM, 1-9 wave + workshop presets.
+	# Space/J and WASD/arrows stay bindable on purpose: they are shipped
+	# defaults (jump/attack_light/move/aim) and ArenaSession gives live
+	# combat binds priority while fighting (combat_bound early-return).
+	if k in [KEY_ESCAPE, KEY_TAB, KEY_ENTER, KEY_KP_ENTER, KEY_BACKSPACE, KEY_PAGEUP, KEY_PAGEDOWN, KEY_C, KEY_T, KEY_R, KEY_H, KEY_M, KEY_P, KEY_V, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
 		return false
 	if k >= KEY_F1 and k <= KEY_F12:
 		return false
+	if k >= KEY_1 and k <= KEY_9:
+		return false
+	if k >= KEY_KP_1 and k <= KEY_KP_9:
+		return false
 	return true
+
+
+static func find_secondary_action_for_key(k: Key, exclude_action: StringName = &"") -> StringName:
+	for action: StringName in SECONDARY_KEYS.keys():
+		if action != exclude_action and k in (SECONDARY_KEYS[action] as Array):
+			return action
+	for action: StringName in AIM_KEYS.keys():
+		if action != exclude_action and k in (AIM_KEYS[action] as Array):
+			return action
+	return &""
 
 
 static func find_action_for_key(k: Key, exclude_action: StringName = &"") -> StringName:
@@ -308,7 +366,7 @@ static func find_action_for_key(k: Key, exclude_action: StringName = &"") -> Str
 	for action: StringName in KEYBIND_ORDER:
 		if action != exclude_action and get_bound_key(action) == k:
 			return action
-	return &""
+	return find_secondary_action_for_key(k, exclude_action)
 
 
 static func rebind_action(action: StringName, new_key: Key) -> bool:
@@ -320,6 +378,10 @@ static func rebind_action(action: StringName, new_key: Key) -> bool:
 	var old_key: Key = get_bound_key(action)
 	if old_key == new_key:
 		return true
+	# Secondary/aim keys cannot be swapped (they are not primary binds);
+	# reject instead of silently double-triggering the other action.
+	if find_secondary_action_for_key(new_key, action) != &"":
+		return false
 	var conflict: StringName = find_action_for_key(new_key, action)
 	if conflict != &"":
 		keybinds[conflict] = old_key
@@ -347,7 +409,19 @@ static func get_action_icon(action: StringName) -> StringName:
 
 
 static func get_action_key_label(action: StringName) -> String:
-	var k: Key = get_bound_key(action)
+	if AIM_KEYS.has(action):
+		return get_aim_key_label(action)
+	return _label_for_key(get_bound_key(action))
+
+
+static func get_aim_key_label(action: StringName) -> String:
+	var keys_list: Array = AIM_KEYS.get(action, [])
+	if keys_list.is_empty():
+		return "?"
+	return _label_for_key(int(keys_list[0]) as Key)
+
+
+static func _label_for_key(k: Key) -> String:
 	match k:
 		KEY_SPACE:
 			return "Spc"

@@ -36,6 +36,8 @@ const PERFECT_DODGE_COUNTER_WINDOW := 18
 const COYOTE_MAX_FRAMES := 6
 const IAIDO_CHARGE_THRESHOLD := 18
 const IAIDO_COMBO_CHARGE_THRESHOLD := 12
+# Per-enemy enemy-step cooldown: prevents rebound/stomp farming on the same target every frame.
+const STOMP_SAME_TARGET_COOLDOWN_FRAMES := 12
 
 const PLAYER_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 4, "fps": 10.0, "loop": true},
@@ -113,6 +115,8 @@ var _prev_move_dir_x: int = 0
 var _hit_shake_sign: float = 1.0
 var _dash_start_x: float = 0.0
 var _dash_exposed_ids: Dictionary = {}
+var _stomp_last_target_id: int = 0
+var _stomp_last_frame: int = -9999
 var _drop_through_frames: int = 0
 var _corner_snapped_this_frame: bool = false
 var _double_jump_spin_frames: int = 0
@@ -145,6 +149,7 @@ var weapon_trail: WeaponBladeTrail = null
 var enemy_container: Node = null
 var prop_container: Node = null
 var projectile_container: Node = null
+var feather_step_container: Node = null
 var active_platforms: Array[Dictionary] = [
 	{"x": -340.0, "y": 442.0, "width": 210.0},
 	{"x": 340.0, "y": 442.0, "width": 210.0},
@@ -552,6 +557,7 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	_resolve_active_hitbox()
 	_resolve_perfect_dodge_sensor()
 	_resolve_bamboo_springs()
+	_resolve_feather_steps()
 	_sync_scarf_state()
 
 	input_buffer.tick(false)
@@ -1879,6 +1885,8 @@ func _try_enemy_step_stomp() -> bool:
 		var enemy := child as EnemyController
 		if enemy.state == EnemyController.State.DEAD:
 			continue
+		if enemy.get_instance_id() == _stomp_last_target_id and CombatDirector.physics_frame - _stomp_last_frame < STOMP_SAME_TARGET_COOLDOWN_FRAMES:
+			continue
 		if not DepthPlane.within_depth(depth_z, enemy.depth_z, 46.0):
 			continue
 		var dx := absf(enemy.global_position.x - global_position.x)
@@ -1895,6 +1903,10 @@ func _try_enemy_step_stomp() -> bool:
 			stomp_eff.camera_punch_px = 8.0
 			stomp_eff.hit_flash_frames = 2
 			var outcome := enemy.receive_hit(stomp_eff, runtime.facing, &"enemy_step_stomp", global_position)
+			if bool(outcome.get("ignored", false)):
+				continue
+			_stomp_last_target_id = enemy.get_instance_id()
+			_stomp_last_frame = CombatDirector.physics_frame
 
 			velocity.y = -585.0
 			runtime.is_grounded = false
@@ -2379,6 +2391,44 @@ func _resolve_bamboo_springs() -> void:
 				if slash_vfx != null:
 					slash_vfx.spawn_dust_ring(prop.global_position, 1.05)
 				return
+
+
+## Wave 5「踏羽」: stepping onto a settled deflected feather rebounds the player
+## (vy=-585, same as enemy-step stomp), refreshes air dash/jump + air combo, and
+## grants 6f invulnerability. One-shot per FeatherStep; rising (vy < -60), grounded,
+## and wrong-depth passes never consume it.
+func _resolve_feather_steps() -> void:
+	if feather_step_container == null or state == State.DEAD:
+		return
+	if runtime.is_grounded or _grounded_25d:
+		return
+	if velocity.y < -60.0:
+		return
+	var feet_rect := Rect2(global_position + Vector2(-18.0, -24.0), Vector2(36.0, 28.0))
+	for child: Node in feather_step_container.get_children():
+		if not (child is FeatherStep):
+			continue
+		var step := child as FeatherStep
+		if step.consumed or step.is_queued_for_deletion():
+			continue
+		if not DepthPlane.rects_hit_25d(feet_rect, depth_z, step.get_world_rect(), step.depth_z, 42.0):
+			continue
+		step.consume()
+		velocity.y = -585.0
+		runtime.is_grounded = false
+		_grounded_25d = false
+		_refresh_air_actions()
+		runtime.air_combo_used = false
+		runtime.invuln_frames = maxi(runtime.invuln_frames, 6)
+		state = State.JUMP_RISE
+		_state_frame = 0
+		animator.play(&"Jump", true)
+		animator.impulse_squash(0.78, 1.28)
+		if slash_vfx != null:
+			slash_vfx.spawn_dust_ring(step.global_position, 0.9)
+		var boss_node: Node = step.source_boss if is_instance_valid(step.source_boss) else null
+		CombatDirector.borrow_moment_triggered.emit(self, boss_node, &"feather_step", step.global_position)
+		return
 
 
 func receive_hit(effect: HitEffectData, attacker_facing: int) -> bool:

@@ -128,6 +128,11 @@ var _mirage_warped: bool = false
 var _duel_ticks: int = 0
 var _summon_cooldown_frames: int = BOSS_FIRST_SUMMON_FRAMES
 var _enrage_summon_done: bool = false
+# Generic moon-edict hooks (Wave 7): rule fields only, never a moon id branch.
+var moon_rule: Dictionary = {}
+var _moon_tempo_mult: float = 1.0
+var _moon_telegraph_mult: float = 1.0
+var _moon_summons_enabled: bool = true
 
 
 static func get_rush_hp(id: int, tier: int) -> int:
@@ -149,6 +154,10 @@ static func get_rush_poise(id: int, tier: int) -> int:
 func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	kind = id
 	rush_tier = p_rush_tier
+	moon_rule = {}
+	_moon_tempo_mult = 1.0
+	_moon_telegraph_mult = 1.0
+	_moon_summons_enabled = true
 	show_overhead_health = false
 	var hp: int = get_rush_hp(int(id), rush_tier)
 	var poise: int = get_rush_poise(int(id), rush_tier)
@@ -191,6 +200,20 @@ func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 		b_rect.size = Vector2(h_box.x * 0.82, h_box.y * 0.96)
 		_body_shape.shape = b_rect
 		_body_shape.position = Vector2(0.0, -b_rect.size.y * 0.5)
+
+
+## Apply a moon-edict rule dictionary (see MoonLibrary). Telegraph is clamped
+## to >= 1.0 so an edict can only lengthen warning windows, never shorten them.
+func configure_moon(rule: Dictionary) -> void:
+	moon_rule = rule.duplicate(true)
+	if rule.is_empty():
+		_moon_tempo_mult = 1.0
+		_moon_telegraph_mult = 1.0
+		_moon_summons_enabled = true
+		return
+	_moon_tempo_mult = maxf(0.01, float(rule.get("tempo_mult", 1.0)))
+	_moon_telegraph_mult = maxf(1.0, float(rule.get("telegraph_mult", 1.0)))
+	_moon_summons_enabled = bool(rule.get("summons_enabled", true))
 
 
 func get_hazard_zone_depth_z() -> float:
@@ -247,7 +270,7 @@ func step_combat_tick(delta: float) -> void:
 		_duel_ticks += 1
 		if _summon_cooldown_frames > 0:
 			_summon_cooldown_frames -= 1
-		var can_summon_now := state in [State.IDLE, State.APPROACH, State.ATTACK_RECOVERY] and runtime.invuln_frames <= 0
+		var can_summon_now := _moon_summons_enabled and state in [State.IDLE, State.APPROACH, State.ATTACK_RECOVERY] and runtime.invuln_frames <= 0
 		if can_summon_now:
 			if not _enrage_summon_done and is_enraged() and _duel_ticks >= 95 and _count_alive_boss_minions() < 2:
 				_enrage_summon_done = true
@@ -271,7 +294,7 @@ func _count_alive_boss_minions() -> int:
 
 
 func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
-	if state == State.DEAD:
+	if state == State.DEAD or not _moon_summons_enabled:
 		return
 	var anchor_x := target_player.global_position.x if target_player != null else global_position.x
 	var left_x := clampf(anchor_x - 270.0, -arena_half_width + 78.0, arena_half_width - 78.0)
@@ -412,6 +435,8 @@ func _tick_approach(delta: float) -> void:
 
 
 func _start_enemy_attack() -> void:
+	if target_player == null:
+		return
 	var gap_x := target_player.global_position.x - global_position.x
 	var gap_y := target_player.get_plane_y() - get_plane_y()
 	_followups = 0
@@ -494,12 +519,15 @@ func _start_enemy_attack() -> void:
 
 
 func _tempo_scale() -> float:
-	if rush_tier < 0:
-		return 1.0
-	return RUSH_TEMPO_SCALES[clampi(rush_tier, 0, RUSH_TEMPO_SCALES.size() - 1)]
+	var base := 1.0
+	if rush_tier >= 0:
+		base = RUSH_TEMPO_SCALES[clampi(rush_tier, 0, RUSH_TEMPO_SCALES.size() - 1)]
+	return base * _moon_tempo_mult
 
 
 func _prepare_strike(chained: bool) -> void:
+	if target_player == null:
+		return
 	velocity = Vector2.ZERO
 	depth_vel = 0.0
 	_aim_depth_vel = 0.0
@@ -640,7 +668,7 @@ func _prepare_strike(chained: bool) -> void:
 
 
 func _set_strike(windup: int, damage: int, extent: Vector2, center: Vector2) -> void:
-	telegraph_frames = windup
+	telegraph_frames = maxi(1, int(round(float(windup) * _moon_telegraph_mult)))
 	attack_damage = damage
 	attack_box_size = extent
 	attack_box_offset = center
@@ -705,8 +733,11 @@ func _tick_attack_telegraph(delta: float) -> void:
 			_mirage_warped = true
 			var from_pos := global_position
 			var behind_x := _clamp_arena_x(target_player.global_position.x - float(target_player.runtime.facing) * 102.0, 72.0)
+			var player_plane_y := DepthPlane.get_plane_y(target_player)
 			set_depth_z(target_player.depth_z)
-			global_position = Vector2(behind_x, FLOOR + depth_z)
+			global_position = Vector2(behind_x, player_plane_y + depth_z)
+			_grounded_25d = target_player.is_grounded_25d()
+			runtime.is_grounded = _grounded_25d
 			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
 			animator.set_facing(runtime.facing)
 			reset_physics_interpolation()
@@ -843,7 +874,7 @@ func _fire_projectile() -> void:
 
 
 func _tick_attack_recovery(delta: float) -> void:
-	if _followups > 0 and _state_frame >= 6 and target_player.state != PlayerController.State.DEAD:
+	if _followups > 0 and _state_frame >= 6 and target_player != null and target_player.state != PlayerController.State.DEAD:
 		if CombatDirector.request_attack_token(get_instance_id(), true, true):
 			_followups -= 1
 			if _followup_move >= 0:

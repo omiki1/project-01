@@ -1,7 +1,7 @@
 class_name ArenaMenu
 extends Control
 
-enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT, TRIAL_SELECT }
+enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT, TRIAL_SELECT, INK_GALLERY }
 const TITLE_ART := preload("res://assets/arena/title.png")
 const SCROLL_ART := preload("res://assets/arena/scroll.png")
 const INK := Color("080e1c")
@@ -9,9 +9,15 @@ const IVORY := Color("fff1d1")
 const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
 const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭", "三圣连战", "焚灯守·铁岳", "巡天鸦·归羽", "浪人剑圣·绯月"]
-const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["临帖", "trial_select"], ["战场舆图", "map_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["退出游戏", "quit"]]
+const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["临帖", "trial_select"], ["战场舆图", "map_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["墨卷回廊", "ink_gallery"], ["退出游戏", "quit"]]
+const GALLERY_BUCKET_LABELS := ["三圣连战", "焚灯守 · 铁岳", "巡天鸦 · 归羽", "浪人剑圣 · 绯月", "月湖残亭 · 首章", "临帖 · 矢雨帖", "临帖 · 业火帖", "临帖 · 双影帖", "临帖 · 踏云帖", "临帖 · 残心帖", "自由演武"]
+const GALLERY_EMPTY_GUIDES := [
+	"通关三圣连战后，前三幅胜卷入藏此处", "击败焚灯守·铁岳后入藏", "击败巡天鸦·归羽后入藏", "击败浪人剑圣·绯月后入藏",
+	"通关月湖残亭十五关后入藏", "通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁",
+	"通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁", "自由演武只在结算页留痕，不入藏卷阁",
+]
 const MAP_CARD_SIZE := Vector2(326.0, 196.0)
-const HEAVY := {"name": "重斩三连", "kb": "K·K·K", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
+const HEAVY := {"name": "重斩三连", "kb": "", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 const BOSS_RUSH_INFO := [
 	{
 		"action": "boss_rush", "label": "三圣连战 · Boss Rush", "title": "首章 Boss Rush · 三圣连战",
@@ -68,6 +74,14 @@ var wipe := 0.0
 var ink_doc: InkScrollDoc = null
 var ink_rank := 0
 var ink_note := ""
+var gallery_bucket := 0
+var gallery_index := 0
+var gallery_docs: Array = []
+var gallery_doc: InkScrollDoc = null
+var gallery_note := ""
+var gallery_skipped := 0
+var gallery_hover_bucket := -1
+var _ink_gallery_last_bucket := 0
 var scroll_preview: InkScrollView = null
 var _mode := 1
 var _age := 0.0
@@ -76,6 +90,7 @@ var _title := SystemFont.new()
 var _body := SystemFont.new()
 var _numbers := SystemFont.new()
 var _map_previews: Dictionary = {}
+var moon_selection: StringName = &""
 var trial_id_view: StringName = &""
 var trial_earned_seals: Array[StringName] = []
 var trial_new_seals: Array[StringName] = []
@@ -144,13 +159,26 @@ func open(next: Page, index: int, mode: int) -> void:
 		Page.BOSS_RUSH:
 			for info: Dictionary in BOSS_RUSH_INFO:
 				options.append([String(info["label"]), String(info["action"])])
+			# Wave 7 moon-edict cycle row: sits after the four boss entries and
+			# before 返回, so boss_solo indices 1..3 are unchanged.
+			options.append(["月令 · %s" % MoonLibrary.selection_label(moon_selection), "moon_cycle"])
 			options.append(["返回", "back"])
 		Page.PAUSE:
-			options = [["继续战斗", "resume"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["重新挑战", "retry"]]
-			if mode == 9:
-				options[3][0] = retry_label
+			# Trial runs (wave mode 0) must not open the workshop: hide the
+			# entry entirely so keyboard/mouse navigation skips it. ArenaSession
+			# post-processes PAUSE by retry action and guards _workshop().
+			var in_trial := mode == 0 or not trial_id_view.is_empty()
+			options = [["继续战斗", "resume"], ["招式卷轴", "scroll"]]
+			if not in_trial:
+				options.append(["武学构筑", "workshop"])
+			options.append(["重新挑战", "retry"])
+			var retry_idx := options.size() - 1
+			if in_trial:
+				options[retry_idx][0] = "重试此帖"
+			elif mode == 9:
+				options[retry_idx][0] = retry_label
 			elif mode >= 10 and mode <= 13:
-				options[3][0] = "重试当前首领"
+				options[retry_idx][0] = "重试当前首领"
 			options.append(["系统设置", "settings"])
 			if mode == 1:
 				options.append(["结束练习", "record"])
@@ -167,6 +195,8 @@ func open(next: Page, index: int, mode: int) -> void:
 			for trial_id: StringName in TrialLibrary.TRIAL_ORDER:
 				var tdef := TrialLibrary.get_trial(trial_id)
 				options.append([String(tdef.get("title", "")), String(trial_id)])
+		Page.INK_GALLERY:
+			pass
 		Page.RESULT:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
 			if mode == 9:
@@ -180,6 +210,8 @@ func open(next: Page, index: int, mode: int) -> void:
 	ws_hover_preset = -1
 	ws_hover_respec = false
 	settings_capturing_action = &""
+	if page == Page.INK_GALLERY:
+		load_gallery_bucket()
 	_sync_scroll_preview()
 	queue_redraw()
 
@@ -187,11 +219,127 @@ func open(next: Page, index: int, mode: int) -> void:
 func _sync_scroll_preview() -> void:
 	if scroll_preview == null:
 		return
-	scroll_preview.visible = page == Page.RESULT and ink_doc != null
-	if scroll_preview.visible:
+	if page == Page.RESULT and ink_doc != null:
+		scroll_preview.visible = true
 		scroll_preview.position = _origin() + Vector2(624, 50)
 		scroll_preview.size = Vector2(620, 310)
+		scroll_preview.set_model(ink_doc)
+	elif page == Page.INK_GALLERY and gallery_doc != null:
+		scroll_preview.visible = true
+		scroll_preview.position = _origin() + Vector2(430, 150)
+		scroll_preview.size = Vector2(760, 380)
+		scroll_preview.set_model(gallery_doc)
+	else:
+		scroll_preview.visible = false
+	if scroll_preview.visible:
 		scroll_preview.queue_redraw()
+
+
+func gallery_bucket_key() -> String:
+	return InkShareCode.bucket_key_at(gallery_bucket)
+
+
+func gallery_bucket_label() -> String:
+	var idx := clampi(gallery_bucket, 0, GALLERY_BUCKET_LABELS.size() - 1)
+	return GALLERY_BUCKET_LABELS[idx]
+
+
+func load_gallery_bucket() -> void:
+	gallery_bucket = clampi(gallery_bucket, 0, InkShareCode.BUCKETS.size() - 1)
+	_ink_gallery_last_bucket = gallery_bucket
+	gallery_index = 0
+	gallery_note = ""
+	gallery_skipped = 0
+	gallery_hover_bucket = -1
+	gallery_docs = []
+	gallery_doc = null
+	var key := gallery_bucket_key()
+	if key != InkShareCode.PRACTICE_KEY:
+		var loaded: Array = []
+		for entry: Variant in InkGallery.entries(key):
+			if not (entry is Dictionary):
+				gallery_skipped += 1
+				continue
+			var doc := InkScrollDoc.from_dict(entry as Dictionary)
+			if doc.doc_id.is_empty() or not doc.victory or doc.gallery_key != key:
+				gallery_skipped += 1
+				continue
+			loaded.append(doc)
+		loaded.sort_custom(_gallery_doc_less)
+		if loaded.size() > InkGallery.MAX_PER_KEY:
+			loaded.resize(InkGallery.MAX_PER_KEY)
+		gallery_docs = loaded
+	_apply_gallery_current()
+
+
+func _gallery_doc_less(a: InkScrollDoc, b: InkScrollDoc) -> bool:
+	if a.score != b.score:
+		return a.score > b.score
+	return a.doc_id < b.doc_id
+
+
+func _apply_gallery_current() -> void:
+	if gallery_docs.is_empty():
+		gallery_index = 0
+		gallery_doc = null
+	else:
+		gallery_index = posmod(gallery_index, gallery_docs.size())
+		gallery_doc = gallery_docs[gallery_index] as InkScrollDoc
+	if scroll_preview != null:
+		scroll_preview.set_model(gallery_doc)
+	_sync_scroll_preview()
+	queue_redraw()
+
+
+func gallery_step_bucket(direction: int) -> void:
+	gallery_bucket = posmod(gallery_bucket + direction, InkShareCode.BUCKETS.size())
+	load_gallery_bucket()
+
+
+func gallery_step_entry(direction: int) -> void:
+	if gallery_docs.is_empty():
+		gallery_note = "此桶暂无藏卷"
+		queue_redraw()
+		return
+	gallery_index = posmod(gallery_index + direction, gallery_docs.size())
+	gallery_note = ""
+	_apply_gallery_current()
+
+
+func _gallery_bucket_rect(i: int) -> Rect2:
+	return Rect2(94, 190 + i * 27, 300, 24)
+
+
+func _gallery_prev_rect() -> Rect2:
+	return Rect2(94, 496, 110, 36)
+
+
+func _gallery_next_rect() -> Rect2:
+	return Rect2(216, 496, 110, 36)
+
+
+func _gallery_share_rect() -> Rect2:
+	return Rect2(94, 540, 232, 36)
+
+
+func gallery_click(pos: Vector2) -> StringName:
+	if page != Page.INK_GALLERY:
+		return &""
+	var local := pos - _origin()
+	for i in range(InkShareCode.BUCKETS.size()):
+		if _gallery_bucket_rect(i).has_point(local):
+			gallery_bucket = i
+			load_gallery_bucket()
+			return &"bucket"
+	if _gallery_prev_rect().has_point(local):
+		gallery_step_entry(-1)
+		return &"prev"
+	if _gallery_next_rect().has_point(local):
+		gallery_step_entry(1)
+		return &"next"
+	if _gallery_share_rect().has_point(local):
+		return &"share"
+	return &""
 
 
 func navigate(direction: int) -> void:
@@ -205,7 +353,7 @@ func _origin() -> Vector2:
 
 func _option_rect(i: int) -> Rect2:
 	match page:
-		Page.TITLE: return Rect2(94, 250 + i * 36, 360, 34)
+		Page.TITLE: return Rect2(94, 250 + i * 33, 360, 32)
 		Page.MODES: return Rect2(94, 206 + i * 54, 320, 46)
 		Page.BOSS_RUSH: return Rect2(94, 244 + i * 57, 430, 50)
 		Page.MAP_SELECT: return _map_card_rect(i)
@@ -217,6 +365,15 @@ func _option_rect(i: int) -> Rect2:
 
 func hover(pos: Vector2) -> bool:
 	var local := pos - _origin()
+	if page == Page.INK_GALLERY:
+		gallery_hover_bucket = -1
+		for i in range(InkShareCode.BUCKETS.size()):
+			if _gallery_bucket_rect(i).has_point(local):
+				gallery_hover_bucket = i
+				return true
+		if _gallery_prev_rect().has_point(local) or _gallery_next_rect().has_point(local) or _gallery_share_rect().has_point(local):
+			return true
+		return false
 	if page == Page.MAP_SELECT:
 		for i in range(options.size()):
 			if _map_card_rect(i).has_point(local):
@@ -572,6 +729,56 @@ func _draw_trial_select_header() -> void:
 	_text("悟印 · %s" % String(def.get("insight_desc", "")), seal_x + 10.0, 628.0, 12, Color("a9c5c9"), _body)
 
 
+func _draw_ink_gallery(pad: bool) -> void:
+	_text("I N K   G A L L E R Y  ·  S C R O L L   A R C H I V E", 97, 95, 13, GOLD, _numbers)
+	_text("墨 卷 回 廊", 90, 152, 54, IVORY, _title)
+	_rule(Vector2(210, 174), 260)
+	for i in range(InkShareCode.BUCKETS.size()):
+		var rect := _gallery_bucket_rect(i)
+		var is_current := i == gallery_bucket
+		var is_hover := i == gallery_hover_bucket
+		if is_current or is_hover:
+			UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-1.0), 5.0, Color(0.76, 0.20, 0.18, 0.90) if is_current else Color(0.50, 0.55, 0.65, 0.70))
+			if is_current:
+				UiAssets.draw_frame_tex(self, &"select_bracket", rect.grow(1.5), GOLD)
+		_text(GALLERY_BUCKET_LABELS[i], rect.position.x + 12.0, rect.get_center().y + 6.0, 15, IVORY if is_current else Color("c3d0dc"), _title)
+		if is_current and not gallery_docs.is_empty():
+			var count_text := "%d 幅" % gallery_docs.size()
+			var cw := _body.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			_text(count_text, rect.end.x - cw - 10.0, rect.get_center().y + 5.0, 13, GOLD, _body)
+	var prev_r := _gallery_prev_rect()
+	var next_r := _gallery_next_rect()
+	var share_r := _gallery_share_rect()
+	UiAssets.draw_nine_slice(self, &"panel_dark", prev_r, 5.0, Color(0.75, 0.78, 0.88, 0.80))
+	UiAssets.draw_nine_slice(self, &"panel_dark", next_r, 5.0, Color(0.75, 0.78, 0.88, 0.80))
+	UiAssets.draw_nine_slice(self, &"panel_dark", share_r, 5.0, Color(0.76, 0.20, 0.18, 0.90))
+	_text("◀ 上一幅", prev_r.get_center().x, prev_r.get_center().y + 6.0, 15, IVORY, _title, true)
+	_text("下一幅 ▶", next_r.get_center().x, next_r.get_center().y + 6.0, 15, IVORY, _title, true)
+	_text("分享码 · Enter", share_r.get_center().x, share_r.get_center().y + 6.0, 15, IVORY, _title, true)
+	if gallery_doc == null:
+		var panel := Rect2(430, 150, 760, 380)
+		draw_rect(panel, Color("071427e6"))
+		draw_rect(panel, Color(GOLD, 0.40), false, 1.5)
+		_text(gallery_bucket_label(), 810, 300, 28, GOLD, _title, true)
+		_text(GALLERY_EMPTY_GUIDES[clampi(gallery_bucket, 0, GALLERY_EMPTY_GUIDES.size() - 1)], 810, 340, 17, IVORY, _body, true)
+		_text("摘要码不含卷面 · 命中本机藏卷方可重现卷面", 810, 372, 13, Color("9fb5c4"), _body, true)
+	else:
+		var doc := gallery_doc
+		_text("卷品 %s · 卷分 %d" % [doc.grade_label(), doc.score], 430, 562, 20, _grade_color(doc), _title)
+		_text("%s · 第 %d / 共 %d 幅 · 用时 %02d:%02d" % [gallery_bucket_label(), gallery_index + 1, gallery_docs.size(), floori(doc.elapsed / 60.0), int(doc.elapsed) % 60], 430, 590, 16, Color("d9e4ee"), _body)
+		_text(doc.title, 430, 614, 14, Color("9fb5c4"), _body)
+	var note_text := gallery_note
+	if note_text.is_empty() and gallery_skipped > 0:
+		note_text = "%d 条藏卷已损坏，跳过" % gallery_skipped
+	if not note_text.is_empty():
+		var note_px := 15
+		while note_px > 11 and _body.get_string_size(note_text, HORIZONTAL_ALIGNMENT_LEFT, -1, note_px).x > 740.0:
+			note_px -= 1
+		_text(note_text, 810, 642, note_px, Color("8fe0c6"), _body, true)
+	var hint := "方向键  切桶/切卷      A  分享码      B  返回" if pad else "↑↓ 切桶   ←→ 切卷   Enter 分享码   K 验码   P 导出 PNG   Esc 返回"
+	_text(hint, 640, 662, 15, Color("c3cfe2"), _body, true)
+
+
 func _draw_map_select_header() -> void:
 	_text("B A T T L E F I E L D   A T L A S", 97, 95, 13, GOLD, _numbers)
 	_text("战场舆图", 90, 154, 62, IVORY, _title)
@@ -699,7 +906,7 @@ func _draw_map_detail() -> void:
 func _draw() -> void:
 	var pad := CombatDirector.last_input_device == &"gamepad"
 	var screen := Rect2(Vector2.ZERO, size)
-	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT, Page.TRIAL_SELECT]:
+	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT, Page.TRIAL_SELECT, Page.INK_GALLERY]:
 		_draw_title_art()
 	elif page not in [Page.BATTLE, Page.FINISH]:
 		if page in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
@@ -710,6 +917,8 @@ func _draw() -> void:
 	elif page == Page.MAP_SELECT:
 		draw_rect(screen, Color("040916cc"))
 	elif page == Page.TRIAL_SELECT:
+		draw_rect(screen, Color("040916d4"))
+	elif page == Page.INK_GALLERY:
 		draw_rect(screen, Color("040916d4"))
 	if page == Page.QUIT:
 		draw_rect(screen, Color("040917aa"))
@@ -750,6 +959,8 @@ func _draw() -> void:
 			_draw_map_select_header()
 		Page.TRIAL_SELECT:
 			_draw_trial_select_header()
+		Page.INK_GALLERY:
+			_draw_ink_gallery(pad)
 		Page.BATTLE:
 			if room_banner_time > 0.0 and not room_banner_title.is_empty():
 				var ba := minf(1.0, minf(room_banner_time * 2.2, (2.4 - room_banner_time) * 4.5))
@@ -864,6 +1075,28 @@ func _draw_boss_rush_panel() -> void:
 	var panel := Rect2(570, 196, 610, 418)
 	UiAssets.draw_nine_slice(self, &"panel_dark", panel, 8.0, Color(0.95, 0.94, 1.0, 0.96))
 	UiAssets.draw_frame_tex(self, &"select_bracket", panel.grow(2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.72))
+	if selected == BOSS_RUSH_INFO.size():
+		# Moon-edict row (index 4): describe the edict the next rush will carry.
+		var resolved_id := MoonLibrary.moon_id_for(moon_selection)
+		var mdef := MoonLibrary.get_moon(resolved_id)
+		var mtint: Color = mdef.get("banner_color", GOLD)
+		_text("月 相 试 炼", 610, 250, 31, mtint, _title)
+		var msub := "月令 · %s" % MoonLibrary.selection_label(moon_selection)
+		if moon_selection == MoonLibrary.DAILY_ID and resolved_id != &"":
+			msub += " → %s" % String(mdef.get("title", ""))
+		_text(msub, 612, 278, 15, Color("c8d8e8"))
+		_rule(Vector2(875, 301), 512)
+		if resolved_id == &"":
+			_text("无月令 · 按原样三圣连战", 612, 342, 20, IVORY, _title)
+			_text("血量/韧性/节奏与默认提案基线一致，战间回复 35。", 612, 376, 15, Color("c8d8e8"))
+			_text("确认键切换 月令：无 → 每日 → 长夜 / 血月 / 残灯 / 静湖。", 612, 408, 15, Color("c8d8e8"))
+		else:
+			_text(String(mdef.get("title", "")), 612, 342, 20, IVORY, _title)
+			_text("节奏 ×%.2f · 前摇 ×%.2f · 生命 ×%.2f · 韧性 ×%.2f" % [float(mdef.get("tempo_mult", 1.0)), float(mdef.get("telegraph_mult", 1.0)), float(mdef.get("hp_mult", 1.0)), float(mdef.get("poise_mult", 1.0))], 612, 374, 15, Color("c8d8e8"))
+			_text("召唤亲卫：%s · 战间回复 %d · 配乐按月令（手动选曲优先）" % ["开" if bool(mdef.get("summons_enabled", true)) else "关", int(mdef.get("heal_between_hp", 35))], 612, 404, 15, Color("c8d8e8"))
+			_text("仅作用于三圣连战；单挑与首章不挂月令。", 612, 434, 15, Color("c8d8e8"))
+			_text("确认键切换月令。", 612, 464, 15, GOLD, _title)
+		return
 	if selected >= BOSS_RUSH_INFO.size():
 		_text("首 领 再 战", 610, 250, 31, GOLD, _title)
 		_text("三圣连战 / 单挑重温", 612, 278, 15, Color("c8d8e8"))
@@ -1009,6 +1242,8 @@ func _draw_scroll_appraisal(doc: InkScrollDoc) -> void:
 		archive_line = "本卷未入前三  ·  再战可刷新墨卷"
 	elif doc.victory:
 		archive_line = "演武留痕  ·  不入藏卷阁"
+	elif doc.outcome == "演武录":
+		archive_line = "练习收卷  ·  演武留痕，不入藏卷阁"
 	else:
 		archive_line = "此卷未入藏  ·  胜利之卷方可留阁"
 	if not trial_id_view.is_empty() and doc.victory:
@@ -1023,6 +1258,40 @@ func _draw_scroll_appraisal(doc: InkScrollDoc) -> void:
 	_text(action_line, cx, 582, 14, GOLD if ink_note.is_empty() else Color("8fe0c6"), _body, true)
 
 
+# GUIDE kb strings in CombatHUD.GUIDE use fixed J/K/L/Spc/W/S glyphs;
+# re-express them through the live keybind labels so rebinding updates
+# the scroll page (CombatHUD's own guide panel is owned elsewhere).
+func _dynamic_guide_kb(raw: String) -> String:
+	var light_lbl := SettingsManager.get_action_key_label(&"attack_light")
+	var heavy_lbl := SettingsManager.get_action_key_label(&"attack_heavy")
+	var dash_lbl := SettingsManager.get_action_key_label(&"dash")
+	var jump_lbl := SettingsManager.get_action_key_label(&"jump")
+	var up_lbl := SettingsManager.get_aim_key_label(&"aim_up")
+	var down_lbl := SettingsManager.get_aim_key_label(&"aim_down")
+	var out := ""
+	var i := 0
+	while i < raw.length():
+		if raw.substr(i, 3) == "Spc":
+			out += jump_lbl
+			i += 3
+			continue
+		match raw[i]:
+			"J":
+				out += light_lbl
+			"K":
+				out += heavy_lbl
+			"L":
+				out += dash_lbl
+			"W":
+				out += up_lbl
+			"S":
+				out += down_lbl
+			_:
+				out += raw[i]
+		i += 1
+	return out
+
+
 func _draw_scroll(pad: bool) -> void:
 	draw_rect(Rect2(-_origin(), size), Color("07142766"))
 	draw_texture_rect(SCROLL_ART, Rect2(36, 12, 1208, 695), false)
@@ -1031,8 +1300,15 @@ func _draw_scroll(pad: bool) -> void:
 	_text("招 式 卷 轴", 640, 167, 40, ink, _title, true)
 	_text("返回  ×", 1068, 151, 18, red)
 	draw_line(Vector2(640, 205), Vector2(640, 529), Color("99753d88"))
-	var rows := CombatHUD.GUIDE.duplicate()
-	rows.insert(1, HEAVY)
+	var heavy_lbl := SettingsManager.get_action_key_label(&"attack_heavy")
+	var heavy_row := {"name": "重斩三连", "kb": "%s·%s·%s" % [heavy_lbl, heavy_lbl, heavy_lbl], "pad": HEAVY["pad"], "note": HEAVY["note"]}
+	var rows: Array = []
+	for guide_row: Dictionary in CombatHUD.GUIDE:
+		var dyn_row := guide_row.duplicate()
+		if not pad:
+			dyn_row["kb"] = _dynamic_guide_kb(String(guide_row.get("kb", "")))
+		rows.append(dyn_row)
+	rows.insert(1, heavy_row)
 	for col in range(2):
 		var x := 142 + col * 525
 		_text("壹  地面剑术" if col == 0 else "贰  追击反制", x, 213, 20, red, _title)
@@ -1043,10 +1319,22 @@ func _draw_scroll(pad: bool) -> void:
 			var row: Dictionary = rows[col * 8 + j]
 			var y := 255 + j * 38
 			_text(row.name, x, y, 17, ink)
-			_text(row.pad if pad else row.kb, x + 144, y, 16, red)
+			var kb_text: String = row.pad if pad else row.kb
+			var kb_px := 16
+			while kb_px > 11 and _body.get_string_size(kb_text, HORIZONTAL_ALIGNMENT_LEFT, -1, kb_px).x > 168.0:
+				kb_px -= 1
+			_text(kb_text, x + 144, y, kb_px, red)
 			_text(row.note, x + 323, y, 15, ink)
-	var hint := "左摇杆 移动    A 跳跃    B / RT 瞬步    X 轻击    Y 重击    LB / RB 双技    ↓ + A 下落" if pad else "A/D 移动   Space 跳跃   L 瞬步   J 轻击   K 重击   I / O 双技   C 工坊   V 换动作"
-	_text(hint, 640, 574, 16, ink, _body, true)
+	var hint := "左摇杆 移动    A 跳跃    B / RT 瞬步    X 轻击    Y 重击    LB / RB 双技    ↓ + A 下落" if pad else "%s/%s 移动   %s 跳跃   %s 瞬步   %s 轻击   %s 重击   %s / %s 双技   C 工坊   V 换动作" % [
+		SettingsManager.get_action_key_label(&"move_left"), SettingsManager.get_action_key_label(&"move_right"),
+		SettingsManager.get_action_key_label(&"jump"), SettingsManager.get_action_key_label(&"dash"),
+		SettingsManager.get_action_key_label(&"attack_light"), SettingsManager.get_action_key_label(&"attack_heavy"),
+		SettingsManager.get_action_key_label(&"skill_i"), SettingsManager.get_action_key_label(&"skill_o"),
+	]
+	var hint_px := 16
+	while hint_px > 11 and _body.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_px).x > 1220.0:
+		hint_px -= 1
+	_text(hint, 640, 574, hint_px, ink, _body, true)
 
 
 func _draw_workshop(pad: bool) -> void:
@@ -1126,7 +1414,7 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 	UiAssets.draw_frame_tex(self, &"slot_dark", i_cap, Color.WHITE)
 	UiAssets.draw_icon(self, item_id, i_cap.get_center(), 28.0, Color.WHITE)
 	UiAssets.draw_nine_slice(self, &"select_round", i_cap, 5.0, item_col)
-	_text("LB" if pad else "I", i_cap.position.x + 6.0, i_cap.position.y + 12.0, 10, item_col, _title)
+	_text("LB" if pad else SettingsManager.get_action_key_label(&"skill_i"), i_cap.position.x + 6.0, i_cap.position.y + 12.0, 10, item_col, _title)
 	_text("道具 · %s  (×%d)" % [String(item_meta["name"]), ProgressionManager.get_item_charges(item_id)], 190, 210, 15, red if i_sel else ink, _title)
 	_text(String(item_meta["tag"]) + "   ◀ 按 I / 切行囊 ▶", 190, 228, 11, jade_ink)
 
@@ -1143,7 +1431,7 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 	UiAssets.draw_frame_tex(self, &"slot_dark", o_cap, Color.WHITE)
 	UiAssets.draw_icon(self, ult_id, o_cap.get_center(), 28.0, Color(1.0, 0.56, 0.64) if ult_id == &"ult_boss_swordmaster" else Color.WHITE)
 	UiAssets.draw_nine_slice(self, &"select_round", o_cap, 5.0, ult_col)
-	_text("RB" if pad else "O", o_cap.position.x + 6.0, o_cap.position.y + 12.0, 10, ult_col, _title)
+	_text("RB" if pad else SettingsManager.get_action_key_label(&"skill_o"), o_cap.position.x + 6.0, o_cap.position.y + 12.0, 10, ult_col, _title)
 	_text("必杀 · %s" % String(ult_meta["name"]), 702, 210, 15, red if o_sel else ink, _title)
 	_text("已解锁 %d/4 首领必杀   ◀ 按 O / 点击替换 ▶" % unlocked_ults.size(), 702, 228, 11, red if unlocked_ults.size() > 1 else muted)
 
@@ -1291,11 +1579,11 @@ func _draw_skill_tree_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_
 		detail_extra = "随时零损耗洗点 · 按 R 或左键执行"
 	elif r0_focus:
 		if ws_col == 0:
-			detail_title = "I 键道具 · %s" % String(item_meta["name"])
+			detail_title = "%s 键道具 · %s" % [SettingsManager.get_action_key_label(&"skill_i"), String(item_meta["name"])]
 			detail_desc = String(item_meta["desc"])
-			detail_extra = "%s · 剩余 %d 次（战斗中按 Q 快捷轮切已拥有道具）" % [String(item_meta.get("source", "")), ProgressionManager.get_item_charges(item_id)]
+			detail_extra = "%s · 剩余 %d 次（战斗中按 %s 快捷轮切已拥有道具）" % [String(item_meta.get("source", "")), ProgressionManager.get_item_charges(item_id), SettingsManager.get_action_key_label(&"cycle_item") ]
 		else:
-			detail_title = "O 键必杀 · %s" % String(ult_meta["name"])
+			detail_title = "%s 键必杀 · %s" % [SettingsManager.get_action_key_label(&"skill_o"), String(ult_meta["name"])]
 			detail_desc = String(ult_meta["desc"])
 			var next_locked := ""
 			for uid: StringName in ProgressionManager.ULTIMATE_ORDER:
@@ -1317,7 +1605,7 @@ func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_i
 	var sections := [
 		{"title": "常备战术道具（茶龛自动补满）", "items": ProgressionManager.CORE_ITEMS, "accent": jade_ink},
 		{"title": "场景掉落奇物（打碎灯笼柱 / 火油盆 / 障子门获得 · 一次性消耗）", "items": ProgressionManager.DROP_ITEMS, "accent": Color("b86416")},
-		{"title": "首领专属遗物（击败三场首领永久解锁 · 装配至 I 键）", "items": ProgressionManager.BOSS_ITEMS, "accent": red},
+		{"title": "首领专属遗物（击败三场首领永久解锁 · 装配至 %s 键）" % SettingsManager.get_action_key_label(&"skill_i"), "items": ProgressionManager.BOSS_ITEMS, "accent": red},
 	]
 	var sel_id: StringName = ProgressionManager.equipped_item_id
 	for ri in range(3):
@@ -1358,8 +1646,8 @@ func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_i
 	draw_line(Vector2(138, 526), Vector2(1142, 526), Color("976f45"))
 	var sm := ProgressionManager.get_item_meta(sel_id)
 	_text("%s   |   %s" % [String(sm["name"]), String(sm["desc"])], 640, 550, 15, ink, _body, true)
-	_text("来源：%s   ·   战斗中按 Q 可直接轮切所有有库存道具" % String(sm.get("source", "")), 640, 571, 13, red, _body, true)
-	_text("↑↓←→ 浏览行囊   Enter / 左键 装配至 I 键   Tab 切换武学树 / 自创连段   Esc / C 返回", 640, 593, 13, muted, _body, true)
+	_text("来源：%s   ·   战斗中按 %s 可直接轮切所有有库存道具" % [String(sm.get("source", "")), SettingsManager.get_action_key_label(&"cycle_item")], 640, 571, 13, red, _body, true)
+	_text("↑↓←→ 浏览行囊   Enter / 左键 装配至 %s 键   Tab 切换武学树 / 自创连段   Esc / C 返回" % SettingsManager.get_action_key_label(&"skill_i"), 640, 593, 13, muted, _body, true)
 
 
 func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color) -> void:
@@ -1395,7 +1683,7 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 			draw_rect(Rect2(132, ry - 6.0, 1016, 64.0), Color("b88b4822"))
 		var cname := String(CustomComboManager.CHAIN_LABELS[cid])
 		_text(cname, 144, ry + 22, 16, red if row_focus else ink, _title)
-		var opener_hint := "K/Y 起手" if cid == &"ground_heavy" else ("空 J/X 起手" if cid == &"air_light" else "J/X 起手")
+		var opener_hint := "%s/Y 起手" % SettingsManager.get_action_key_label(&"attack_heavy") if cid == &"ground_heavy" else ("空 %s/X 起手" % SettingsManager.get_action_key_label(&"attack_light") if cid == &"air_light" else "%s/X 起手" % SettingsManager.get_action_key_label(&"attack_light"))
 		_text(opener_hint, 144, ry + 42, 12, muted)
 
 		for si in range(chain.size()):
@@ -1409,7 +1697,7 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 			else:
 				UiAssets.draw_frame_tex(self, &"select_round", card, Color("a2402c99") if is_heavy else Color("2a687c99"))
 			UiAssets.draw_icon(self, &"heavy" if is_heavy else &"light", Vector2(card.end.x - 16.0, card.position.y + 15.0), 17.0, Color.WHITE)
-			var key_txt := ("Y 重" if pad else "K 重") if is_heavy else ("X 轻" if pad else "J 轻")
+			var key_txt := ("Y 重" if pad else "%s 重" % SettingsManager.get_action_key_label(&"attack_heavy")) if is_heavy else ("X 轻" if pad else "%s 轻" % SettingsManager.get_action_key_label(&"attack_light"))
 			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 18, 12, red if is_heavy else cyan_ink)
 			var mv: MoveData = moves_ref.get(step["move_id"], null)
 			var mname := mv.display_name.split("·")[-1] if mv != null else String(step["move_id"])
@@ -1448,7 +1736,7 @@ func settings_row_count(tab: int = -1) -> int:
 	var t := settings_tab if tab < 0 else tab
 	match t:
 		0:
-			return 4
+			return 5
 		1:
 			return 7
 		_:
@@ -1468,7 +1756,15 @@ func _settings_back_rect() -> Rect2:
 
 
 func _settings_audio_row_rect(row: int) -> Rect2:
-	return Rect2(132.0, 168.0 + float(row) * 76.0, 1016.0, 62.0)
+	return Rect2(132.0, 168.0 + float(row) * 70.0, 1016.0, 62.0)
+
+
+func _settings_bgm_prev_rect() -> Rect2:
+	return Rect2(928.0, 534.0, 96.0, 36.0)
+
+
+func _settings_bgm_next_rect() -> Rect2:
+	return Rect2(1034.0, 534.0, 96.0, 36.0)
 
 
 func _settings_slider_rects(row: int) -> Dictionary:
@@ -1510,11 +1806,11 @@ func _hover_settings(local: Vector2) -> bool:
 		if _settings_tab_rect(ti).has_point(local):
 			return true
 	if settings_tab == 0:
-		for r in range(4):
+		for r in range(5):
 			if _settings_audio_row_rect(r).has_point(local):
 				settings_row = r
 				return true
-		if Rect2(928.0, 508.0, 96.0, 36.0).has_point(local) or Rect2(1034.0, 508.0, 96.0, 36.0).has_point(local):
+		if _settings_bgm_prev_rect().has_point(local) or _settings_bgm_next_rect().has_point(local):
 			return true
 		return false
 	if settings_tab == 1:
@@ -1532,6 +1828,20 @@ func _hover_settings(local: Vector2) -> bool:
 			settings_row = 3 + idx
 			return true
 	return false
+
+
+func toggle_bgm_auto() -> void:
+	if bgm_ref == null:
+		return
+	if bgm_ref.manual_override:
+		var tid := bgm_ref.restore_auto_track()
+		settings_notice = "已恢复配乐自动编排 · %s" % bgm_ref.get_track_short(tid)
+	elif bgm_ref.current_track_id != &"":
+		bgm_ref.play_track(bgm_ref.current_track_id, true)
+		settings_notice = "已手动锁定当前配乐 · %s" % bgm_ref.get_track_short()
+	else:
+		settings_notice = "暂无配乐可锁定"
+	queue_redraw()
 
 
 func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
@@ -1592,12 +1902,17 @@ func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
 			SettingsManager.set_bgm_muted(not SettingsManager.bgm_muted, bgm_ref)
 			queue_redraw()
 			return &"audio"
+		if _settings_audio_row_rect(4).has_point(local):
+			settings_row = 4
+			toggle_bgm_auto()
+			queue_redraw()
+			return &"bgm_auto"
 		if bgm_ref != null:
-			if Rect2(928.0, 508.0, 96.0, 36.0).has_point(local):
+			if _settings_bgm_prev_rect().has_point(local):
 				bgm_ref.cycle_track(-1)
 				queue_redraw()
 				return &"bgm_track"
-			if Rect2(1034.0, 508.0, 96.0, 36.0).has_point(local):
+			if _settings_bgm_next_rect().has_point(local):
 				bgm_ref.cycle_track(1)
 				queue_redraw()
 				return &"bgm_track"
@@ -1747,12 +2062,17 @@ func _draw_settings(pad: bool) -> void:
 		var pulse := 0.72 + 0.28 * sin(_clock * 9.0)
 		var prompt := "正在绑定【%s】 — 请按下新按键 (Esc 取消)" % SettingsManager.get_action_label(settings_capturing_action)
 		_text(prompt, 640.0, 620.0, 17, Color(cyan.r, cyan.g, cyan.b, pulse), _title, true)
-		_text("不可绑定 Esc / Tab / Enter / F1–F12 · 若与其他动作冲突将自动互换键位", 640.0, 644.0, 13, GOLD, _body, true)
+		_text("不可绑定系统保留键 · 主键冲突自动互换 · 次级/纵深键不可占用", 640.0, 644.0, 13, GOLD, _body, true)
 	else:
-		if not settings_notice.is_empty():
-			_text(settings_notice, 640.0, 616.0, 15, jade, _title, true)
+		var notice_text := settings_notice
+		var notice_col := jade
+		if not SettingsManager.save_error_notice.is_empty():
+			notice_text = SettingsManager.save_error_notice
+			notice_col = coral
+		if not notice_text.is_empty():
+			_text(notice_text, 640.0, 616.0, 15, notice_col, _title, true)
 		var hint := "LB/RB 切页   方向键 选择/调节   A 确认/改键   B 返回" if pad else "Tab 切页   ↑↓ 选行   ←→ 调节   Enter 确认/改键   R 恢复默认   Esc 返回"
-		_text(hint, 640.0, 644.0 if not settings_notice.is_empty() else 630.0, 14, Color("c3cfe2"), _body, true)
+		_text(hint, 640.0, 644.0 if not notice_text.is_empty() else 630.0, 14, Color("c3cfe2"), _body, true)
 
 
 func _draw_settings_row_frame(rr: Rect2, focused: bool, accent: Color) -> void:
@@ -1819,21 +2139,33 @@ func _draw_settings_audio_tab(cyan: Color, jade: Color, coral: Color, muted: Col
 	_text("与战斗中 F7 快捷键实时同步，静音时仍保留战斗拟音", r3.position.x + 70.0, r3.position.y + 49.0, 12, muted)
 	_draw_settings_toggle_pill(Rect2(648.0, r3.position.y + 13.0, 200.0, 36.0), not SettingsManager.bgm_muted, "配乐开启", "配乐已静音", jade, coral)
 
+	# Row 4: BGM auto-arrange toggle (manual F6/[ ] choices lock contextual routing)
+	var r4 := _settings_audio_row_rect(4)
+	var f4 := settings_row == 4
+	var bgm_locked := bgm_ref != null and bgm_ref.manual_override
+	_draw_settings_row_frame(r4, f4, GOLD)
+	UiAssets.draw_icon(self, &"music", Vector2(r4.position.x + 44.0, r4.get_center().y), 24.0, coral if bgm_locked else jade)
+	_text("配乐自动编排", r4.position.x + 70.0, r4.position.y + 27.0, 17, IVORY if f4 else Color("dce4f0"), _title)
+	_text("手动锁定中 · 情境配乐已停用，点此恢复自动编排" if bgm_locked else "按菜单/战斗/首领场景自动切换 · F6/[ ] 手动切歌会锁定", r4.position.x + 70.0, r4.position.y + 49.0, 12, muted)
+	_draw_settings_toggle_pill(Rect2(648.0, r4.position.y + 13.0, 200.0, 36.0), not bgm_locked, "自动编排", "手动锁定", jade, coral)
+
 	# Live Current Track Indicator Card
-	var track_card := Rect2(132.0, 488.0, 1016.0, 76.0)
+	var track_card := Rect2(132.0, 518.0, 1016.0, 68.0)
 	UiAssets.draw_nine_slice(self, &"panel_dark", track_card, 6.0, Color(0.88, 0.90, 0.98, 0.92))
 	UiAssets.draw_nine_slice(self, &"select_round", track_card, 6.0, Color(GOLD.r, GOLD.g, GOLD.b, 0.55))
-	var icon_box := Rect2(150.0, 504.0, 44.0, 44.0)
+	var icon_box := Rect2(150.0, 530.0, 44.0, 44.0)
 	UiAssets.draw_frame_tex(self, &"slot_dark", icon_box, Color.WHITE)
 	UiAssets.draw_icon(self, &"music", icon_box.get_center(), 26.0, muted if SettingsManager.bgm_muted else GOLD)
 	var track_title := bgm_ref.get_track_label() if bgm_ref != null else ""
 	if track_title.is_empty():
 		track_title = "月下竹影 · Moonlit Bamboo Echo"
 	var status_tag := " [已静音]" if SettingsManager.bgm_muted else " [播放中]"
-	_text("当前配乐  ·  " + track_title + status_tag, 210.0, 522.0, 16, muted if SettingsManager.bgm_muted else GOLD, _title)
-	_text("按 F6 / [ ] 随时切换 7 首精选古风战曲  ·  或点击右侧按钮试听", 210.0, 548.0, 13, muted)
-	var prev_btn := Rect2(928.0, 508.0, 96.0, 36.0)
-	var next_btn := Rect2(1034.0, 508.0, 96.0, 36.0)
+	if bgm_locked:
+		status_tag += " · 手动锁定"
+	_text("当前配乐  ·  " + track_title + status_tag, 210.0, 552.0, 16, muted if SettingsManager.bgm_muted else GOLD, _title)
+	_text("按 F6 / [ ] 随时切换 7 首精选古风战曲  ·  或点击右侧按钮试听", 210.0, 576.0, 13, muted)
+	var prev_btn := _settings_bgm_prev_rect()
+	var next_btn := _settings_bgm_next_rect()
 	UiAssets.draw_nine_slice(self, &"button_key", prev_btn, 4.0, Color(0.28, 0.34, 0.48, 0.95))
 	_text("◀ 上一首", prev_btn.get_center().x, prev_btn.get_center().y + 5.5, 13, IVORY, _title, true)
 	UiAssets.draw_nine_slice(self, &"button_key", next_btn, 4.0, Color(0.28, 0.34, 0.48, 0.95))

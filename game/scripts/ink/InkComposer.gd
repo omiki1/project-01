@@ -28,6 +28,16 @@ static func compose(tally: InkTally, context: Dictionary) -> InkScrollDoc:
 	doc.tally = tally.duplicate_tally()
 	doc.title = String(context.get("title", "月夜演武 · 墨卷"))
 	doc.subtitle = String(context.get("subtitle", ""))
+	# Wave 7 moon edict: append the scroll_suffix 题签 to the subtitle, which
+	# already enters the seed below, so a moon rush seals a different doc_id
+	# under the same gallery_key. No moon_id (or an unknown one) appends
+	# nothing, keeping non-moon scrolls byte-identical.
+	var moon_id := String(context.get("moon_id", ""))
+	if not moon_id.is_empty():
+		var moon_def := MoonLibrary.get_moon(StringName(moon_id))
+		var moon_suffix := String(moon_def.get("scroll_suffix", ""))
+		if not moon_suffix.is_empty():
+			doc.subtitle = "%s · %s" % [doc.subtitle, moon_suffix] if not doc.subtitle.is_empty() else moon_suffix
 	doc.outcome = String(context.get("outcome", ""))
 	doc.victory = bool(context.get("victory", doc.outcome == "胜利"))
 	doc.mode_id = int(context.get("mode_id", 0))
@@ -35,7 +45,11 @@ static func compose(tally: InkTally, context: Dictionary) -> InkScrollDoc:
 	doc.elapsed = maxf(0.0, float(context.get("elapsed", 0.0)))
 	doc.score = score_tally(doc.tally)
 	doc.grade = grade_for_score(doc.score)
-	var seed_text := "%s|%s|%s|%s|%d" % [doc.tally.canonical_text(), doc.outcome, str(doc.victory), doc.gallery_key, doc.mode_id]
+	# Title/subtitle (and an optional caller-supplied room tag) enter the seed so
+	# rooms sharing one gallery_key no longer collide on identical tallies;
+	# identical performance + context still seals an identical doc_id.
+	var room_tag := String(context.get("room_id", context.get("room_index", context.get("stage_id", ""))))
+	var seed_text := "%s|%s|%s|%s|%d|%s|%s|%s" % [doc.tally.canonical_text(), doc.outcome, str(doc.victory), doc.gallery_key, doc.mode_id, doc.title, doc.subtitle, room_tag]
 	doc.seed = _stable_hash(seed_text) & 0x7fffffff
 	if doc.seed == 0:
 		doc.seed = 1
@@ -98,6 +112,14 @@ static func _build_motifs(tally: InkTally, seed_value: int, outcome: String, vic
 				clampf(0.82 + 0.018 * float(heavy) + rng.randf_range(-0.06, 0.08), 0.78, 1.30),
 				rng.randf_range(-0.04, 0.04), (i + seed_value) % 3, float(heavy)
 			))
+	if tally.hammer_ignites > 0:
+		# Borrow moment: Iron Warden hammer-ignited oil — an extra chiselled ROCK.
+		result.append(_motif(
+			InkMotif.Kind.ROCK,
+			Vector2(0.62 + rng.randf_range(-0.03, 0.03), 0.905 + rng.randf_range(-0.012, 0.012)),
+			clampf(0.95 + 0.03 * float(tally.hammer_ignites) + rng.randf_range(-0.04, 0.06), 0.85, 1.30),
+			rng.randf_range(-0.05, 0.05), 2, float(tally.hammer_ignites)
+		))
 	if light > 0:
 		var bamboo_count := clampi(1 + int(light >= 8) + int(light >= 20), 1, 3)
 		for i in range(bamboo_count):
@@ -121,6 +143,23 @@ static func _build_motifs(tally: InkTally, seed_value: int, outcome: String, vic
 				Vector2(0.44 + 0.095 * float(i) + rng.randf_range(-0.035, 0.035), 0.23 + 0.055 * float(i) + rng.randf_range(-0.03, 0.035)),
 				rng.randf_range(0.70, 0.98), rng.randf_range(-0.82, 0.82), i % 3, float(tally.projectile_deflects)
 			))
+	if tally.feather_steps > 0:
+		# Borrow moment: Kite feather-step rebound — an extra FEATHER held mid-air.
+		result.append(_motif(
+			InkMotif.Kind.FEATHER,
+			Vector2(0.70 + rng.randf_range(-0.03, 0.03), 0.315 + rng.randf_range(-0.025, 0.025)),
+			clampf(1.02 + 0.04 * float(tally.feather_steps), 1.02, 1.30),
+			rng.randf_range(-0.5, 0.5), 2, float(tally.feather_steps)
+		))
+	if tally.moon_eclipses > 0:
+		# Borrow moment: Crimson Swordmaster moon eclipse — enlarged full MOON (variant 3).
+		var eclipse_x := 0.73 if tally.perfect_dodges > 0 else 0.79
+		result.append(_motif(
+			InkMotif.Kind.MOON,
+			Vector2(eclipse_x + rng.randf_range(-0.02, 0.02), 0.270 + rng.randf_range(-0.02, 0.02)),
+			clampf(1.08 + 0.07 * float(tally.moon_eclipses), 1.08, 1.36), rng.randf_range(-0.04, 0.04),
+			3, float(tally.moon_eclipses)
+		))
 	if tally.damage_taken > 0:
 		var extra_damage := int((tally.damage_taken - 1) / 20)
 		var extra_events := 0 if tally.damage_events <= 1 else int((tally.damage_events - 1) / 3)

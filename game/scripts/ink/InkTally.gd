@@ -16,6 +16,10 @@ var boss_kills: int = 0
 var damage_taken: int = 0
 var damage_events: int = 0
 var max_combo: int = 0
+## Wave 5 三圣借势 (F2): hammer ignites / feather steps / moon eclipses.
+var hammer_ignites: int = 0
+var feather_steps: int = 0
+var moon_eclipses: int = 0
 
 
 func record_hit(family: HitFamily) -> void:
@@ -38,7 +42,7 @@ func distinct_hit_families() -> int:
 
 
 func defense_events() -> int:
-	return perfect_dodges + projectile_deflects + blade_clashes
+	return perfect_dodges + projectile_deflects + blade_clashes + hammer_ignites + feather_steps + moon_eclipses
 
 
 func finisher_events() -> int:
@@ -60,6 +64,9 @@ func duplicate_tally() -> InkTally:
 	copy.damage_taken = damage_taken
 	copy.damage_events = damage_events
 	copy.max_combo = max_combo
+	copy.hammer_ignites = hammer_ignites
+	copy.feather_steps = feather_steps
+	copy.moon_eclipses = moon_eclipses
 	return copy
 
 
@@ -67,10 +74,14 @@ func canonical_text() -> String:
 	var hit_parts: Array[String] = []
 	for value in hits:
 		hit_parts.append(str(value))
-	return "h:%s|d:%d|c:%d|r:%d|e:%d|p:%d|cx:%d|bx:%d|k:%d|bk:%d|dt:%d|de:%d|mc:%d" % [
+	var base := "h:%s|d:%d|c:%d|r:%d|e:%d|p:%d|cx:%d|bx:%d|k:%d|bk:%d|dt:%d|de:%d|mc:%d" % [
 		",".join(hit_parts), perfect_dodges, blade_clashes, projectile_deflects, executions,
 		poise_breaks, counter_breaks, back_breaks, kills, boss_kills, damage_taken, damage_events, max_combo,
 	]
+	# Zero-borrow tallies keep the legacy canonical text (and doc_id) byte-identical.
+	if hammer_ignites == 0 and feather_steps == 0 and moon_eclipses == 0:
+		return base
+	return "%s|hm:%d|fs:%d|me:%d" % [base, hammer_ignites, feather_steps, moon_eclipses]
 
 
 func to_dict() -> Dictionary:
@@ -88,6 +99,9 @@ func to_dict() -> Dictionary:
 		"damage_taken": damage_taken,
 		"damage_events": damage_events,
 		"max_combo": max_combo,
+		"hammer_ignites": hammer_ignites,
+		"feather_steps": feather_steps,
+		"moon_eclipses": moon_eclipses,
 	}
 
 
@@ -110,4 +124,7 @@ static func from_dict(data: Dictionary) -> InkTally:
 	tally.damage_taken = maxi(0, int(data.get("damage_taken", 0)))
 	tally.damage_events = maxi(0, int(data.get("damage_events", 0)))
 	tally.max_combo = maxi(0, int(data.get("max_combo", 0)))
+	tally.hammer_ignites = maxi(0, int(data.get("hammer_ignites", 0)))
+	tally.feather_steps = maxi(0, int(data.get("feather_steps", 0)))
+	tally.moon_eclipses = maxi(0, int(data.get("moon_eclipses", 0)))
 	return tally

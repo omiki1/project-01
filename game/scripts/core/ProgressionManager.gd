@@ -9,7 +9,11 @@ extends RefCounted
 ## - O slot = Replaceable Ultimate (1 starter + 3 Boss-Exclusive Ultimates unlocked by defeating Chapter Bosses).
 
 const SAVE_PATH := "user://build_progression.json"
+## On-disk format version. Loads accept 1..SAVE_VERSION (missing fields default);
+## newer/unknown versions are quarantined to .corrupt and fall back to defaults.
+const SAVE_VERSION := 3
 const MAX_LEVEL := 20
+const SaveFileHelper := preload("res://scripts/core/SaveFile.gd")
 const XP_THRESHOLDS: Array[int] = [0, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360, 380, 400, 420, 440, 460]
 
 ## Starter toolkit available from Lv.1 (satisfying core ACT loop before spending any points)
@@ -368,6 +372,7 @@ static var defeated_bosses: Dictionary = {}
 static var chapter1_cleared: bool = false
 
 static var _move_to_node_cache: Dictionary = {}
+static var _warned_unknown_moves: Dictionary = {}
 
 
 static func ensure_loaded() -> void:
@@ -407,6 +412,7 @@ static func _init_default_state() -> void:
 	unlocked_ultimates = {&"ult_ronin_flash": true}
 	defeated_bosses = {}
 	chapter1_cleared = false
+	_warned_unknown_moves.clear()
 
 
 static func reset_for_tests() -> void:
@@ -419,7 +425,9 @@ static func reset_for_tests() -> void:
 
 
 ## Starts a fresh Chapter 1 run: resets Lv.1 / XP / skill tree points for the 15-stage build arc,
-## refills Quick Items, and PRESERVES permanently earned Boss Ultimates so players can swap O freely!
+## refills Quick Items, and PRESERVES permanently earned Boss Ultimates/items so players can swap
+## I/O freely. defeated_bosses is cleared together with total_points_earned so replaying a boss
+## in the new run re-earns its +2 bonus (19 level points + 6 boss points >= 24 full-tree cost).
 static func start_new_chapter_run() -> void:
 	ensure_loaded()
 	level = 1
@@ -428,6 +436,7 @@ static func start_new_chapter_run() -> void:
 	total_points_earned = 0
 	unlocked_nodes.clear()
 	active_preset_id = &"custom"
+	defeated_bosses.clear()
 	for did: StringName in DROP_ITEMS:
 		item_charges[did] = 0
 	refill_items(99)
@@ -484,6 +493,9 @@ static func is_move_unlocked(move_id: StringName) -> bool:
 		return true
 	var req_node: StringName = _move_to_node_cache.get(move_id, &"")
 	if req_node == &"":
+		if not _warned_unknown_moves.has(move_id):
+			_warned_unknown_moves[move_id] = true
+			push_warning("ProgressionManager: unknown move_id %s is in neither BASE_MOVES nor the skill tree; treating as unlocked" % String(move_id))
 		return true
 	return unlocked_nodes.has(req_node)
 
@@ -587,13 +599,14 @@ static func apply_build_preset(preset_id: StringName) -> Dictionary:
 			"active_keystones": get_active_keystones(),
 		}
 	var preset: Dictionary = BUILD_PRESETS[preset_id]
+	var fully_applied := true
 	if enforce_skill_tree:
 		respec_tree(false)
 		var preset_nodes: Array = preset.get("nodes", [])
 		for nid: StringName in preset_nodes:
-			if skill_points <= 0:
+			if not unlock_node(nid, false):
+				fully_applied = false
 				break
-			unlock_node(nid, false)
 	else:
 		free_keystones.clear()
 		var fk_arr: Array = preset.get("free_keystones", [])
@@ -606,10 +619,15 @@ static func apply_build_preset(preset_id: StringName) -> Dictionary:
 	var pref_ult: StringName = preset.get("preferred_ult", &"")
 	if pref_ult != &"" and is_ultimate_unlocked(pref_ult):
 		equipped_ultimate_id = pref_ult
-	active_preset_id = preset_id
+	# Only claim the preset when every node was actually bought (enforce mode);
+	# a points-short partial application stays on the &"custom" preset from respec.
+	if fully_applied:
+		active_preset_id = preset_id
 	save_to_disk()
 	return {
-		"preset_id": preset_id,
+		"preset_id": active_preset_id,
+		"requested_preset_id": preset_id,
+		"fully_applied": fully_applied,
 		"unlocked_count": unlocked_nodes.size(),
 		"active_keystones": get_active_keystones(),
 	}
@@ -881,8 +899,13 @@ static func snapshot_for_checkpoint() -> Dictionary:
 		"unlocked_nodes": unlocked_nodes.duplicate(true),
 		"active_preset_id": String(active_preset_id),
 		"free_keystones": free_keystones.duplicate(true),
+		"equipped_item_id": String(equipped_item_id),
 		"item_charges": item_charges.duplicate(true),
+		"unlocked_boss_items": unlocked_boss_items.duplicate(true),
+		"equipped_ultimate_id": String(equipped_ultimate_id),
+		"unlocked_ultimates": unlocked_ultimates.duplicate(true),
 		"defeated_bosses": defeated_bosses.duplicate(true),
+		"chapter1_cleared": chapter1_cleared,
 	}
 
 
@@ -905,6 +928,7 @@ static func snapshot_full_state() -> Dictionary:
 		"unlocked_ultimates": unlocked_ultimates.duplicate(true),
 		"defeated_bosses": defeated_bosses.duplicate(true),
 		"chapter1_cleared": chapter1_cleared,
+		"enforce_skill_tree": enforce_skill_tree,
 	}
 
 
@@ -916,16 +940,51 @@ static func restore_full_state(snap: Dictionary) -> void:
 	xp = maxi(0, int(snap.get("xp", 0)))
 	skill_points = maxi(0, int(snap.get("skill_points", 0)))
 	total_points_earned = maxi(0, int(snap.get("total_points_earned", 0)))
-	unlocked_nodes = (snap.get("unlocked_nodes", {}) as Dictionary).duplicate(true)
+	unlocked_nodes.clear()
+	var raw_nodes: Variant = snap.get("unlocked_nodes", {})
+	if raw_nodes is Dictionary:
+		for raw_nid: Variant in (raw_nodes as Dictionary).keys():
+			var nid := StringName(String(raw_nid))
+			if TREE_NODES.has(nid):
+				unlocked_nodes[nid] = true
 	active_preset_id = StringName(String(snap.get("active_preset_id", "custom")))
-	free_keystones = (snap.get("free_keystones", {}) as Dictionary).duplicate(true)
-	equipped_item_id = StringName(String(snap.get("equipped_item_id", "item_tea_elixir")))
+	free_keystones.clear()
+	var raw_fk: Variant = snap.get("free_keystones", {})
+	if raw_fk is Dictionary:
+		for raw_fkid: Variant in (raw_fk as Dictionary).keys():
+			var fkid := StringName(String(raw_fkid))
+			if fkid in KEYSTONE_NODES:
+				free_keystones[fkid] = true
 	item_charges = (snap.get("item_charges", {}) as Dictionary).duplicate(true)
-	unlocked_boss_items = (snap.get("unlocked_boss_items", {}) as Dictionary).duplicate(true)
-	equipped_ultimate_id = StringName(String(snap.get("equipped_ultimate_id", "ult_ronin_flash")))
-	unlocked_ultimates = (snap.get("unlocked_ultimates", {}) as Dictionary).duplicate(true)
+	unlocked_boss_items.clear()
+	var raw_bitems: Variant = snap.get("unlocked_boss_items", {})
+	if raw_bitems is Dictionary:
+		for raw_bid: Variant in (raw_bitems as Dictionary).keys():
+			var bid := StringName(String(raw_bid))
+			if bid in BOSS_ITEMS:
+				unlocked_boss_items[bid] = true
+	unlocked_ultimates.clear()
+	unlocked_ultimates[&"ult_ronin_flash"] = true
+	var raw_ults: Variant = snap.get("unlocked_ultimates", {})
+	if raw_ults is Dictionary:
+		for raw_uid: Variant in (raw_ults as Dictionary).keys():
+			var uid := StringName(String(raw_uid))
+			if uid in ULTIMATE_ORDER:
+				unlocked_ultimates[uid] = true
 	defeated_bosses = (snap.get("defeated_bosses", {}) as Dictionary).duplicate(true)
 	chapter1_cleared = bool(snap.get("chapter1_cleared", false))
+	if snap.has("enforce_skill_tree"):
+		enforce_skill_tree = bool(snap["enforce_skill_tree"])
+	var wanted_item := StringName(String(snap.get("equipped_item_id", "item_tea_elixir")))
+	if wanted_item in ITEM_ORDER and is_item_unlocked(wanted_item):
+		equipped_item_id = wanted_item
+	elif not (equipped_item_id in ITEM_ORDER and is_item_unlocked(equipped_item_id)):
+		equipped_item_id = &"item_tea_elixir"
+	var wanted_ult := StringName(String(snap.get("equipped_ultimate_id", "ult_ronin_flash")))
+	if wanted_ult in ULTIMATE_ORDER and unlocked_ultimates.has(wanted_ult):
+		equipped_ultimate_id = wanted_ult
+	elif not (equipped_ultimate_id in ULTIMATE_ORDER and unlocked_ultimates.has(equipped_ultimate_id)):
+		equipped_ultimate_id = &"ult_ronin_flash"
 
 
 static func restore_from_checkpoint(snap: Dictionary) -> void:
@@ -943,6 +1002,35 @@ static func restore_from_checkpoint(snap: Dictionary) -> void:
 		free_keystones = (snap["free_keystones"] as Dictionary).duplicate(true)
 	item_charges = (snap.get("item_charges", {}) as Dictionary).duplicate(true)
 	defeated_bosses = (snap.get("defeated_bosses", {}) as Dictionary).duplicate(true)
+	if snap.has("unlocked_boss_items") and snap["unlocked_boss_items"] is Dictionary:
+		unlocked_boss_items = (snap["unlocked_boss_items"] as Dictionary).duplicate(true)
+		for raw_bid: Variant in unlocked_boss_items.keys():
+			if not (StringName(String(raw_bid)) in BOSS_ITEMS):
+				unlocked_boss_items.erase(raw_bid)
+	if snap.has("equipped_item_id"):
+		var wanted_item := StringName(String(snap["equipped_item_id"]))
+		if wanted_item in ITEM_ORDER and is_item_unlocked(wanted_item):
+			equipped_item_id = wanted_item
+		elif not (equipped_item_id in ITEM_ORDER and is_item_unlocked(equipped_item_id)):
+			equipped_item_id = &"item_tea_elixir"
+	if snap.has("unlocked_ultimates") and snap["unlocked_ultimates"] is Dictionary:
+		unlocked_ultimates = (snap["unlocked_ultimates"] as Dictionary).duplicate(true)
+		for raw_uid: Variant in unlocked_ultimates.keys():
+			if not (StringName(String(raw_uid)) in ULTIMATE_ORDER):
+				unlocked_ultimates.erase(raw_uid)
+	if not unlocked_ultimates.has(&"ult_ronin_flash"):
+		unlocked_ultimates[&"ult_ronin_flash"] = true
+	if snap.has("equipped_ultimate_id"):
+		var wanted_ult := StringName(String(snap["equipped_ultimate_id"]))
+		if wanted_ult in ULTIMATE_ORDER and unlocked_ultimates.has(wanted_ult):
+			equipped_ultimate_id = wanted_ult
+		elif not (equipped_ultimate_id in ULTIMATE_ORDER and unlocked_ultimates.has(equipped_ultimate_id)):
+			equipped_ultimate_id = &"ult_ronin_flash"
+	if snap.has("chapter1_cleared"):
+		chapter1_cleared = bool(snap["chapter1_cleared"])
+	# Keep disk in sync with the rolled-back memory state (save_to_disk still
+	# respects test mode, trial suspension, and headless runs).
+	save_to_disk()
 
 
 static func serialize_to_dict() -> Dictionary:
@@ -961,7 +1049,7 @@ static func serialize_to_dict() -> Dictionary:
 	for k: StringName in unlocked_boss_items.keys():
 		bitems_list.append(String(k))
 	return {
-		"version": 3,
+		"version": SAVE_VERSION,
 		"level": level,
 		"xp": xp,
 		"skill_points": skill_points,
@@ -1018,21 +1106,25 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 static func save_to_disk() -> void:
 	if _test_mode or _persistence_suspended or DisplayServer.get_name() == "headless":
 		return
-	var payload := serialize_to_dict()
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(payload, "  "))
-		f.close()
+	var err := SaveFileHelper.write_text_atomic(SAVE_PATH, JSON.stringify(serialize_to_dict(), "  "))
+	if err != OK:
+		push_warning("ProgressionManager: failed to save %s (%s)" % [SAVE_PATH, error_string(err)])
 
 
 static func load_from_disk() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if f == null:
+	var parsed := SaveFileHelper.load_json_dict(SAVE_PATH)
+	if parsed.is_empty():
+		# Corrupt content was already quarantined by load_json_dict; a literal {}
+		# has no version and is unsupported, so quarantine it explicitly.
+		if FileAccess.file_exists(SAVE_PATH):
+			push_warning("ProgressionManager: %s has no save version; starting fresh" % SAVE_PATH)
+			SaveFileHelper.isolate_corrupt(SAVE_PATH)
 		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
-	if not (parsed is Dictionary):
+	var raw_version: Variant = parsed.get("version", null)
+	if not (raw_version is int or raw_version is float) or int(raw_version) < 1 or int(raw_version) > SAVE_VERSION:
+		push_warning("ProgressionManager: unsupported save version %s in %s (expected 1..%d); starting fresh" % [str(raw_version), SAVE_PATH, SAVE_VERSION])
+		SaveFileHelper.isolate_corrupt(SAVE_PATH)
 		return
-	deserialize_from_dict(parsed as Dictionary)
+	deserialize_from_dict(parsed)

@@ -189,8 +189,8 @@ func _draw() -> void:
 	# Crisp jet-black anime cinema letterbox bars with glowing accent hairline edge
 	if _cinema_alpha > 0.01:
 		var bar_h := vp.y * 0.072 * clampf(_cinema_alpha * 1.4, 0.0, 1.0)
-		var ink := Color(0.0, 0.0, 0.0, 0.96 * _cinema_alpha)
-		var rim := Color(_tear_color.r, _tear_color.g, _tear_color.b, 0.72 * _cinema_alpha)
+		var ink := Color(0.0, 0.0, 0.0, 0.96 * _cinema_alpha * fs)
+		var rim := Color(_tear_color.r, _tear_color.g, _tear_color.b, 0.72 * _cinema_alpha * fs)
 		draw_rect(Rect2(0.0, 0.0, vp.x, bar_h), ink, true)
 		draw_rect(Rect2(0.0, vp.y - bar_h, vp.x, bar_h), ink, true)
 		draw_line(Vector2(0.0, bar_h), Vector2(vp.x, bar_h), rim, 2.0)
@@ -232,9 +232,9 @@ func _draw() -> void:
 
 	# Perfect-dodge bullet-time cool atmospheric veil + crisp cyan perimeter glow
 	if _vignette_alpha > 0.01:
-		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.04, 0.14, 0.24, _vignette_alpha * 0.22), true)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.04, 0.14, 0.24, _vignette_alpha * 0.22 * fs), true)
 		var edge_w := 24.0
-		var col := Color(0.20, 0.92, 1.0, _vignette_alpha * 0.48)
+		var col := Color(0.20, 0.92, 1.0, _vignette_alpha * 0.48 * fs)
 		draw_rect(Rect2(0.0, 0.0, vp.x, edge_w), col, true)
 		draw_rect(Rect2(0.0, vp.y - edge_w, vp.x, edge_w), col, true)
 		draw_rect(Rect2(0.0, edge_w, edge_w, vp.y - edge_w * 2.0), col, true)
@@ -243,7 +243,7 @@ func _draw() -> void:
 	# Poise-Break Execution bullet-time crimson-gold perimeter frame
 	if _exec_vignette_alpha > 0.01:
 		var e_w := 28.0
-		var e_col := Color(0.86, 0.14, 0.20, _exec_vignette_alpha * 0.58)
+		var e_col := Color(0.86, 0.14, 0.20, _exec_vignette_alpha * 0.58 * fs)
 		draw_rect(Rect2(0.0, 0.0, vp.x, e_w), e_col, true)
 		draw_rect(Rect2(0.0, vp.y - e_w, vp.x, e_w), e_col, true)
 		draw_rect(Rect2(0.0, e_w, e_w, vp.y - e_w * 2.0), e_col, true)
@@ -251,9 +251,9 @@ func _draw() -> void:
 
 	# Reward Mob 1.2s bullet-time golden-jade Sandevistan perimeter glow
 	if _reward_vignette_alpha > 0.01:
-		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.10, 0.14, 0.04, _reward_vignette_alpha * 0.14), true)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.10, 0.14, 0.04, _reward_vignette_alpha * 0.14 * fs), true)
 		var rw := 22.0
-		var r_col := Color(1.0, 0.84, 0.26, _reward_vignette_alpha * 0.44)
+		var r_col := Color(1.0, 0.84, 0.26, _reward_vignette_alpha * 0.44 * fs)
 		draw_rect(Rect2(0.0, 0.0, vp.x, rw), r_col, true)
 		draw_rect(Rect2(0.0, vp.y - rw, vp.x, rw), r_col, true)
 		draw_rect(Rect2(0.0, rw, rw, vp.y - rw * 2.0), r_col, true)
@@ -261,7 +261,7 @@ func _draw() -> void:
 
 	# Feathered crimson damage perimeter vignette when player gets struck (4 smooth inset bands, zero hard edge)
 	if _hurt_vignette_alpha > 0.01:
-		var base_a := _hurt_vignette_alpha * maxf(0.5, fs)
+		var base_a := _hurt_vignette_alpha * maxf(0.15, fs)
 		var band_weights: Array[float] = [0.46, 0.28, 0.14, 0.06]
 		var band_thick := 14.0
 		for bi in range(band_weights.size()):

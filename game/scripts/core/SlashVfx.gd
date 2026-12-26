@@ -157,6 +157,16 @@ func get_vfx_audit() -> Dictionary:
 	}
 
 
+func _flash_scale() -> float:
+	return clampf(SettingsManager.flash_scale, 0.2, 1.0)
+
+
+func _scaled_near_white(col: Color) -> Color:
+	if col.r >= 0.95 and col.g >= 0.95 and col.b >= 0.95:
+		return Color(col.r, col.g, col.b, col.a * _flash_scale())
+	return col
+
+
 func spawn_sprite_fx(
 	sheet_id: StringName,
 	world_pos: Vector2,
@@ -559,19 +569,22 @@ func _process(delta: float) -> void:
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 
 	if not _delayed_cuts.is_empty():
-		var pending_cuts: Array[DelayedCut] = []
-		for dc: DelayedCut in _delayed_cuts:
+		var cut_write := 0
+		for cut_read in range(_delayed_cuts.size()):
+			var dc := _delayed_cuts[cut_read]
 			dc.delay -= real_delta
 			if dc.delay <= 0.0:
 				spawn_cut_line(dc.pos, dc.angle, dc.length, dc.core_color, dc.glow_color, 0.24)
 				spawn_impact_star(dc.pos, 64.0, dc.core_color, dc.glow_color, 0.18)
 				spawn_spark_burst(dc.pos, Vector2(float(dc.facing) * 190.0, -110.0), dc.burst_sparks, dc.core_color, dc.glow_color)
 			else:
-				pending_cuts.append(dc)
-		_delayed_cuts = pending_cuts
+				_delayed_cuts[cut_write] = dc
+				cut_write += 1
+		_delayed_cuts.resize(cut_write)
 
-	var alive_sfx: Array[SpriteFx] = []
-	for sfx: SpriteFx in _sprite_fx:
+	var sfx_write := 0
+	for sfx_read in range(_sprite_fx.size()):
+		var sfx := _sprite_fx[sfx_read]
 		sfx.age += real_delta
 		if sfx.age < sfx.duration:
 			if sfx.vel != Vector2.ZERO or sfx.gravity != 0.0:
@@ -581,8 +594,9 @@ func _process(delta: float) -> void:
 					sfx.pos.y = sfx.bounce_floor_y
 					sfx.vel.y = -sfx.vel.y * 0.30
 					sfx.vel.x *= 0.65
-			alive_sfx.append(sfx)
-	_sprite_fx = alive_sfx
+			_sprite_fx[sfx_write] = sfx
+			sfx_write += 1
+	_sprite_fx.resize(sfx_write)
 	_redraw_both()
 
 
@@ -628,12 +642,16 @@ func spawn_slash(world_rect: Rect2, facing: int, tag: StringName) -> void:
 
 func spawn_glint_star(world_pos: Vector2, _core_col: Color, glow_col: Color, size_px: float = 48.0, dur: float = 0.18) -> void:
 	var s := clampf(size_px / 28.0, 1.2, 4.2)
-	spawn_sprite_fx(&"fx_glint_star", world_pos, 1, Vector2(s, s), _rng.randf_range(-0.4, 0.4), dur, glow_col.lightened(0.25))
+	var tint := glow_col.lightened(0.25)
+	tint.a *= _flash_scale()
+	spawn_sprite_fx(&"fx_glint_star", world_pos, 1, Vector2(s, s), _rng.randf_range(-0.4, 0.4), dur, tint)
 
 
 func spawn_impact_star(world_pos: Vector2, size_px: float, _core_col: Color, glow_col: Color, dur: float) -> void:
 	var s := clampf(size_px / 32.0, 1.3, 4.8)
-	spawn_sprite_fx(&"fx_explosion_32", world_pos, 1, Vector2(s, s), _rng.randf_range(-0.35, 0.35), dur, glow_col.lightened(0.2))
+	var tint := glow_col.lightened(0.2)
+	tint.a *= _flash_scale()
+	spawn_sprite_fx(&"fx_explosion_32", world_pos, 1, Vector2(s, s), _rng.randf_range(-0.35, 0.35), dur, tint)
 
 
 func spawn_slam_pillar(world_pos: Vector2) -> void:
@@ -688,6 +706,8 @@ func spawn_spawn_smoke(world_pos: Vector2) -> void:
 
 
 func spawn_spark_burst(origin: Vector2, bias_vel: Vector2, count: int, col_a: Color, col_b: Color) -> void:
+	col_a = _scaled_near_white(col_a)
+	col_b = _scaled_near_white(col_b)
 	var capped := mini(maxi(2, int(ceil(float(count) * 0.55))), 12)
 	for i in range(capped):
 		var ang := _rng.randf_range(0.0, TAU)

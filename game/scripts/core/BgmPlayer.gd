@@ -6,8 +6,8 @@ extends Node
 ## - 7 curated normalized OGG Vorbis tracks mapped to menus, practice, duels, aerial fights, boss climaxes, and results
 ## - Dedicated BGM AudioServer bus with real-time AudioEffectLowPassFilter
 ## - Equal-power dual-deck crossfading (1.1s) running across pause & slow-mo (PROCESS_MODE_ALWAYS)
-## - Automatic pause muffling + bullet-time / perfect-dodge ducking so katana SFX always cut through
-## - Live player controls: N cycles all 7 tracks, M toggles mute
+## - Automatic pause muffling (PAUSE/SCROLL/WORKSHOP/SETTINGS pages) + bullet-time / perfect-dodge ducking so katana SFX always cut through
+## - Live player controls: F6 / [ ] cycle tracks (a manual choice locks out contextual routing until restored), F7 toggles mute
 
 const BGM_DIR := "res://assets/audio/bgm/"
 const BGM_BUS_NAME := "BGM"
@@ -46,6 +46,7 @@ var _fade_t: float = 1.0
 var _active_base_db: float = BASE_BGM_DB
 var _prev_base_db: float = BASE_BGM_DB
 
+var _context_track_id: StringName = &""
 var _muffled: bool = false
 var _bullet_duck_timer: float = 0.0
 var _cur_cutoff: float = 20500.0
@@ -140,6 +141,10 @@ func get_track_short(track_id: StringName = &"") -> String:
 func play_track(track_id: StringName, is_manual: bool = false, force_restart: bool = false) -> void:
 	if not TRACK_DEFS.has(track_id):
 		return
+	# Remember the latest contextual request even while a manual choice
+	# blocks it, so restoring auto later resumes the current scene's track.
+	if not is_manual:
+		_context_track_id = track_id
 	if not is_manual and manual_override:
 		return
 	if is_manual:
@@ -174,6 +179,17 @@ func play_track(track_id: StringName, is_manual: bool = false, force_restart: bo
 
 func clear_manual_override() -> void:
 	manual_override = false
+
+
+func get_context_track_id() -> StringName:
+	return _context_track_id
+
+
+func restore_auto_track() -> StringName:
+	clear_manual_override()
+	var tid: StringName = _context_track_id if TRACK_DEFS.has(_context_track_id) else &"title_bamboo"
+	play_track(tid)
+	return current_track_id
 
 
 func cycle_track(delta: int = 1) -> StringName:

@@ -44,6 +44,8 @@ signal boss_hazard_pillar_requested(boss: Node, positions: Array, kind: StringNa
 signal level_up_achieved(new_level: int, skill_points: int)
 signal boss_ultimate_unlocked(ult_id: StringName, boss_name: String)
 signal blade_clashed(player: Node, enemy: Node, world_pos: Vector2)
+## Wave 5 三圣借势 (F2): borrow_kind is &"hammer_ignite" / &"feather_step" / &"moon_eclipse".
+signal borrow_moment_triggered(player: Node, boss: Node, borrow_kind: StringName, world_pos: Vector2)
 signal projectile_deflected(player: Node, projectile: Node, world_pos: Vector2)
 signal elite_executed(enemy: Node, world_pos: Vector2, facing: int, is_elite: bool)
 signal reward_mob_defeated(enemy: Node, player: Node, world_pos: Vector2)

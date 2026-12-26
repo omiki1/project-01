@@ -25,6 +25,9 @@ class ArenaBounds:
 
 
 const FLOOR_Y := 560.0
+# Matches CombatArena's player bridge-gap rescue threshold (plane_y > FLOOR_Y + 92.0):
+# actors that fall into the gap but move back out of it within this depth re-land on the deck.
+const GAP_RESCUE_DEPTH := 92.0
 const MIN_Z := -64.0
 const MAX_Z := 76.0
 const PLAYER_DEPTH_SPEED := 235.0
@@ -151,7 +154,7 @@ static func resolve_step_25d(
 			grounded = true
 
 	var over_gap := b.has_bridge_gap and next_x > b.gap_start_x + half_body_w * 0.35 and next_x < b.gap_end_x - half_body_w * 0.35
-	if not grounded and not over_gap and vel_y >= 0.0 and plane_y <= FLOOR_Y + 12.0:
+	if not grounded and not over_gap and vel_y >= 0.0 and plane_y <= FLOOR_Y + GAP_RESCUE_DEPTH:
 		if next_plane_y >= FLOOR_Y - 0.5 or (was_grounded and absf(plane_y - FLOOR_Y) <= 8.0):
 			next_plane_y = FLOOR_Y
 			next_vy = 0.0

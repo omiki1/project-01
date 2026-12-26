@@ -19,6 +19,9 @@ class PopItem:
 	var is_banner: bool = false
 
 
+# Cap on simultaneous popups; oldest damage numbers are evicted first, icons last.
+const MAX_ITEMS := 80
+
 var _items: Array[PopItem] = []
 var _font: Font
 var _rng := RandomNumberGenerator.new()
@@ -203,7 +206,20 @@ func _spawn_unique_icon(icon_kind: StringName, pos: Vector2, vel: Vector2, color
 	_spawn_icon_item(icon_kind, pos, vel, color, size_px, duration)
 
 
+func _enforce_item_cap() -> void:
+	while _items.size() >= MAX_ITEMS:
+		var evict_idx := -1
+		for i in range(_items.size()):
+			if _items[i].icon_kind == &"" and not _items[i].is_banner:
+				evict_idx = i
+				break
+		if evict_idx < 0:
+			evict_idx = 0
+		_items.remove_at(evict_idx)
+
+
 func _spawn_icon_item(icon_kind: StringName, pos: Vector2, vel: Vector2, color: Color, size_px: float, duration: float) -> void:
+	_enforce_item_cap()
 	var item := PopItem.new()
 	item.icon_kind = icon_kind
 	item.pos = pos
@@ -233,6 +249,7 @@ func spawn_text(text: String, pos: Vector2, vel: Vector2, color: Color, font_siz
 		if not collided:
 			break
 
+	_enforce_item_cap()
 	var item := PopItem.new()
 	item.text = text
 	item.pos = resolved_pos
@@ -256,15 +273,17 @@ func _process(delta: float) -> void:
 	if _items.is_empty():
 		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
-	var alive: Array[PopItem] = []
-	for item: PopItem in _items:
+	var write_idx := 0
+	for read_idx in range(_items.size()):
+		var item := _items[read_idx]
 		item.age += real_delta
 		if item.age < item.duration:
 			item.pos += item.vel * real_delta
 			item.vel.y += (150.0 if item.icon_kind != &"" else 220.0) * real_delta
 			item.vel.x = move_toward(item.vel.x, 0.0, 140.0 * real_delta)
-			alive.append(item)
-	_items = alive
+			_items[write_idx] = item
+			write_idx += 1
+	_items.resize(write_idx)
 	queue_redraw()
 
 

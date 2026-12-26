@@ -4,6 +4,8 @@ extends RefCounted
 const MAX_PER_KEY := 3
 const STORAGE_ROOT := "user://ink_scrolls"
 const INDEX_FILE := "index.json"
+const INDEX_VERSION := 1
+const SaveFileHelper := preload("res://scripts/core/SaveFile.gd")
 
 static var _cache: Dictionary = {}
 static var _loaded := false
@@ -40,6 +42,12 @@ static func collect(doc: InkScrollDoc) -> int:
 	doc.gallery_rank = rank
 	if rank == 0:
 		return 0
+	# candidates[] holds a dict snapshot taken before rank was known; refresh
+	# its gallery_rank so the persisted entry matches doc.gallery_rank.
+	for i in range(candidates.size()):
+		if String(candidates[i].get("doc_id", "")) == doc.doc_id:
+			candidates[i] = doc.to_dict()
+			break
 	_cache[key] = candidates
 	_save_index()
 	return rank
@@ -85,14 +93,15 @@ static func _ensure_loaded() -> void:
 	var path := STORAGE_ROOT.path_join(INDEX_FILE)
 	if not FileAccess.file_exists(path):
 		return
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
+	var parsed := SaveFileHelper.load_json_dict(path)
+	if parsed.is_empty():
 		return
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	file.close()
-	if not (parsed is Dictionary):
+	var raw_version: Variant = parsed.get("version", INDEX_VERSION)
+	if not (raw_version is int or raw_version is float) or int(raw_version) != INDEX_VERSION:
+		push_warning("InkGallery: unsupported index version %s in %s (expected %d); starting fresh" % [str(raw_version), path, INDEX_VERSION])
+		SaveFileHelper.isolate_corrupt(path)
 		return
-	var raw_keys: Variant = (parsed as Dictionary).get("keys", {})
+	var raw_keys: Variant = parsed.get("keys", {})
 	if not (raw_keys is Dictionary):
 		return
 	for raw_key: Variant in (raw_keys as Dictionary).keys():
@@ -101,8 +110,20 @@ static func _ensure_loaded() -> void:
 			continue
 		var cleaned: Array = []
 		for entry: Variant in raw_list:
-			if entry is Dictionary and (entry as Dictionary).has("doc_id") and (entry as Dictionary).has("title"):
-				cleaned.append((entry as Dictionary).duplicate(true))
+			if not (entry is Dictionary):
+				continue
+			var ed := (entry as Dictionary).duplicate(true)
+			if not ed.has("doc_id") or not ed.has("title"):
+				continue
+			if not bool(ed.get("victory", false)):
+				continue
+			if int(ed.get("schema_version", InkScrollDoc.SCHEMA_VERSION)) != InkScrollDoc.SCHEMA_VERSION:
+				continue
+			ed["score"] = clampi(int(ed.get("score", 0)), 0, 100)
+			cleaned.append(ed)
+		cleaned.sort_custom(_sort_entries)
+		if cleaned.size() > MAX_PER_KEY:
+			cleaned.resize(MAX_PER_KEY)
 		if not cleaned.is_empty():
 			_cache[String(raw_key)] = cleaned
 
@@ -114,14 +135,7 @@ static func _save_index() -> void:
 	if not DirAccess.dir_exists_absolute(root_abs):
 		if DirAccess.make_dir_recursive_absolute(root_abs) != OK:
 			return
-	var tmp_path := STORAGE_ROOT.path_join("index.tmp")
 	var final_path := STORAGE_ROOT.path_join(INDEX_FILE)
-	var file := FileAccess.open(tmp_path, FileAccess.WRITE)
-	if file == null:
-		return
-	file.store_string(JSON.stringify({"version": 1, "keys": _cache}, "  "))
-	file.close()
-	var final_abs := ProjectSettings.globalize_path(final_path)
-	if FileAccess.file_exists(final_path):
-		DirAccess.remove_absolute(final_abs)
-	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), final_abs)
+	var err := SaveFileHelper.write_text_atomic(final_path, JSON.stringify({"version": INDEX_VERSION, "keys": _cache}, "  "))
+	if err != OK:
+		push_warning("InkGallery: failed to save %s (%s)" % [final_path, error_string(err)])
