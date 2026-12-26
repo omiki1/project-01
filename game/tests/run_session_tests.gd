@@ -52,6 +52,8 @@ func _run() -> void:
 	CustomComboManager.reset_for_tests()
 	InkGallery.reset_for_tests()
 	ChallengeLedger.reset_for_tests()
+	ProgressionManager.reset_for_tests()
+	ArenaMapLibrary.reset_for_tests()
 	tree.change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await tree.scene_changed
 	var arena := tree.current_scene as CombatArena
@@ -117,8 +119,20 @@ func _run() -> void:
 	_check(menu.page == Page.RESULT and menu.outcome == "演武录", "End practice manually")
 	_key(KEY_RIGHT)
 	_check(menu.selected == 1, "Navigate result horizontally")
+	# Wave 2 (C-02): number keys only switch waves on TITLE/MODES, so RESULT
+	# KEY_2 must stay put; Esc back to TITLE, then KEY_2 relaunches wave 2.
+	_key(KEY_2)
+	await _frames(10)
+	_check(menu.page == Page.RESULT and not arena.session.is_fighting(), "Result page number keys do not switch waves (C-02 regression)")
+	_key(KEY_ESCAPE)
+	await _frames(35)
+	_check(menu.page == Page.TITLE and tree.paused, "Result Esc returns to title for wave relaunch")
 	_key(KEY_2)
 	await _frames(35)
+	_check(arena.session.is_fighting() and arena.session.wave == 2, "Title KEY_2 relaunches wave 2 battle")
+	_key(KEY_3)
+	await _frames(10)
+	_check(arena.session.is_fighting() and arena.session.wave == 2, "Battle page number keys do not switch waves (C-02 regression)")
 	var enemy := arena.enemy_container.get_child(0) as EnemyController
 	enemy.global_position = actor.position + Vector2(62, 0)
 	enemy.runtime.hp = 1
@@ -203,7 +217,9 @@ func _run() -> void:
 	ProgressionManager.reset_for_tests()
 	await _test_chapter_duels(arena)
 	await _test_boss_rush(arena)
+	await _test_moon_edict(arena)
 	await _test_ink_scroll(arena)
+	await _test_ink_gallery(arena)
 	await _test_settings_system(arena)
 	await _test_skill_tree_and_presets(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
@@ -334,7 +350,7 @@ func _test_boss_rush(arena: CombatArena) -> void:
 		_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	await _frames(2)
-	_check(menu.page == Page.BOSS_RUSH and menu.options.size() == 5 and menu.options[0][1] == "boss_rush", "Title opens Boss Rush rematch menu with rush and three solo bosses")
+	_check(menu.page == Page.BOSS_RUSH and menu.options.size() == 6 and menu.options[0][1] == "boss_rush" and menu.options[1][1] == "boss_solo_0" and menu.options[2][1] == "boss_solo_1" and menu.options[3][1] == "boss_solo_2" and menu.options[4][1] == "moon_cycle" and menu.options[5][1] == "back", "Title opens Boss Rush rematch menu with rush, three solo bosses, moon cycle at 4 and back last")
 	_key(KEY_ENTER)
 	await _frames(35)
 	var first := arena.enemy_container.get_child(0) as ChapterBoss
@@ -437,6 +453,114 @@ func _test_boss_rush(arena: CombatArena) -> void:
 	ProgressionManager.reset_for_tests()
 
 
+func _test_moon_edict(arena: CombatArena) -> void:
+	var actor := arena.player
+	var menu := arena.session.menu
+	_key(KEY_ESCAPE)
+	await _frames(35)
+	for _i in range(3):
+		_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(
+		menu.page == Page.BOSS_RUSH and menu.options.size() == 6
+		and menu.options[1][1] == "boss_solo_0" and menu.options[2][1] == "boss_solo_1" and menu.options[3][1] == "boss_solo_2"
+		and menu.options[4][1] == "moon_cycle" and menu.options[5][1] == "back" and menu.options[5][0] == "返回",
+		"Boss Rush menu keeps solo rows at 1-3, moon cycle at 4 and back last"
+	)
+	for _i in range(4):
+		_key(KEY_DOWN)
+	await _frames(2)
+	var moon_label_before: String = String(menu.options[4][0])
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(
+		menu.page == Page.BOSS_RUSH and not arena.session.is_fighting()
+		and arena.session._moon_id == &"moon_daily"
+		and String(menu.options[4][0]) != moon_label_before and String(menu.options[4][0]).contains("每日"),
+		"Moon cycle row only rotates the edict label to the daily draw without entering battle"
+	)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(
+		arena.session._moon_id == &"moon_bloodmoon" and String(menu.options[4][0]).contains("血月令"),
+		"Moon cycle reaches the explicit Blood Moon edict"
+	)
+	for _i in range(4):
+		_key(KEY_UP)
+	_key(KEY_ENTER)
+	await _frames(35)
+	var moon_first := arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		arena.session.is_fighting() and arena.boss_rush_queue.size() == 3
+		and arena.active_moon_id() == &"moon_bloodmoon" and arena.session._run_moon_id == &"moon_bloodmoon"
+		and moon_first != null and moon_first.runtime.max_hp == 1104,
+		"Blood Moon rush injection sets active/run edict and scales Warden HP 960x1.15=1104"
+	)
+	actor.runtime.invuln_frames = 1000
+	var moon_lethal := HitEffectData.new()
+	moon_lethal.damage = 9999
+	moon_lethal.poise_damage = 500
+	if moon_first != null:
+		moon_first.receive_hit(moon_lethal, 1, &"flash_counter")
+	await _frames(110)
+	var moon_second := arena.enemy_container.get_child(0) as ChapterBoss
+	if moon_second != null:
+		moon_second.receive_hit(moon_lethal, 1, &"flash_counter")
+	await _frames(110)
+	var moon_third := arena.enemy_container.get_child(0) as ChapterBoss
+	if moon_third != null:
+		moon_third.receive_hit(moon_lethal, 1, &"flash_counter")
+		await _frames(40)
+		moon_third.receive_hit(moon_lethal, 1, &"flash_counter")
+	await _frames(150)
+	var moon_doc := menu.ink_doc
+	_check(
+		menu.page == Page.RESULT and menu.outcome == "胜利" and moon_doc != null
+		and moon_doc.gallery_key == "boss_rush" and moon_doc.subtitle.contains("血月令"),
+		"Blood Moon rush victory seals a boss_rush scroll carrying the moon title suffix"
+	)
+	var moon_enc: Dictionary = {}
+	if moon_doc != null:
+		moon_enc = InkShareCode.encode(moon_doc, 0)
+	var moon_dec: Dictionary = {}
+	if bool(moon_enc.get("ok", false)):
+		moon_dec = InkShareCode.decode(String(moon_enc.get("code", "")))
+	_check(
+		bool(moon_enc.get("ok", false)) and bool(moon_dec.get("ok", false))
+		and String(moon_dec.get("bucket_key", "")) == "boss_rush",
+		"Moon rush scroll share code encodes and decodes back to the boss_rush bucket"
+	)
+	# Pure compose pair: identical tally/context apart from moon_id.
+	var moon_tally := InkTally.new()
+	moon_tally.record_hit(InkTally.HitFamily.LIGHT)
+	moon_tally.max_combo = 1
+	var moon_ctx_base: Dictionary = {
+		"title": "三圣连战 · 墨卷", "subtitle": "铁岳 / 归羽 / 绯月", "outcome": "胜利",
+		"victory": true, "mode_id": 10, "gallery_key": "boss_rush", "elapsed": 84.0,
+	}
+	var moon_ctx_moon: Dictionary = moon_ctx_base.duplicate(true)
+	moon_ctx_moon["moon_id"] = "moon_bloodmoon"
+	var moon_ctx_empty: Dictionary = moon_ctx_base.duplicate(true)
+	moon_ctx_empty["moon_id"] = ""
+	var moon_base_doc := InkComposer.compose(moon_tally, moon_ctx_base)
+	var moon_empty_doc := InkComposer.compose(moon_tally, moon_ctx_empty)
+	var moon_moon_doc := InkComposer.compose(moon_tally, moon_ctx_moon)
+	var moon_base_enc: Dictionary = InkShareCode.encode(moon_base_doc, 0)
+	var moon_moon_enc: Dictionary = InkShareCode.encode(moon_moon_doc, 0)
+	_check(
+		moon_base_doc.subtitle == "铁岳 / 归羽 / 绯月" and moon_base_doc.doc_id == moon_empty_doc.doc_id
+		and moon_moon_doc.subtitle.ends_with("· 血月令") and moon_moon_doc.doc_id != moon_base_doc.doc_id
+		and moon_base_doc.gallery_key == "boss_rush" and moon_moon_doc.gallery_key == "boss_rush"
+		and bool(moon_base_enc.get("ok", false)) and bool(moon_moon_enc.get("ok", false)),
+		"No-moon scroll stays byte-identical to baseline while the moon scroll differs only by suffix, same boss_rush bucket, both share-encodable"
+	)
+	arena.session._moon_id = &""
+	arena.session._run_moon_id = &""
+
+
 func _test_ink_scroll(arena: CombatArena) -> void:
 	var actor := arena.player
 	var menu := arena.session.menu
@@ -508,6 +632,138 @@ func _test_ink_scroll(arena: CombatArena) -> void:
 	InkGallery.reset_for_tests()
 
 
+func _make_gallery_doc(doc_id_value: String, gallery_key_value: String, score_value: int, seed_value: int, elapsed_value: float, mode_value: int) -> InkScrollDoc:
+	var doc: InkScrollDoc = InkScrollDoc.new()
+	doc.doc_id = doc_id_value
+	doc.seed = seed_value
+	doc.title = "回廊测试卷"
+	doc.subtitle = "回廊测试"
+	doc.outcome = "胜利"
+	doc.victory = true
+	doc.mode_id = mode_value
+	doc.gallery_key = gallery_key_value
+	doc.score = score_value
+	doc.grade = InkComposer.grade_for_score(score_value)
+	doc.elapsed = elapsed_value
+	return doc
+
+
+func _test_ink_gallery(arena: CombatArena) -> void:
+	var menu := arena.session.menu
+	InkGallery.reset_for_tests()
+	var gallery_high: InkScrollDoc = _make_gallery_doc("test-gallery-high", "boss_rush", 97, 305419896, 84.0, 10)
+	var gallery_low: InkScrollDoc = _make_gallery_doc("test-gallery-low", "boss_rush", 80, 591911177, 61.0, 10)
+	var chapter_gallery_doc: InkScrollDoc = _make_gallery_doc("test-gallery-chapter", "chapter1", 75, 123456789, 42.0, 9)
+	InkGallery.collect(gallery_high)
+	InkGallery.collect(gallery_low)
+	InkGallery.collect(chapter_gallery_doc)
+	arena.session._change(Page.TITLE)
+	await _frames(35)
+	menu.selected = 0
+	for _i in range(9):
+		_key(KEY_DOWN)
+	_check(menu.page == Page.TITLE and menu.selected == 9, "Title focus reaches Ink Gallery at index 9")
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(
+		menu.page == Page.INK_GALLERY and menu.gallery_bucket == 0 and menu.gallery_bucket_key() == "boss_rush"
+		and menu.gallery_docs.size() == 2 and menu.gallery_skipped == 0 and menu.gallery_index == 0
+		and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-high",
+		"Enter at title index 9 opens Ink Gallery on the default boss_rush bucket with both seeded scrolls"
+	)
+	_key(KEY_RIGHT)
+	_check(menu.gallery_index == 1 and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-low", "Right arrow steps to the next gallery scroll")
+	_key(KEY_RIGHT)
+	_check(menu.gallery_index == 0 and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-high", "Right arrow wraps gallery scrolls back to the first entry")
+	_key(KEY_LEFT)
+	_check(menu.gallery_index == 1 and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-low", "Left arrow wraps gallery scrolls to the last entry")
+	_key(KEY_D)
+	_check(menu.gallery_index == 0 and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-high", "D key steps gallery scrolls forward")
+	_key(KEY_A)
+	_check(menu.gallery_index == 1 and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-low", "A key steps gallery scrolls backward")
+	_key(KEY_LEFT)
+	_key(KEY_DOWN)
+	_check(
+		menu.page == Page.INK_GALLERY and menu.gallery_bucket == 1 and menu.gallery_bucket_key() == "boss_0"
+		and menu.gallery_docs.is_empty() and menu.gallery_doc == null
+		and not String(ArenaMenu.GALLERY_EMPTY_GUIDES[menu.gallery_bucket]).is_empty(),
+		"Down arrow switches to the empty boss_0 bucket with a non-empty empty-guide"
+	)
+	_key(KEY_RIGHT)
+	_check(menu.gallery_note == "此桶暂无藏卷", "Stepping entries in an empty bucket shows the no-scroll prompt")
+	_key(KEY_S)
+	_check(menu.gallery_bucket == 2 and menu.gallery_bucket_key() == "boss_1", "S key switches gallery buckets downward")
+	_key(KEY_W)
+	_check(menu.gallery_bucket == 1 and menu.gallery_bucket_key() == "boss_0", "W key switches gallery buckets upward")
+	_key(KEY_UP)
+	_check(menu.gallery_bucket == 0 and menu.gallery_docs.size() == 2, "Up arrow returns to the boss_rush bucket")
+	_key(KEY_UP)
+	_check(
+		menu.gallery_bucket == InkShareCode.BUCKETS.size() - 1 and menu.gallery_bucket_key() == InkShareCode.PRACTICE_KEY
+		and menu.gallery_docs.is_empty() and menu.gallery_doc == null,
+		"Up arrow wraps to the practice pseudo-bucket with no archived scrolls"
+	)
+	_key(KEY_RIGHT)
+	_check(menu.gallery_note == "此桶暂无藏卷", "Practice pseudo-bucket entry stepping shows the no-scroll prompt")
+	_key(KEY_ENTER)
+	_check(menu.gallery_note.contains("自由演武不入藏"), "Sharing from the practice pseudo-bucket refuses with the practice note")
+	_key(KEY_DOWN)
+	_check(menu.gallery_bucket == 0 and menu.gallery_docs.size() == 2 and menu.gallery_index == 0, "Down arrow wraps from the practice pseudo-bucket back to boss_rush")
+	var gallery_cache: Dictionary = InkGallery._cache
+	var raw_stored: Variant = gallery_cache.get("boss_rush", [])
+	var raw_entries: Array = []
+	if raw_stored is Array:
+		raw_entries = (raw_stored as Array).duplicate(true)
+	var bad_empty: Dictionary = {"doc_id": "", "title": "坏卷", "victory": true, "gallery_key": "boss_rush", "score": 10, "grade": 0, "mode_id": 10, "seed": 7, "elapsed": 1.0, "schema_version": 1}
+	raw_entries.append(bad_empty)
+	raw_entries.append("broken-entry")
+	gallery_cache["boss_rush"] = raw_entries
+	menu.load_gallery_bucket()
+	_check(menu.page == Page.INK_GALLERY and menu.gallery_docs.size() == 2 and menu.gallery_skipped >= 2, "Ink Gallery still opens after injecting an empty-doc_id entry and a non-dictionary entry, counting both as skipped")
+	_key(KEY_ENTER)
+	await _frames(1)
+	var share_doc: InkScrollDoc = menu.gallery_doc
+	var code_text: String = String(menu.gallery_note.split(" ")[0])
+	var decoded_share: Dictionary = InkShareCode.decode(code_text)
+	_check(
+		share_doc != null and menu.gallery_note.begins_with("MX1-")
+		and bool(decoded_share.get("ok", false)) and String(decoded_share.get("bucket_key", "")) == "boss_rush"
+		and int(decoded_share.get("seed", -1)) == share_doc.seed and int(decoded_share.get("rank", -1)) == menu.gallery_index + 1
+		and int(decoded_share.get("score", -1)) == share_doc.score,
+		"Gallery share note starts with MX1- and decodes to the current scroll seed, rank and score"
+	)
+	_click_pos(menu._origin() + menu._gallery_next_rect().get_center())
+	await _frames(1)
+	_check(menu.gallery_index == 1 and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-low", "Clicking the gallery next button steps to the next scroll")
+	_key(KEY_LEFT)
+	_key(KEY_P)
+	await _frames(4)
+	_check(menu.page == Page.INK_GALLERY and menu.gallery_note.contains("导出未完成"), "Headless P export in the gallery fails cleanly without leaving the page")
+	_key(KEY_K)
+	_check(menu.gallery_note.contains("剪贴板不可用"), "Headless K verify reports the clipboard as unavailable")
+	for _i in range(4):
+		_key(KEY_DOWN)
+	_check(
+		menu.gallery_bucket == 4 and menu.gallery_bucket_key() == "chapter1" and menu.gallery_docs.size() == 1
+		and menu.gallery_doc != null and menu.gallery_doc.doc_id == "test-gallery-chapter",
+		"Down arrow switches to the chapter1 bucket with its seeded scroll"
+	)
+	_key(KEY_ESCAPE)
+	_check(menu.page == Page.TITLE and menu.selected == 9, "Esc returns from Ink Gallery to Title at index 9")
+	_key(KEY_ENTER)
+	await _frames(2)
+	_check(menu.page == Page.INK_GALLERY and menu.gallery_bucket == 4 and menu.gallery_docs.size() == 1, "Reopening Ink Gallery restores the last bucket")
+	_key(KEY_ESCAPE)
+	_check(menu.page == Page.TITLE and menu.selected == 9, "Esc returns to Title at index 9 after the restored-bucket check")
+	_key(KEY_DOWN)
+	_check(menu.selected == 10, "Title focus reaches Quit at index 10")
+	_key(KEY_ENTER)
+	_check(menu.page == Page.QUIT, "Enter at title index 10 opens the Quit page")
+	_key(KEY_ESCAPE)
+	_check(menu.page == Page.TITLE and menu.selected == 10, "Esc from Quit returns to Title still focused at index 10")
+	InkGallery.reset_for_tests()
+
+
 func _click_pos(pos: Vector2) -> void:
 	var click := InputEventMouseButton.new()
 	click.position = pos
@@ -560,7 +816,7 @@ func _test_settings_system(arena: CombatArena) -> void:
 	# 2. Title (index 8, after 临帖 at 4, Atlas at 5) and Pause (index 4) entry, 3 tabs, keyboard & mouse controls, clean return
 	arena.session._change(Page.TITLE)
 	await _frames(35)
-	_check(menu.page == Page.TITLE and menu.options.size() == 10 and menu.options[4][1] == "trial_select" and menu.options[5][1] == "map_select" and menu.options[7][1] == "workshop" and menu.options[8][1] == "settings" and menu.options[9][1] == "quit", "Title places 临帖 at index 4, Atlas at index 5, Workshop at 7, Settings at 8 and Quit at 9")
+	_check(menu.page == Page.TITLE and menu.options.size() == 11 and menu.options[4][1] == "trial_select" and menu.options[5][1] == "map_select" and menu.options[7][1] == "workshop" and menu.options[8][1] == "settings" and menu.options[9][1] == "ink_gallery" and menu.options[10][1] == "quit", "Title places 临帖 at index 4, Atlas at index 5, Workshop at 7, Settings at 8, Ink Gallery at 9 and Quit at 10")
 	for _i in range(8):
 		_key(KEY_DOWN)
 	_key(KEY_ENTER)
@@ -732,6 +988,148 @@ func _test_settings_system(arena: CombatArena) -> void:
 	var ttl_14 := arena.player.input_buffer.default_ttl_frames
 	_check(ttl_6 == 6 and ttl_10 == 10 and ttl_14 == 14, "Input buffer presets update player.input_buffer.default_ttl_frames live across 6, 10, and 14")
 
+	# 6. Wave 2 boundaries: keybind blacklist/secondary keys, BGM auto row,
+	# pause clears the input buffer, and save clamp/version-gate behavior.
+	SettingsManager.reset_for_tests()
+	var bind_before := SettingsManager.get_bound_key(&"attack_light")
+	var blacklist_ok := true
+	for bad_key in [KEY_C, KEY_R, KEY_H, KEY_M, KEY_P, KEY_V, KEY_1, KEY_9, KEY_F1, KEY_BRACKETLEFT]:
+		if SettingsManager.rebind_action(&"attack_light", bad_key):
+			blacklist_ok = false
+	blacklist_ok = blacklist_ok and SettingsManager.get_bound_key(&"attack_light") == bind_before
+	_check(blacklist_ok, "Keybind blacklist rejects C/R/H/M/P/V, 1-9, F-keys and brackets without changing the bound key")
+	var secondary_ok := (
+		not SettingsManager.rebind_action(&"move_left", KEY_W)
+		and SettingsManager.find_secondary_action_for_key(KEY_W, &"move_left") == &"aim_up"
+		and SettingsManager.find_secondary_action_for_key(KEY_SHIFT, &"attack_light") == &"dash"
+		and SettingsManager.rebind_action(&"dash", KEY_SHIFT)
+		and SettingsManager.get_bound_key(&"dash") == KEY_SHIFT
+	)
+	_check(secondary_ok, "Secondary/aim keys reject primary claims (move_left <- W) while dash may bind Shift")
+	arena.bgm_player.clear_manual_override()
+	arena.bgm_player.play_track(&"title_bamboo")
+	for _i in range(3): # Cycle Settings tabs until Audio tab 0 is focused (row resets to 0).
+		if menu.settings_tab == 0:
+			break
+		_key(KEY_TAB)
+	for _i in range(4):
+		_key(KEY_DOWN) # Row 4 = 配乐自动编排 (audio tab now has 5 rows)
+	_key(KEY_ENTER)
+	_check(
+		menu.settings_tab == 0 and menu.settings_row == 4 and menu.settings_row_count() == 5
+		and arena.bgm_player.manual_override,
+		"Settings audio row 4 exists (5 rows) and Enter locks the current BGM track manually"
+	)
+	_key(KEY_ENTER)
+	_check(
+		not arena.bgm_player.manual_override
+		and arena.bgm_player.current_track_id == &"title_bamboo"
+		and arena.bgm_player.get_context_track_id() == &"title_bamboo",
+		"Settings audio row 4 Enter again restores automatic BGM orchestration to the context track"
+	)
+	_key(KEY_ESCAPE) # Settings -> Pause
+	_key(KEY_ESCAPE) # Pause -> Battle
+	await _frames(3)
+	_check(arena.session.is_fighting(), "Resume battle for pause-buffer boundary check")
+	arena.player.input_buffer.push_action(&"attack_light", Vector2i.RIGHT, CombatDirector.physics_frame)
+	var buffered_ok := arena.player.input_buffer.has_action(&"attack_light")
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	var pause_cleared_ok := menu.page == Page.PAUSE and not arena.player.input_buffer.has_action(&"attack_light")
+	_key(KEY_ESCAPE)
+	await _frames(10)
+	_check(
+		buffered_ok and pause_cleared_ok and arena.session.is_fighting()
+		and arena.player.state == PlayerController.State.IDLE
+		and not arena.player.input_buffer.has_action(&"attack_light"),
+		"Opening pause clears the buffered attack so resuming never auto-attacks"
+	)
+	SettingsManager.deserialize_from_dict({
+		"master_volume": 1.5, "bgm_volume": -1.0, "sfx_volume": 2.0,
+		"display_mode": 99, "shake_scale": 99.0, "flash_scale": -5.0,
+		"input_buffer_frames": 999, "hitstop_scale": 5.0,
+	})
+	_check(
+		is_equal_approx(SettingsManager.master_volume, 1.0)
+		and is_equal_approx(SettingsManager.bgm_volume, 0.0)
+		and is_equal_approx(SettingsManager.sfx_volume, 1.0)
+		and SettingsManager.display_mode == 2
+		and is_equal_approx(SettingsManager.shake_scale, 1.3)
+		and is_equal_approx(SettingsManager.flash_scale, 0.35)
+		and SettingsManager.input_buffer_frames == 14
+		and is_equal_approx(SettingsManager.hitstop_scale, 1.0),
+		"Settings deserialize clamps volumes to 0..1 and snaps presets to their nearest bounds"
+	)
+	SettingsManager.deserialize_from_dict({})
+	_check(
+		is_equal_approx(SettingsManager.master_volume, 1.0)
+		and is_equal_approx(SettingsManager.bgm_volume, 0.8)
+		and is_equal_approx(SettingsManager.sfx_volume, 0.9)
+		and SettingsManager.display_mode == 0
+		and is_equal_approx(SettingsManager.shake_scale, 1.0)
+		and is_equal_approx(SettingsManager.flash_scale, 1.0)
+		and SettingsManager.input_buffer_frames == 10
+		and is_equal_approx(SettingsManager.hitstop_scale, 1.0)
+		and SettingsManager.get_bound_key(&"attack_light") == KEY_J,
+		"Settings deserialize of an empty dict falls back to every shipped default"
+	)
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.deserialize_from_dict({
+		"level": 999, "xp": -50, "skill_points": -3, "total_points_earned": -1,
+		"unlocked_nodes": ["node_flurry_1", "bogus_node"],
+		"free_keystones": ["node_flurry_4", "bogus_ks"],
+		"active_preset_id": "bogus_preset",
+		"equipped_item_id": "bogus_item", "equipped_ultimate_id": "bogus_ult",
+		"unlocked_ultimates": ["bogus_ult"],
+	})
+	_check(
+		ProgressionManager.level == ProgressionManager.MAX_LEVEL
+		and ProgressionManager.xp == 0 and ProgressionManager.skill_points == 0
+		and ProgressionManager.total_points_earned == 0
+		and ProgressionManager.unlocked_nodes.size() == 1 and ProgressionManager.is_node_unlocked(&"node_flurry_1")
+		and ProgressionManager.free_keystones.size() == 1 and ProgressionManager.has_keystone(&"node_flurry_4")
+		and ProgressionManager.active_preset_id == &"custom"
+		and ProgressionManager.equipped_item_id == &"item_tea_elixir"
+		and ProgressionManager.equipped_ultimate_id == &"ult_ronin_flash",
+		"Progression deserialize clamps level/XP/points and drops unknown nodes, keystones, preset, item and ultimate ids"
+	)
+	ProgressionManager.reset_for_tests()
+	var ledger_path := "user://test_ledger_wave2.json"
+	var ledger_file := FileAccess.open(ledger_path, FileAccess.WRITE)
+	ledger_file.store_string(JSON.stringify({"version": 99, "stage_seals": {"seal_rest_bridge": true}}))
+	ledger_file.close()
+	ChallengeLedger.enable_file_persistence_for_tests(ledger_path)
+	var ledger_gate_ok := ChallengeLedger.stage_seal_count() == 0 and not FileAccess.file_exists(ledger_path) and FileAccess.file_exists(ledger_path + ".corrupt")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ledger_path + ".corrupt"))
+	ChallengeLedger.reset_for_tests()
+	_check(ledger_gate_ok, "ChallengeLedger unsupported save version is quarantined to .corrupt and starts fresh")
+	var ledger_bad := FileAccess.open(ledger_path, FileAccess.WRITE)
+	ledger_bad.store_string("{not json")
+	ledger_bad.close()
+	ChallengeLedger.enable_file_persistence_for_tests(ledger_path)
+	var ledger_corrupt_ok := ChallengeLedger.stage_seal_count() == 0 and not FileAccess.file_exists(ledger_path) and FileAccess.file_exists(ledger_path + ".corrupt")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ledger_path + ".corrupt"))
+	ChallengeLedger.reset_for_tests()
+	_check(ledger_corrupt_ok, "ChallengeLedger unparseable save is quarantined to .corrupt and starts fresh")
+	var prog_save_path := ProgressionManager.SAVE_PATH
+	var had_prog_save := FileAccess.file_exists(prog_save_path)
+	var prog_save_bytes := FileAccess.get_file_as_bytes(prog_save_path) if had_prog_save else PackedByteArray()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(prog_save_path + ".corrupt"))
+	var prog_file := FileAccess.open(prog_save_path, FileAccess.WRITE)
+	prog_file.store_string(JSON.stringify({"version": 99, "level": 20}))
+	prog_file.close()
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.load_from_disk()
+	var prog_gate_ok := ProgressionManager.level == 1 and not FileAccess.file_exists(prog_save_path) and FileAccess.file_exists(prog_save_path + ".corrupt")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(prog_save_path + ".corrupt"))
+	if had_prog_save:
+		var prog_restore := FileAccess.open(prog_save_path, FileAccess.WRITE)
+		if prog_restore != null:
+			prog_restore.store_buffer(prog_save_bytes)
+			prog_restore.close()
+	ProgressionManager.reset_for_tests()
+	_check(prog_gate_ok, "Progression unsupported save version is quarantined to .corrupt and defaults are kept")
+
 	SettingsManager.reset_for_tests()
 	SettingsManager.apply_all(arena)
 
@@ -851,12 +1249,16 @@ func _test_skill_tree_and_presets(arena: CombatArena) -> void:
 	ProgressionManager.reset_for_tests()
 	ProgressionManager.enforce_skill_tree = true
 	ProgressionManager.grant_xp(780) # 80+100+120+140+160+180 => Lv.7, 6 pts
-	ProgressionManager.apply_build_preset(&"preset_mountain_breaker")
+	var partial_res := ProgressionManager.apply_build_preset(&"preset_mountain_breaker")
 	var partial_ok := (
 		ProgressionManager.get_unlocked_node_count() == 4
 		and ProgressionManager.skill_points == 0
 		and ProgressionManager.has_keystone(&"node_breaker_4")
 		and not ProgressionManager.has_keystone(&"node_flurry_4")
+		and not bool(partial_res.get("fully_applied", true))
+		and StringName(partial_res.get("preset_id", &"")) == &"custom"
+		and StringName(partial_res.get("requested_preset_id", &"")) == &"preset_mountain_breaker"
+		and int(partial_res.get("unlocked_count", -1)) == 4
 	)
 	_check(chapter_presets_ok and partial_ok, "All 3 Build Presets respec and unlock ordered branch nodes in Chapter 1 (full 12pt and partial 6pt)")
 

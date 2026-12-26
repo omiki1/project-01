@@ -74,6 +74,7 @@ func _restore_config() -> void:
 
 
 func _run() -> void:
+	seed(20261226) # Fixed seed: storm/weather randomness stays reproducible run-to-run.
 	_backup_config()
 	ChallengeLedger.reset_for_tests()
 	_test_registry()
@@ -140,6 +141,28 @@ func _test_persistence() -> void:
 	ArenaMapLibrary.ensure_loaded()
 	_check(ArenaMapLibrary.get_selected_id() == &"emberfall", "Persisted battlefield choice survives a simulated relaunch")
 	_check(not ArenaMapLibrary.select_map(&"no_such_theme") and ArenaMapLibrary.get_selected_id() == &"emberfall", "Rejected selection preserves the persisted choice")
+	# Unknown map id hand-edited into the cfg falls back to the default map on reload.
+	var bad_cfg := ConfigFile.new()
+	bad_cfg.set_value(ArenaMapLibrary.CONFIG_SECTION, ArenaMapLibrary.CONFIG_KEY, "no_such_theme")
+	bad_cfg.save(_cfg_path)
+	ArenaMapLibrary.selected_id = &"emberfall"
+	ArenaMapLibrary._loaded = false
+	ArenaMapLibrary.ensure_loaded()
+	_check(ArenaMapLibrary.get_selected_id() == ArenaMapLibrary.DEFAULT_MAP_ID, "Unknown map id in cfg falls back to default Moonlit Lake on reload")
+	# Unreadable cfg is quarantined to .corrupt instead of being silently overwritten.
+	var garbage := FileAccess.open(_cfg_path, FileAccess.WRITE)
+	garbage.store_string("[battlefield]\nselected_map=\"unterminated")
+	garbage.close()
+	ArenaMapLibrary.selected_id = &"mistveil"
+	ArenaMapLibrary._loaded = false
+	ArenaMapLibrary.ensure_loaded()
+	_check(
+		ArenaMapLibrary.get_selected_id() == ArenaMapLibrary.DEFAULT_MAP_ID
+		and not FileAccess.file_exists(_cfg_path)
+		and FileAccess.file_exists(_cfg_path + ".corrupt"),
+		"Corrupt battlefield cfg is quarantined to .corrupt and reload falls back to Moonlit Lake"
+	)
+	DirAccess.remove_absolute(_cfg_path + ".corrupt")
 	# Keep the rest of the suite and real user profiles free from test writes.
 	ArenaMapLibrary.reset_for_tests()
 	_check(ArenaMapLibrary.get_selected_id() == &"moonlake", "Test reset restores the default without touching saved profiles")
@@ -166,8 +189,8 @@ func _test_title_and_pause_ui() -> void:
 	var backdrop := grid.map_backdrop
 
 	_check(tree.paused and menu.page == Page.TITLE, "Title opens paused with original menu flow")
-	_check(menu.options.size() == 10 and menu.options[4][1] == "trial_select" and menu.options[5][1] == "map_select", "Title menu adds 临帖 at index 4 and keeps 战场舆图 at index 5")
-	_check(menu.options[0][1] == "challenge" and menu.options[2][1] == "chapter" and menu.options[3][1] == "boss_select" and menu.options[6][1] == "scroll" and menu.options[7][1] == "workshop" and menu.options[8][1] == "settings" and menu.options[9][1] == "quit", "Existing title actions and latest Settings/Quit actions keep their relative order after 临帖 insertion")
+	_check(menu.options.size() == 11 and menu.options[4][1] == "trial_select" and menu.options[5][1] == "map_select", "Title menu adds 临帖 at index 4 and keeps 战场舆图 at index 5")
+	_check(menu.options[0][1] == "challenge" and menu.options[2][1] == "chapter" and menu.options[3][1] == "boss_select" and menu.options[6][1] == "scroll" and menu.options[7][1] == "workshop" and menu.options[8][1] == "settings" and menu.options[9][1] == "ink_gallery" and menu.options[10][1] == "quit", "Existing title actions and latest Settings/Ink Gallery/Quit actions keep their relative order after 临帖 insertion")
 
 	# Open the atlas by keyboard exactly as a player would.
 	for _i in range(5):
