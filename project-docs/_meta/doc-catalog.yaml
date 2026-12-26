@@ -380,3 +380,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-26"
+
+  - id: report-wave13-combat-level-roadmap-acceptance-20261226
+    title: Wave 13 战斗与关卡路线图验收报告
+    type: report
+    topic: wave13-combat-level-roadmap-acceptance
+    path: project-docs/reports/2026-12-26-Wave13战斗与关卡路线图验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-26"
