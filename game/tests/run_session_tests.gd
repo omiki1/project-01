@@ -223,6 +223,7 @@ func _run() -> void:
 	await _test_settings_system(arena)
 	await _test_skill_tree_and_presets(arena)
 	await _test_wave12_session_additions(arena)
+	await _test_chapter2_skeleton(arena)
 	print("Session checks: %d passed, %d failed" % [checks - failures, failures])
 	tree.quit(1 if failures else 0)
 
@@ -1681,3 +1682,83 @@ func _test_wave12_session_additions(arena: CombatArena) -> void:
 	SettingsManager.apply_all(arena)
 	ProgressionManager.reset_for_tests()
 	session.wave = 1
+
+
+func _test_chapter2_skeleton(arena: CombatArena) -> void:
+	var session := arena.session
+	var menu := session.menu
+	var actor := arena.player
+	ProgressionManager.reset_for_tests()
+	InkGallery.reset_for_tests()
+	if menu.page != Page.TITLE:
+		session._change(Page.TITLE)
+		await _frames(35)
+	_check(
+		ArenaMenu.MAIN.size() == 11 and ArenaMenu.MAIN[2][0] == "月湖残亭" and ArenaMenu.MAIN[2][1] == "chapter"
+		and InkShareCode.BUCKETS.size() == 12,
+		"W13-4 compatibility invariants: ArenaMenu.MAIN (11 items, idx 2 chapter) and InkShareCode.BUCKETS (12) intact"
+	)
+	menu.selected = 2
+	menu.queue_redraw()
+	_key(KEY_RIGHT)
+	_check(
+		menu.selected_chapter_id == &"chapter2" and menu.options[2][0] == "霜烬古驿 · 二章"
+		and ArenaMenu.MAIN[2][0] == "月湖残亭",
+		"W13-4 Title Right on index 2 selects chapter2 without mutating ArenaMenu.MAIN"
+	)
+	_key(KEY_ENTER)
+	await _frames(35)
+	_check(
+		session.is_fighting() and arena.chapter_active and arena.active_chapter_id == &"chapter2"
+		and arena.chapter_rooms.size() == 5 and arena.chapter_room_index == 0
+		and menu.room_banner_title == "第 1 关 · 霜烬驿门",
+		"W13-4 Title Enter launches Chapter 2 Stage 1 (霜烬驿门, 5 rooms)"
+	)
+	actor.global_position = Vector2(arena.current_room.exit_x + 16.0, CombatArena.FLOOR_Y)
+	await _frames(36)
+	_check(
+		session.is_fighting() and arena.active_chapter_id == &"chapter2"
+		and arena.chapter_room_index == 1 and menu.room_banner_title == "第 2 关 · 残垣马厩",
+		"W13-4 Ink-wipe transitions cleanly from Chapter 2 Stage 1 into Stage 2 (残垣马厩)"
+	)
+	# Jump to Chapter 2 Stage 5 final boss skeleton, clear vanguard + Warden boss
+	var lethal := HitEffectData.new()
+	lethal.damage = 9999
+	lethal.poise_damage = 500
+	arena.load_chapter_room(4, false)
+	actor.position.x = -190.0
+	await _frames(3)
+	for enemy in arena.enemy_container.get_children():
+		enemy.receive_hit(lethal, 1, &"flash_counter")
+	await _frames(96)
+	var boss := arena.enemy_container.get_child(0) as ChapterBoss
+	_check(
+		boss != null and boss.kind == ChapterBoss.Kind.WARDEN and arena.room_locked and not arena.room_cleared,
+		"W13-4 Chapter 2 Stage 5 spawns Warden skeleton boss after vanguard wave"
+	)
+	if boss != null:
+		boss.receive_hit(lethal, 1, &"flash_counter")
+		await _frames(5)
+	_check(
+		arena.room_cleared and ProgressionManager.chapter2_cleared and not ProgressionManager.chapter1_cleared
+		and menu.page == Page.FINISH,
+		"W13-4 Clearing Chapter 2 Stage 5 marks chapter2_cleared without setting chapter1_cleared"
+	)
+	_key(KEY_ENTER)
+	await _frames(35)
+	_check(
+		menu.page == Page.RESULT and menu.outcome == "胜利"
+		and menu.options[0][0] == "重闯二章" and menu.options[1][1] == "chapter1"
+		and menu.ink_doc != null and menu.ink_doc.gallery_key == "" and menu.ink_doc.title.contains("霜烬古驿"),
+		"W13-4 Chapter 2 victory result offers 重闯二章 & chapter1 switch with unbucketed Frost-Ash scroll"
+	)
+	_key(KEY_ESCAPE)
+	await _frames(35)
+	menu.selected = 2
+	_key(KEY_LEFT)
+	_check(
+		menu.page == Page.TITLE and menu.selected_chapter_id == &"chapter1" and menu.options[2][0] == "月湖残亭",
+		"W13-4 Title Left on index 2 toggles selected_chapter_id cleanly back to chapter1"
+	)
+	ProgressionManager.reset_for_tests()
+	InkGallery.reset_for_tests()

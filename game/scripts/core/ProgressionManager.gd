@@ -370,6 +370,7 @@ static var equipped_ultimate_id: StringName = &"ult_ronin_flash"
 static var unlocked_ultimates: Dictionary = {&"ult_ronin_flash": true}
 static var defeated_bosses: Dictionary = {}
 static var chapter1_cleared: bool = false
+static var chapter2_cleared: bool = false
 
 static var _move_to_node_cache: Dictionary = {}
 static var _warned_unknown_moves: Dictionary = {}
@@ -412,6 +413,7 @@ static func _init_default_state() -> void:
 	unlocked_ultimates = {&"ult_ronin_flash": true}
 	defeated_bosses = {}
 	chapter1_cleared = false
+	chapter2_cleared = false
 	_warned_unknown_moves.clear()
 
 
@@ -941,6 +943,12 @@ static func mark_chapter1_cleared() -> void:
 	save_to_disk()
 
 
+static func mark_chapter2_cleared() -> void:
+	ensure_loaded()
+	chapter2_cleared = true
+	save_to_disk()
+
+
 static func snapshot_for_checkpoint() -> Dictionary:
 	ensure_loaded()
 	return {
@@ -958,6 +966,7 @@ static func snapshot_for_checkpoint() -> Dictionary:
 		"unlocked_ultimates": unlocked_ultimates.duplicate(true),
 		"defeated_bosses": defeated_bosses.duplicate(true),
 		"chapter1_cleared": chapter1_cleared,
+		"chapter2_cleared": chapter2_cleared,
 	}
 
 
@@ -980,6 +989,7 @@ static func snapshot_full_state() -> Dictionary:
 		"unlocked_ultimates": unlocked_ultimates.duplicate(true),
 		"defeated_bosses": defeated_bosses.duplicate(true),
 		"chapter1_cleared": chapter1_cleared,
+		"chapter2_cleared": chapter2_cleared,
 		"enforce_skill_tree": enforce_skill_tree,
 	}
 
@@ -1025,6 +1035,7 @@ static func restore_full_state(snap: Dictionary) -> void:
 				unlocked_ultimates[uid] = true
 	defeated_bosses = (snap.get("defeated_bosses", {}) as Dictionary).duplicate(true)
 	chapter1_cleared = bool(snap.get("chapter1_cleared", false))
+	chapter2_cleared = bool(snap.get("chapter2_cleared", false))
 	if snap.has("enforce_skill_tree"):
 		enforce_skill_tree = bool(snap["enforce_skill_tree"])
 	var wanted_item := StringName(String(snap.get("equipped_item_id", "item_tea_elixir")))
@@ -1080,6 +1091,8 @@ static func restore_from_checkpoint(snap: Dictionary) -> void:
 			equipped_ultimate_id = &"ult_ronin_flash"
 	if snap.has("chapter1_cleared"):
 		chapter1_cleared = bool(snap["chapter1_cleared"])
+	if snap.has("chapter2_cleared"):
+		chapter2_cleared = bool(snap["chapter2_cleared"])
 	# Keep disk in sync with the rolled-back memory state (save_to_disk still
 	# respects test mode, trial suspension, and headless runs).
 	save_to_disk()
@@ -1114,6 +1127,7 @@ static func serialize_to_dict() -> Dictionary:
 		"equipped_ultimate_id": String(equipped_ultimate_id),
 		"unlocked_ultimates": ults_list,
 		"chapter1_cleared": chapter1_cleared,
+		"chapter2_cleared": chapter2_cleared,
 	}
 
 
@@ -1153,6 +1167,7 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 	if eu in ULTIMATE_ORDER and unlocked_ultimates.has(eu):
 		equipped_ultimate_id = eu
 	chapter1_cleared = bool(d.get("chapter1_cleared", false))
+	chapter2_cleared = bool(d.get("chapter2_cleared", false))
 
 
 static func save_to_disk() -> void:

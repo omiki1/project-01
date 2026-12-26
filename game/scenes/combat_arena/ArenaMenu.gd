@@ -98,6 +98,7 @@ var trial_earned_seals: Array[StringName] = []
 var trial_new_seals: Array[StringName] = []
 var training_progress: Dictionary = {}
 var training_id_view: StringName = &""
+var selected_chapter_id: StringName = ChapterLibrary.DEFAULT_CHAPTER_ID
 
 
 func _ready() -> void:
@@ -148,6 +149,15 @@ func set_ink_document(doc: InkScrollDoc, rank: int = 0) -> void:
 		scroll_preview.set_model(doc)
 
 
+func _chapter_option_label() -> String:
+	return "霜烬古驿 · 二章" if selected_chapter_id == &"chapter2" else "月湖残亭"
+
+
+func sync_title_chapter_option() -> void:
+	if page == Page.TITLE and options.size() > 2 and options[2] is Array and options[2].size() >= 2 and String(options[2][1]) == "chapter":
+		options[2][0] = _chapter_option_label()
+
+
 func open(next: Page, index: int, mode: int) -> void:
 	page = next
 	_mode = mode
@@ -155,7 +165,9 @@ func open(next: Page, index: int, mode: int) -> void:
 	options = []
 	match page:
 		Page.TITLE:
-			options = MAIN
+			for item in MAIN:
+				options.append(item.duplicate())
+			sync_title_chapter_option()
 		Page.MODES:
 			for i in [1, 2, 3, 4, 6, 7, 8]:
 				options.append([MODES[i], str(i)])
@@ -220,9 +232,19 @@ func open(next: Page, index: int, mode: int) -> void:
 		Page.RESULT:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
 			if mode == 9:
-				options[0][0] = "重闯首章" if outcome == "胜利" else retry_label
-				if outcome == "胜利":
-					options[1] = ["首章 Boss Rush", "boss_rush"]
+				if selected_chapter_id == &"chapter2":
+					options[0][0] = "重闯二章" if outcome == "胜利" else retry_label
+					if outcome == "胜利":
+						options[1] = ["返回首章 · 月湖残亭", "chapter1"]
+				else:
+					options[0][0] = "重闯首章" if outcome == "胜利" else retry_label
+					if outcome == "胜利":
+						options = [
+							["重闯首章", "retry"],
+							["首章 Boss Rush", "boss_rush"],
+							["二章 · 霜烬古驿", "chapter2"],
+							["返回主菜单", "title"],
+						]
 			elif mode >= 10 and mode <= 13:
 				options[0][0] = ("重开三圣" if outcome == "胜利" else "重试当前首领") if mode == 10 else "再战此圣"
 				options[1] = ["选择首领", "boss_select"]
@@ -403,7 +425,10 @@ func _option_rect(i: int) -> Rect2:
 		Page.MAP_SELECT: return _map_card_rect(i)
 		Page.TRIAL_SELECT: return Rect2(94, 236 + i * 58, 430, 50)
 		Page.TRAINING_SELECT: return Rect2(94, 198 + i * 29, 430, 27)
-		Page.RESULT: return Rect2(72 + i * 177, 494, 164, 50)
+		Page.RESULT:
+			if options.size() > 3:
+				return Rect2(72 + i * 136, 494, 128, 50)
+			return Rect2(72 + i * 177, 494, 164, 50)
 		Page.QUIT: return Rect2(480, 325 + i * 70, 320, 56)
 		_: return Rect2(480, 212 + i * 50, 320, 44)
 
@@ -1051,6 +1076,8 @@ func _draw() -> void:
 		Page.PAUSE:
 			_text("暂 停", 640, 146, 58, IVORY, _title, true)
 			var pause_label: String = MODES[_mode] if _mode >= 0 and _mode < MODES.size() else ""
+			if _mode == 9:
+				pause_label = String(ChapterLibrary.get_chapter(selected_chapter_id).get("short_title", pause_label))
 			if not training_id_view.is_empty():
 				var tdef: Dictionary = TrainingLibrary.get_move(training_id_view)
 				pause_label = "拆招谱 · %s" % String(tdef.get("title", "单招"))
@@ -1095,7 +1122,10 @@ func _draw() -> void:
 	if not options.is_empty():
 		var hint := "方向键  选择       A  确认       B  返回" if pad else "↑  ↓   选择       Enter   确认       Esc   返回"
 		if page == Page.TITLE:
-			hint = "方向键  选择       A  确认" if pad else "↑  ↓   选择       Enter   确认"
+			if selected < options.size() and String(options[selected][1]) == "chapter":
+				hint = "方向键  选择 / 切章       A  确认" if pad else "↑  ↓   选择       ←  →   切换章节       Enter   确认"
+			else:
+				hint = "方向键  选择       A  确认" if pad else "↑  ↓   选择       Enter   确认"
 		elif page == Page.BOSS_RUSH:
 			hint = "方向键  选择   A 确认   B 返回" if pad else "↑  ↓   选择       Enter   确认       Esc   返回"
 		elif page == Page.RESULT:
@@ -1320,12 +1350,14 @@ func _draw_option(i: int) -> void:
 	else:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.75, 0.78, 0.88, 0.62))
 	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.TRIAL_SELECT, Page.TRAINING_SELECT]
-	var font_size := 20 if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if page in [Page.MODES, Page.TRIAL_SELECT] else (19 if page == Page.TRAINING_SELECT else 24))))
+	var font_size := (15 if options.size() > 3 else 20) if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if page in [Page.MODES, Page.TRIAL_SELECT] else (19 if page == Page.TRAINING_SELECT else 24))))
 	var x := left + 54 if title_option else center.x
 	var opt_tint: Color = IVORY if focus else Color("d8dde4")
 	if _training_option_locked(i):
 		opt_tint = Color("7d8b9b")
 	_text(options[i][0], x, y + 9, font_size, opt_tint, _title, not title_option)
+	if page == Page.TITLE and focus and String(options[i][1]) == "chapter":
+		_text("◀ ▶ 切换章节", rect.end.x + 14.0, y + 6.0, 14, GOLD, _body)
 
 
 func _duration() -> String:
@@ -1340,7 +1372,10 @@ func _draw_record() -> void:
 	elif _mode == 5:
 		label += "    ·    已过 %d / 3 波" % cleared
 	elif _mode == 9:
-		label += "    ·    击败首领 %d / 3" % bosses
+		if selected_chapter_id == &"chapter2":
+			label = "霜烬古驿 · 二章骨架    ·    击败首领 %d / 1" % bosses
+		else:
+			label += "    ·    击败首领 %d / 3" % bosses
 	elif _mode == 10:
 		label += "    ·    已破 %d / 3 圣" % bosses
 	elif _mode >= 11 and _mode <= 13:

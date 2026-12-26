@@ -63,7 +63,8 @@ var _gauntlet_active: bool = false
 var _gauntlet_stage: int = 0
 var _gauntlet_transition_sec: float = 0.0
 
-# Chapter 1 《月湖残亭》 15-stage linear campaign state
+# Campaign chapter state (Chapter 1: 15 stages, Chapter 2 skeleton: 5 stages)
+var active_chapter_id: StringName = ChapterLibrary.DEFAULT_CHAPTER_ID
 var chapter_active: bool = false
 var chapter_rooms: Array[CombatRoomData] = []
 var chapter_room_index: int = 0
@@ -115,7 +116,7 @@ var _training_prev_boss_state: int = -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	chapter_rooms = CombatRoomData.build_chapter1_rooms()
+	chapter_rooms = ChapterLibrary.build_rooms(active_chapter_id)
 
 	world_bounds = Node2D.new()
 	world_bounds.name = "WorldBounds"
@@ -1083,8 +1084,12 @@ func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
 					projectile.queue_free()
 				_set_room_gates_locked(false)
 				if current_room.is_boss_room or chapter_room_index >= chapter_rooms.size() - 1:
-					ProgressionManager.mark_chapter1_cleared()
-					CombatDirector.wave_status_changed.emit("月湖残亭 · 全 15 关通关!", "归鞘结算 · 首章 Boss Rush 线性升压试炼已就绪", Color(1.0, 0.86, 0.36))
+					if active_chapter_id == &"chapter2":
+						ProgressionManager.mark_chapter2_cleared()
+						CombatDirector.wave_status_changed.emit("霜烬古驿 · 五关骨架通关!", "归鞘结算 · 二章骨架试锋完成", Color(0.68, 0.90, 1.0))
+					else:
+						ProgressionManager.mark_chapter1_cleared()
+						CombatDirector.wave_status_changed.emit("月湖残亭 · 全 15 关通关!", "归鞘结算 · 首章 Boss Rush 线性升压试炼已就绪", Color(1.0, 0.86, 0.36))
 					encounter_won.emit(pos)
 				else:
 					wave_cleared.emit(chapter_room_index + 1)
@@ -1135,9 +1140,18 @@ func _handle_boss_rush_defeat(enemy: Node, pos: Vector2) -> void:
 	encounter_won.emit(pos)
 
 
-func start_chapter_campaign(room_idx: int = 0) -> void:
+func select_chapter(chapter_id: StringName) -> bool:
+	if not ChapterLibrary.is_valid_chapter(chapter_id):
+		return false
+	active_chapter_id = chapter_id
+	chapter_rooms = ChapterLibrary.build_rooms(chapter_id)
+	return true
+
+
+func start_chapter_campaign(room_idx: int = 0, chapter_id: StringName = ChapterLibrary.DEFAULT_CHAPTER_ID) -> void:
 	if trial_active:
 		return
+	select_chapter(chapter_id)
 	_current_wave = 9
 	_gauntlet_active = false
 	_gauntlet_transition_sec = 0.0
@@ -1988,8 +2002,10 @@ func _spawn_fire(x: float, allegiance: int, z: float = 0.0, width: float = 156.0
 	CombatDirector.hazard_zone_spawned.emit(hz.global_position, hz.zone_width, float(duration_frames) / 60.0)
 
 
-func retry_chapter(room_index: int, boss_wave: int, hp: int) -> void:
+func retry_chapter(room_index: int, boss_wave: int, hp: int, chapter_id: StringName = &"") -> void:
 	CombatDirector.reset_arena_state()
+	var target_chapter := chapter_id if chapter_id != &"" else active_chapter_id
+	select_chapter(target_chapter)
 	load_chapter_room(room_index, false)
 	player.runtime.hp = hp
 	if boss_wave >= 0:
@@ -2198,7 +2214,7 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyC
 	return enemy
 
 
-func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
+func reset_arena(wave_id: int = 0, update_bgm: bool = true, chapter_id: StringName = ChapterLibrary.DEFAULT_CHAPTER_ID) -> void:
 	_clear_training_state()
 	if wave_id >= 1 and wave_id <= BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1:
 		_current_wave = wave_id
@@ -2212,7 +2228,7 @@ func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 	_clear_container(hazard_container)
 	_clear_borrow_state()
 	if _current_wave == 9:
-		start_chapter_campaign(0)
+		start_chapter_campaign(0, chapter_id)
 	elif _current_wave == 5:
 		start_combat_gauntlet()
 	elif _current_wave >= BOSS_RUSH_MODE and _current_wave <= BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1:

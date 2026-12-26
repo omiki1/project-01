@@ -4177,5 +4177,121 @@ func _run_all() -> void:
 		"W13-2 Stage 12 mounts BRITTLE_WALL(alcove_cache) at index 2 preserving LANTERN_PILLAR(0,1)"
 	)
 
+	# W13-4: ChapterLibrary registry, Chapter 2 Frost-Ash Post 5-stage skeleton, and chapter2_cleared progression round-trip
+	_assert(
+		ChapterLibrary.DEFAULT_CHAPTER_ID == &"chapter1"
+		and ChapterLibrary.CHAPTER_ORDER == [&"chapter1", &"chapter2"]
+		and ChapterLibrary.is_valid_chapter(&"chapter1")
+		and ChapterLibrary.is_valid_chapter(&"chapter2")
+		and not ChapterLibrary.is_valid_chapter(&"chapter99"),
+		"W13-4 ChapterLibrary registers chapter1 & chapter2 and rejects unknown IDs"
+	)
+	_assert(
+		ChapterLibrary.cycle_chapter(&"chapter1", 1) == &"chapter2"
+		and ChapterLibrary.cycle_chapter(&"chapter2", 1) == &"chapter1"
+		and ChapterLibrary.cycle_chapter(&"chapter1", -1) == &"chapter2",
+		"W13-4 ChapterLibrary.cycle_chapter wraps cleanly in both directions"
+	)
+	var c1_meta := ChapterLibrary.get_chapter(&"chapter1")
+	var c2_meta := ChapterLibrary.get_chapter(&"chapter2")
+	_assert(
+		int(c1_meta.get("stage_count", 0)) == 15 and String(c1_meta.get("gallery_key", "")) == "chapter1"
+		and c1_meta.get("status", &"") == &"complete"
+		and int(c2_meta.get("stage_count", 0)) == 5 and String(c2_meta.get("gallery_key", "")) == ""
+		and c2_meta.get("status", &"") == &"skeleton"
+		and ChapterLibrary.build_rooms(&"chapter1").size() == 15
+		and ChapterLibrary.build_rooms(&"chapter2").size() == 5,
+		"W13-4 ChapterLibrary metadata and build_rooms match Chapter 1 (15) and Chapter 2 skeleton (5)"
+	)
+	var c1_for_disjoint := CombatRoomData.build_chapter1_rooms()
+	var c2_rooms := CombatRoomData.build_chapter2_rooms()
+	var c1_rids: Dictionary = {}
+	var c1_sids: Dictionary = {}
+	for r1: CombatRoomData in c1_for_disjoint:
+		c1_rids[r1.room_id] = true
+		if r1.seal_id != &"":
+			c1_sids[r1.seal_id] = true
+	var c2_rids: Dictionary = {}
+	var c2_sids: Dictionary = {}
+	var c2_ids_ok := c2_rooms.size() == 5
+	var c2_max_mobs := 0
+	var c2_combat_waves := 0
+	for idx_c2 in range(c2_rooms.size()):
+		var r2: CombatRoomData = c2_rooms[idx_c2]
+		if r2.room_index != idx_c2 or not String(r2.room_id).begins_with("c2_") or c1_rids.has(r2.room_id) or c2_rids.has(r2.room_id):
+			c2_ids_ok = false
+		c2_rids[r2.room_id] = true
+		if r2.seal_id != &"":
+			if not String(r2.seal_id).begins_with("c2_") or c1_sids.has(r2.seal_id) or c2_sids.has(r2.seal_id):
+				c2_ids_ok = false
+			c2_sids[r2.seal_id] = true
+		for w2: Dictionary in r2.waves:
+			if w2.has("boss"):
+				continue
+			var el2: Array = w2.get("enemies", [])
+			c2_combat_waves += 1
+			c2_max_mobs = maxi(c2_max_mobs, el2.size())
+			if el2.is_empty():
+				c2_ids_ok = false
+	var c2_s4_has_l2 := false
+	for p2: Dictionary in c2_rooms[3].platforms:
+		if int(p2.get("tier", 1)) == 2:
+			c2_s4_has_l2 = true
+	_assert(
+		c2_ids_ok and c2_rids.size() == 5 and c2_sids.size() == 4 and c2_combat_waves == 5 and c2_max_mobs <= 4,
+		"W13-4 Chapter 2 5-stage IDs/seals are unique & disjoint from Chapter 1 with <=4 same-screen cap (waves=%d max=%d)" % [c2_combat_waves, c2_max_mobs]
+	)
+	_assert(
+		c2_rooms[0].room_id == &"c2_s01_frost_post" and c2_rooms[0].waves.is_empty() and c2_rooms[0].has_torii_landmark
+		and c2_rooms[1].room_id == &"c2_s02_charred_stable" and c2_rooms[1].seal_id == &"c2_seal_stable_fire" and c2_rooms[1].seal_kind == &"fire_break"
+		and c2_rooms[2].room_id == &"c2_s03_broken_causeway" and c2_rooms[2].waves.is_empty() and c2_rooms[2].has_bridge_gap
+		and is_equal_approx(c2_rooms[2].gap_start_x, -84.0) and is_equal_approx(c2_rooms[2].gap_end_x, 84.0)
+		and c2_rooms[2].seal_id == &"c2_seal_causeway_shrine" and c2_rooms[2].seal_kind == &"keep_shrine"
+		and c2_rooms[3].room_id == &"c2_s04_watchtower_steps" and c2_s4_has_l2 and c2_rooms[3].seal_id == &"c2_seal_tower_air"
+		and c2_rooms[3].waves[0].get("arrow_rain", {}).get("mode", &"") == &"point_only"
+		and c2_rooms[4].room_id == &"c2_s05_post_citadel" and c2_rooms[4].is_boss_room
+		and int(c2_rooms[4].waves[1].get("boss", -1)) == int(ChapterBoss.Kind.WARDEN)
+		and c2_rooms[4].seal_id == &"c2_seal_citadel_fire" and c2_rooms[4].seal_kind == &"fire_break_boss",
+		"W13-4 Chapter 2 stages 1-5 match vista, stable, bridge gap (-84..84), L2 watchtower arrow rain, and Warden final boss skeleton"
+	)
+
+	ProgressionManager.reset_for_tests()
+	var c2_init_clean := not ProgressionManager.chapter1_cleared and not ProgressionManager.chapter2_cleared
+	ProgressionManager.mark_chapter2_cleared()
+	var c2_marked_isolated := ProgressionManager.chapter2_cleared and not ProgressionManager.chapter1_cleared
+	var c2_cp := ProgressionManager.snapshot_for_checkpoint()
+	var c2_full := ProgressionManager.snapshot_full_state()
+	var c2_dict := ProgressionManager.serialize_to_dict()
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.restore_from_checkpoint(c2_cp)
+	var c2_cp_ok := ProgressionManager.chapter2_cleared and not ProgressionManager.chapter1_cleared
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.restore_full_state(c2_full)
+	var c2_full_ok := ProgressionManager.chapter2_cleared and not ProgressionManager.chapter1_cleared
+	ProgressionManager.reset_for_tests()
+	ProgressionManager.deserialize_from_dict(c2_dict)
+	var c2_dict_ok := ProgressionManager.chapter2_cleared and not ProgressionManager.chapter1_cleared
+	ProgressionManager.deserialize_from_dict({"version": ProgressionManager.SAVE_VERSION, "chapter1_cleared": true})
+	var c2_legacy_ok := ProgressionManager.chapter1_cleared and not ProgressionManager.chapter2_cleared
+	ProgressionManager.reset_for_tests()
+	_assert(
+		c2_init_clean and c2_marked_isolated and c2_cp_ok and c2_full_ok and c2_dict_ok and c2_legacy_ok
+		and not ProgressionManager.chapter1_cleared and not ProgressionManager.chapter2_cleared,
+		"W13-4 ProgressionManager.chapter2_cleared round-trips across checkpoint/full/dict without polluting chapter1_cleared"
+	)
+
+	_assert(
+		not _arena.select_chapter(&"invalid_chapter"),
+		"W13-4 CombatArena.select_chapter rejects invalid chapter IDs"
+	)
+	_arena.start_chapter_campaign(0, &"chapter2")
+	var c2_arena_ok := _arena.active_chapter_id == &"chapter2" and _arena.chapter_rooms.size() == 5 and _arena.current_room.room_id == &"c2_s01_frost_post"
+	_arena.start_chapter_campaign(0)
+	var c1_default_ok := _arena.active_chapter_id == &"chapter1" and _arena.chapter_rooms.size() == 15 and _arena.current_room.room_id == &"s01_bridge_vista"
+	_assert(
+		c2_arena_ok and c1_default_ok,
+		"W13-4 CombatArena.start_chapter_campaign loads Chapter 2 (5 rooms) explicitly and preserves Chapter 1 (15 rooms) default"
+	)
+
 	print("=== SUMMARY: %d passed, %d failures ===" % [_pass_count, _failures.size()])
 	get_tree().quit(0 if _failures.is_empty() else 1)
