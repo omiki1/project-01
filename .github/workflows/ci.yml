@@ -9,20 +9,34 @@ on:
 jobs:
   docs-governance:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Install PyYAML
-        run: pip install pyyaml
+        run: pip install pyyaml==6.0.2
       - name: Validate v3.6 document governance and links
         run: python tools/validate_docs.py
 
   headless-combat-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Check TestRunner scenes match this workflow
+        run: |
+          expected=$(grep -oE 'res://tests/[A-Za-z0-9_]+TestRunner\.tscn' .github/workflows/ci.yml | sort -u || true)
+          actual=$(for f in game/tests/*TestRunner.tscn; do echo "res://${f#game/}"; done | sort -u)
+          if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+            echo "::error::game/tests/*TestRunner.tscn differ from runners referenced in ci.yml"
+            echo "--- referenced in ci.yml ---"
+            echo "$expected"
+            echo "--- present on disk ---"
+            echo "$actual"
+            exit 1
+          fi
       - name: Cache Godot 4.8 Linux binary
         id: cache-godot
         uses: actions/cache@v4
@@ -41,16 +55,76 @@ jobs:
       - name: Run 60Hz combat, M1-M5, and PersonaBots suite
         env:
           GODOT_DISABLE_LEAK_CHECKS: "1"
-        run: .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --path game res://tests/CombatTestRunner.tscn
+        run: |
+          set -o pipefail
+          mkdir -p .ci-logs
+          .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/CombatTestRunner.tscn 2>&1 | tee .ci-logs/combat.log
+          if grep -q '\[FAIL\]' .ci-logs/combat.log; then
+            echo "::error::CombatTestRunner log contains [FAIL]"
+            exit 1
+          fi
+          if grep -q 'SCRIPT ERROR' .ci-logs/combat.log; then
+            echo "::error::CombatTestRunner log contains SCRIPT ERROR"
+            exit 1
+          fi
+          if ! grep -qE '0 failures|0 failed' .ci-logs/combat.log; then
+            echo "::error::CombatTestRunner log has no zero-failure summary (0 failures / 0 failed)"
+            exit 1
+          fi
       - name: Run 60Hz session and Chapter 1 transition suite
         env:
           GODOT_DISABLE_LEAK_CHECKS: "1"
-        run: .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/SessionTestRunner.tscn
+        run: |
+          set -o pipefail
+          mkdir -p .ci-logs
+          .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/SessionTestRunner.tscn 2>&1 | tee .ci-logs/session.log
+          if grep -q '\[FAIL\]' .ci-logs/session.log; then
+            echo "::error::SessionTestRunner log contains [FAIL]"
+            exit 1
+          fi
+          if grep -q 'SCRIPT ERROR' .ci-logs/session.log; then
+            echo "::error::SessionTestRunner log contains SCRIPT ERROR"
+            exit 1
+          fi
+          if ! grep -qE '0 failures|0 failed' .ci-logs/session.log; then
+            echo "::error::SessionTestRunner log has no zero-failure summary (0 failures / 0 failed)"
+            exit 1
+          fi
       - name: Run Battlefield Atlas map selection, weather and persistence suite
         env:
           GODOT_DISABLE_LEAK_CHECKS: "1"
-        run: .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/MapTestRunner.tscn
+        run: |
+          set -o pipefail
+          mkdir -p .ci-logs
+          .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/MapTestRunner.tscn 2>&1 | tee .ci-logs/map.log
+          if grep -q '\[FAIL\]' .ci-logs/map.log; then
+            echo "::error::MapTestRunner log contains [FAIL]"
+            exit 1
+          fi
+          if grep -q 'SCRIPT ERROR' .ci-logs/map.log; then
+            echo "::error::MapTestRunner log contains SCRIPT ERROR"
+            exit 1
+          fi
+          if ! grep -qE '0 failures|0 failed' .ci-logs/map.log; then
+            echo "::error::MapTestRunner log has no zero-failure summary (0 failures / 0 failed)"
+            exit 1
+          fi
       - name: Run Chapter 1 polish, arrow rain, fire allegiance and Lintie trial suite
         env:
           GODOT_DISABLE_LEAK_CHECKS: "1"
-        run: .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/TrialTestRunner.tscn
+        run: |
+          set -o pipefail
+          mkdir -p .ci-logs
+          .ci-godot/Godot_v4.8-stable_linux.x86_64 --headless --fixed-fps 60 --path game res://tests/TrialTestRunner.tscn 2>&1 | tee .ci-logs/trial.log
+          if grep -q '\[FAIL\]' .ci-logs/trial.log; then
+            echo "::error::TrialTestRunner log contains [FAIL]"
+            exit 1
+          fi
+          if grep -q 'SCRIPT ERROR' .ci-logs/trial.log; then
+            echo "::error::TrialTestRunner log contains SCRIPT ERROR"
+            exit 1
+          fi
+          if ! grep -qE '0 failures|0 failed' .ci-logs/trial.log; then
+            echo "::error::TrialTestRunner log has no zero-failure summary (0 failures / 0 failed)"
+            exit 1
+          fi

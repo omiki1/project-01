@@ -23,3 +23,8 @@ desktop.ini
 .vscode/
 .idea/
 .audit/
+
+# CI artifacts (local CI reproduction)
+.ci-godot/
+.godot_test_appdata/
+.ci-logs/
