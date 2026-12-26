@@ -38,6 +38,7 @@ const IAIDO_CHARGE_THRESHOLD := 18
 const IAIDO_COMBO_CHARGE_THRESHOLD := 12
 # Per-enemy enemy-step cooldown: prevents rebound/stomp farming on the same target every frame.
 const STOMP_SAME_TARGET_COOLDOWN_FRAMES := 12
+const DEPTH_EVADE_BAND_SCALE := 0.6
 
 const PLAYER_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 4, "fps": 10.0, "loop": true},
@@ -130,6 +131,8 @@ var ignore_menu_press := false
 var _test_move_x: float = 0.0
 var _test_move_z: float = 0.0
 var _live_move_x: float = 0.0
+var _live_move_z: float = 0.0
+var _ink_ring_scale: float = 1.0
 var _test_aim_dir: Vector2i = Vector2i.ZERO
 var _test_hold_heavy: bool = false
 var _prev_holding_heavy: bool = false
@@ -171,6 +174,22 @@ func get_plane_y() -> float:
 
 func is_grounded_25d() -> bool:
 	return _grounded_25d
+
+
+func is_depth_evading() -> bool:
+	return (_grounded_25d or runtime.is_grounded) \
+		and state in [State.IDLE, State.RUN] \
+		and absf(_live_move_z) > 0.15
+
+
+func incoming_z_band(base_band: float) -> float:
+	if base_band <= 58.0 and is_depth_evading():
+		return base_band * DEPTH_EVADE_BAND_SCALE
+	return base_band
+
+
+func get_ink_ring_scale() -> float:
+	return _ink_ring_scale
 
 
 func _get_effective_bounds() -> DepthPlane.ArenaBounds:
@@ -324,6 +343,7 @@ func reset_to_spawn(spawn_pos: Vector2, spawn_z: float = 0.0) -> void:
 	_double_jump_spin_frames = 0
 	_fall_peak_vy = 0.0
 	_run_dust_frames = 0
+	_ink_ring_scale = 1.0
 	collision_mask = (1 << 0) | (1 << 8)
 	_perfect_counter_frames = 0
 	_perfect_dodge_target = null
@@ -416,6 +436,7 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 			input_buffer.sample_live_input(CombatDirector.physics_frame, dir_snap)
 		ignore_menu_press = false
 	_live_move_x = move_vec.x
+	_live_move_z = move_z
 
 	var heavy_just_released := _prev_holding_heavy and not holding_heavy and not controls_locked
 	_prev_holding_heavy = holding_heavy
@@ -563,6 +584,7 @@ func step_combat_tick(delta: float, read_live_input: bool = true) -> void:
 	input_buffer.tick(false)
 	if animator != null:
 		animator.tick_visual(delta, false)
+	_ink_ring_scale = move_toward(_ink_ring_scale, 0.6 if is_depth_evading() else 1.0, delta * 3.0)
 	queue_redraw()
 
 

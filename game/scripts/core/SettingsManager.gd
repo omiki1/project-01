@@ -89,6 +89,7 @@ static var show_hitboxes_default: bool = false
 # Wave 11 胜负手「黑白一闪」switch (no settings UI row this round; toggled via
 # this persisted flag / setter). Off = behavior identical to before Wave 11.
 static var duel_finisher_enabled: bool = true
+static var show_alignment_band_default: bool = true
 
 # Tab 2: 手感与键位
 static var input_buffer_frames: int = 10
@@ -115,6 +116,7 @@ static func _init_default_values() -> void:
 	show_combo_guide_default = false
 	show_hitboxes_default = false
 	duel_finisher_enabled = true
+	show_alignment_band_default = true
 	input_buffer_frames = 10
 	hitstop_scale = 1.0
 	rumble_enabled = true
@@ -203,6 +205,7 @@ static func serialize_to_dict() -> Dictionary:
 		"show_combo_guide_default": show_combo_guide_default,
 		"show_hitboxes_default": show_hitboxes_default,
 		"duel_finisher_enabled": duel_finisher_enabled,
+		"show_alignment_band_default": show_alignment_band_default,
 		"input_buffer_frames": input_buffer_frames,
 		"hitstop_scale": hitstop_scale,
 		"rumble_enabled": rumble_enabled,
@@ -227,6 +230,7 @@ static func deserialize_from_dict(d: Dictionary) -> void:
 	show_combo_guide_default = bool(d.get("show_combo_guide_default", false))
 	show_hitboxes_default = bool(d.get("show_hitboxes_default", false))
 	duel_finisher_enabled = bool(d.get("duel_finisher_enabled", true))
+	show_alignment_band_default = bool(d.get("show_alignment_band_default", true))
 	input_buffer_frames = _nearest_preset_int(int(d.get("input_buffer_frames", 10)), INPUT_BUFFER_PRESETS)
 	hitstop_scale = _nearest_preset_float(float(d.get("hitstop_scale", 1.0)), HITSTOP_PRESETS)
 	rumble_enabled = bool(d.get("rumble_enabled", true))
@@ -602,6 +606,11 @@ static func set_show_hitboxes_default(enabled: bool) -> void:
 
 static func set_duel_finisher_enabled(enabled: bool) -> void:
 	duel_finisher_enabled = enabled
+	save_settings()
+
+
+static func set_show_alignment_band_default(enabled: bool) -> void:
+	show_alignment_band_default = enabled
 	save_settings()
 
 

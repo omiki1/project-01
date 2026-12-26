@@ -48,6 +48,9 @@ const FX_SLASH_RED_TEX := preload("res://assets/vfx/slash_crimson_arc.png")
 
 static var _reward_rng := RandomNumberGenerator.new()
 static var _reward_rng_ready: bool = false
+static var _align_winner_id: int = -1
+static var _align_prev_id: int = -1
+static var _align_cache_frame: int = -1
 
 const ENEMY_ANIMS: Dictionary = {
 	&"Idle": {"file": "Idle.png", "frames": 8, "fps": 9.0, "loop": true},
@@ -148,6 +151,10 @@ var depth_vel: float = 0.0
 var _grounded_25d: bool = false
 var _on_wall_25d: bool = false
 var _ranged_shot_queued: bool = false
+var _swing_hit_player: bool = false
+var _swing_eligible: bool = false
+var _swing_pending_judge: bool = false
+var _whiff_backbreak_used: bool = false # 防刷：同一韧条内只允许 1 次空振背击兑现
 var _bow_backhop_cooldown: int = 0
 var _reward_dart_dir: int = 1
 var _reward_hop_cd: int = 0
@@ -659,11 +666,14 @@ func step_combat_tick(delta: float) -> void:
 			runtime.poise_broken_frames -= 1
 			if runtime.poise_broken_frames == 0 and state in [State.IDLE, State.APPROACH]:
 				runtime.poise = runtime.max_poise
+				_whiff_backbreak_used = false
 		elif runtime.poise < runtime.max_poise:
 			if runtime.poise_recover_delay_frames > 0:
 				runtime.poise_recover_delay_frames -= 1
 			elif _state_frame % 6 == 0:
 				runtime.poise = mini(runtime.max_poise, runtime.poise + 2)
+				if runtime.poise >= runtime.max_poise:
+					_whiff_backbreak_used = false
 		# Workshop RECOVER_POISE dummy: refill the moment the break window ends,
 		# in any hurt state, so the next break-timing sample starts clean.
 		if archetype == Archetype.TRAINING_DUMMY and dummy_mode == DummyMode.RECOVER_POISE \
@@ -794,6 +804,9 @@ func step_combat_tick(delta: float) -> void:
 		else:
 			animator.sprite.rotation = lerpf(animator.sprite.rotation, 0.0, 0.35)
 
+	if _swing_pending_judge:
+		_swing_pending_judge = false
+		_judge_whiff_now()
 	_resolve_enemy_hitbox()
 	if animator != null:
 		animator.tick_visual(delta, false)
@@ -1210,6 +1223,9 @@ func _tick_evade_backstep(delta: float) -> void:
 
 func _start_enemy_attack() -> void:
 	runtime.next_attack_instance_id()
+	_swing_hit_player = false
+	_swing_eligible = _is_whiff_eligible()
+	_swing_pending_judge = false
 	_telegraph_glint_fired = false
 	_enter_state(State.ATTACK_TELEGRAPH)
 	animator.play(&"Attack1", true)
@@ -1312,6 +1328,8 @@ func _tick_attack_active(delta: float) -> void:
 
 	if _state_frame >= active_frames or (archetype == Archetype.SKY_TENGU and _grounded_25d):
 		hitbox.deactivate()
+		if _swing_eligible:
+			_swing_pending_judge = true
 		animator.reset_transform_scale(runtime.facing)
 		_enter_state(State.ATTACK_RECOVERY)
 
@@ -1435,6 +1453,7 @@ func _tick_wakeup(delta: float) -> void:
 	if _state_frame >= WAKEUP_INVULN_FRAMES:
 		if runtime.max_poise > 0 and runtime.poise_broken_frames <= 0:
 			runtime.poise = runtime.max_poise
+			_whiff_backbreak_used = false
 		_enter_state(State.IDLE)
 
 
@@ -1615,6 +1634,9 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	var struck_from_behind := attacker_facing == runtime.facing and (attacker_pos == Vector2.ZERO or (attacker_pos.x - global_position.x) * float(runtime.facing) < -16.0)
 	var is_back_break := (not is_counter_break) and (runtime.exposed_back_frames > 0 or (struck_from_behind and not is_light_string and runtime.max_poise > 0 and runtime.poise > 0))
 	if is_back_break:
+		runtime.exposed_back_frames = 0
+		_whiff_backbreak_used = true
+	if is_counter_break:
 		runtime.exposed_back_frames = 0
 
 	# Elite Evasive Counter AI (ShadowRonin): backstep-dodges repeated grounded spam when holding poise!
@@ -1813,6 +1835,42 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	}
 
 
+func _is_whiff_eligible() -> bool:
+	if _whiff_backbreak_used:
+		return false
+	if _ranged_shot_queued:
+		return false
+	if telegraph_frames < 12:
+		return false
+	if _get_attack_z_band() > 46.0:
+		return false
+	if archetype in [Archetype.TRAINING_DUMMY, Archetype.REWARD_SPRITE, Archetype.SKY_TENGU]:
+		return false
+	return true
+
+
+func _judge_whiff_now() -> void:
+	if not _swing_eligible:
+		return
+	if _swing_hit_player:
+		return
+	if target_player == null or target_player.state == PlayerController.State.DEAD:
+		return
+	if not target_player.hurtbox.monitorable:
+		return
+	var atk_rect: Rect2 = hitbox.get_world_rect()
+	var pl_rect: Rect2 = target_player.hurtbox.get_world_rect()
+	var in_plane: bool = DepthPlane.to_plane_rect(atk_rect, depth_z).intersects(DepthPlane.to_plane_rect(pl_rect, target_player.depth_z))
+	if not in_plane:
+		return
+	var dz: float = absf(target_player.depth_z - depth_z)
+	var band: float = target_player.incoming_z_band(_get_attack_z_band())
+	if dz <= band:
+		return
+	mark_back_exposed(45)
+	CombatDirector.whiff_back_exposed.emit(self, global_position + Vector2(0.0, -52.0))
+
+
 func _resolve_enemy_hitbox() -> void:
 	if not hitbox.active or hitbox.current_effect == null or target_player == null:
 		return
@@ -1823,7 +1881,7 @@ func _resolve_enemy_hitbox() -> void:
 		return
 	if not target_player.hurtbox.monitorable:
 		return
-	if not DepthPlane.rects_hit_25d(hitbox.get_world_rect(), depth_z, target_player.hurtbox.get_world_rect(), target_player.depth_z, _get_attack_z_band()):
+	if not DepthPlane.rects_hit_25d(hitbox.get_world_rect(), depth_z, target_player.hurtbox.get_world_rect(), target_player.depth_z, target_player.incoming_z_band(_get_attack_z_band())):
 		return
 	if not CombatDirector.hit_registry.register_hit(
 		get_instance_id(),
@@ -1832,7 +1890,8 @@ func _resolve_enemy_hitbox() -> void:
 		target_player.get_instance_id()
 	):
 		return
-	target_player.receive_hit(hitbox.current_effect, runtime.facing)
+	if target_player.receive_hit(hitbox.current_effect, runtime.facing):
+		_swing_hit_player = true
 
 
 func _draw_vitality(width: float, y: float) -> void:
@@ -1858,9 +1917,121 @@ func _draw_vitality(width: float, y: float) -> void:
 		UiAssets.draw_icon(self, &"bounty_crown", Vector2(0.0, y - 16.0), 22.0 * pulse, Color.WHITE)
 
 
+func _alignment_display_band() -> float:
+	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
+		return _get_attack_z_band()
+	return 40.0
+
+
+func _alignment_center_z() -> float:
+	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
+		return get_upcoming_attack_depth_z()
+	return depth_z
+
+
+func _alignment_should_skip_draw() -> bool:
+	# Only the attack states consult `move` — in non-attack states Boss `move` is stale
+	# (e.g. MOON after the swing) and must NOT suppress the default 40 band.
+	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
+		if self is ChapterBoss:
+			var boss: ChapterBoss = self as ChapterBoss
+			if boss != null and boss.move in [ChapterBoss.Move.MOON, ChapterBoss.Move.MAGMA_PILLARS, ChapterBoss.Move.JUDGEMENT_CUT]:
+				return true
+		if _alignment_display_band() > 58.0:
+			return true
+	return false
+
+
+func _alignment_is_eligible() -> bool:
+	if target_player == null or target_player.state == PlayerController.State.DEAD:
+		return false
+	if state == State.DEAD:
+		return false
+	if hurtbox == null or not hurtbox.monitorable:
+		return false
+	if _alignment_should_skip_draw():
+		return false
+	if not DepthPlane.is_alignment_in_band(target_player.depth_z, _alignment_center_z(), _alignment_display_band()):
+		return false
+	var dx_abs: float = absf(target_player.global_position.x - global_position.x)
+	var dy_abs: float = absf(target_player.get_plane_y() - get_plane_y())
+	return DepthPlane.is_alignment_in_range(dx_abs, dy_abs)
+
+
+func _alignment_ensure_winner() -> void:
+	var frame: int = CombatDirector.physics_frame
+	if frame == _align_cache_frame:
+		return
+	var parent: Node = get_parent()
+	if parent == null:
+		return
+	var candidates: Array[Dictionary] = []
+	for child: Node in parent.get_children():
+		if not (child is EnemyController):
+			continue
+		var enemy: EnemyController = child as EnemyController
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		if enemy.state == State.DEAD:
+			continue
+		if enemy.hurtbox == null or not enemy.hurtbox.monitorable:
+			continue
+		if not enemy._alignment_is_eligible():
+			continue
+		var player: PlayerController = enemy.target_player
+		if player == null:
+			continue
+		var dx_abs: float = absf(player.global_position.x - enemy.global_position.x)
+		var dy_abs: float = absf(player.get_plane_y() - enemy.get_plane_y())
+		var cand: Dictionary = {
+			"id": enemy.get_instance_id(),
+			"score": DepthPlane.alignment_score(dx_abs, dy_abs),
+			"dz_abs": absf(player.depth_z - enemy._alignment_center_z()),
+		}
+		candidates.append(cand)
+	_align_winner_id = DepthPlane.pick_alignment_winner(candidates, _align_prev_id)
+	_align_prev_id = _align_winner_id
+	_align_cache_frame = frame
+
+
+func _draw_alignment_band() -> void:
+	if not CombatDirector.show_alignment_band:
+		return
+	if state == State.DEAD:
+		return
+	if _alignment_should_skip_draw():
+		return
+	_alignment_ensure_winner()
+	var b_disp: float = _alignment_display_band()
+	var c_z: float = _alignment_center_z()
+	var center: Vector2 = Vector2(0.0, c_z - depth_z)
+	var ry: float = b_disp
+	var rx: float = clampf(get_upcoming_attack_rect().size.x * 0.5 + 8.0, 40.0, 80.0)
+	var is_winner: bool = get_instance_id() == _align_winner_id
+	var is_candidate: bool = _alignment_is_eligible()
+	var fill_col: Color = Color(0.10, 0.11, 0.16, 0.10)
+	var outline_col: Color = Color(0.10, 0.11, 0.16, 0.30)
+	var outline_w: float = 1.5
+	if is_winner:
+		outline_col = Color(1.0, 0.78, 0.24, 0.85 + 0.15 * sin(float(CombatDirector.physics_frame) * 0.35))
+		fill_col = Color(1.0, 0.75, 0.20, 0.16)
+		outline_w = 2.5
+	elif is_candidate:
+		fill_col = Color(0.10, 0.11, 0.16, 0.14)
+		outline_col = Color(0.10, 0.11, 0.16, 0.5)
+	var points: PackedVector2Array = PackedVector2Array()
+	for i in range(25):
+		var ang: float = TAU * float(i) / 24.0
+		points.append(center + Vector2(cos(ang) * rx, sin(ang) * ry))
+	if not (self is ChapterBoss):
+		draw_colored_polygon(points, fill_col)
+	draw_polyline(points, outline_col, outline_w, true)
+
+
 func _draw() -> void:
 	if state == State.DEAD:
 		return
+	_draw_alignment_band()
 	# Floating status bars (HP + segmented Poise + Poise-Broken / Back-Weakpoint / Counter-Telegraph markers)
 	var bar_w := 70.0
 	var top_y := -130.0 if archetype == Archetype.ARMORED_GUARD else -118.0

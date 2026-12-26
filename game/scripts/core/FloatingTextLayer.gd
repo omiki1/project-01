@@ -47,6 +47,7 @@ func _ready() -> void:
 	CombatDirector.charge_ready.connect(_on_charge_ready)
 	CombatDirector.counter_break_triggered.connect(_on_counter_break)
 	CombatDirector.back_break_triggered.connect(_on_back_break)
+	CombatDirector.whiff_back_exposed.connect(_on_whiff_back_exposed)
 	CombatDirector.enemy_stepped.connect(_on_enemy_stepped)
 	CombatDirector.blink_chased.connect(_on_blink_chased)
 	CombatDirector.enemy_evaded.connect(_on_enemy_evaded)
@@ -111,6 +112,14 @@ func _on_counter_break(_target: Node, world_pos: Vector2) -> void:
 
 func _on_back_break(_target: Node, world_pos: Vector2) -> void:
 	_spawn_unique_icon(&"poise_break", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -70.0), Color(1.0, 0.88, 0.36), 26.0, 0.74)
+
+
+func _on_whiff_back_exposed(_enemy: Node, world_pos: Vector2) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if _callout_cooldowns.has("whiff_back_exposed") and now_ms - int(_callout_cooldowns["whiff_back_exposed"]) < 150:
+		return
+	_callout_cooldowns["whiff_back_exposed"] = now_ms
+	spawn_text("空振 · 破绽", world_pos + Vector2(0.0, -96.0), Vector2(0.0, -70.0), Color(1.0, 0.88, 0.36), 18, 0.70)
 
 
 func _on_enemy_stepped(_player: Node, _target: Node, world_pos: Vector2) -> void:

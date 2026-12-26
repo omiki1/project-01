@@ -90,6 +90,7 @@ func _ready() -> void:
 	CombatDirector.charge_ready.connect(func(_a: Node, _p: Vector2) -> void: play_clip(&"sword_sheath", -2.5, 1.08))
 	CombatDirector.counter_break_triggered.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"counter_break", -0.8, 1.02))
 	CombatDirector.back_break_triggered.connect(func(_t: Node, _p: Vector2) -> void: play_clip(&"back_break", -1.2, 1.0))
+	CombatDirector.whiff_back_exposed.connect(func(_e: Node, _p: Vector2) -> void: play_clip(&"dash_whoosh", -9.0, 1.10))
 	CombatDirector.enemy_stepped.connect(func(_p: Node, _t: Node, _pos: Vector2) -> void: play_clip(&"enemy_stomp", -2.5, 1.04))
 	CombatDirector.blink_chased.connect(_on_blink_chased)
 	CombatDirector.telegraph_pinged.connect(func(_e: Node, _p: Vector2) -> void: play_clip(&"telegraph_glint", -4.0, 1.0))

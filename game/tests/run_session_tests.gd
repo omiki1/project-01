@@ -1140,6 +1140,33 @@ func _test_settings_system(arena: CombatArena) -> void:
 	ProgressionManager.reset_for_tests()
 	_check(prog_gate_ok, "Progression unsupported save version is quarantined to .corrupt and defaults are kept")
 
+	# 7. Wave 9-B alignment band default: setter, serialize round-trip, missing-key fallback, reset, battle seeding
+	SettingsManager.reset_for_tests()
+	SettingsManager.ensure_loaded()
+	_check(SettingsManager.show_alignment_band_default == true, "Alignment band default is true after reset_for_tests/ensure_loaded")
+	SettingsManager.set_show_alignment_band_default(false)
+	_check(not SettingsManager.show_alignment_band_default, "set_show_alignment_band_default(false) clears show_alignment_band_default")
+	var align_dict := SettingsManager.serialize_to_dict()
+	_check(bool(align_dict.get("show_alignment_band_default", true)) == false, "serialize_to_dict carries show_alignment_band_default=false")
+	SettingsManager.deserialize_from_dict(align_dict)
+	_check(not SettingsManager.show_alignment_band_default, "serialize/deserialize round-trip preserves show_alignment_band_default=false")
+	SettingsManager.set_show_alignment_band_default(true)
+	_check(SettingsManager.show_alignment_band_default, "set_show_alignment_band_default(true) restores show_alignment_band_default")
+	SettingsManager.set_show_alignment_band_default(false)
+	SettingsManager.deserialize_from_dict({"master_volume": 1.0})
+	_check(SettingsManager.show_alignment_band_default == true, "deserialize_from_dict without show_alignment_band_default falls back to true")
+	SettingsManager.set_show_alignment_band_default(false)
+	SettingsManager.reset_for_tests()
+	_check(SettingsManager.show_alignment_band_default == true, "reset_for_tests restores show_alignment_band_default to true")
+	SettingsManager.set_show_alignment_band_default(false)
+	arena.session._change(Page.BATTLE, 1)
+	await _frames(35)
+	_check(arena.session.is_fighting() and CombatDirector.show_alignment_band == false, "Entering battle seeds CombatDirector.show_alignment_band from SettingsManager.show_alignment_band_default (false)")
+	SettingsManager.set_show_alignment_band_default(true)
+	arena.session._change(Page.BATTLE, 1)
+	await _frames(35)
+	_check(arena.session.is_fighting() and CombatDirector.show_alignment_band == true, "Entering battle seeds CombatDirector.show_alignment_band from SettingsManager.show_alignment_band_default (true)")
+
 	SettingsManager.reset_for_tests()
 	SettingsManager.apply_all(arena)
 
@@ -1492,9 +1519,9 @@ func _test_wave12_session_additions(arena: CombatArena) -> void:
 	await _frames(2)
 	_key(KEY_TAB)
 	_check(
-		menu.settings_tab == 1 and menu.settings_row_count() == 9 and menu.settings_row_count(1) == 9
+		menu.settings_tab == 1 and menu.settings_row_count() == 10 and menu.settings_row_count(1) == 10
 		and SettingsManager.FLASH_PRESETS.size() == 4 and SettingsManager.JOY_DEADZONE_PRESETS.size() == 3,
-		"Wave12 R9: Display tab reports 9 rows, flash presets segment into 4, deadzone presets into 3"
+		"Wave12 R9: Display tab reports 10 rows (Wave 9 alignment band at row 9), flash presets segment into 4, deadzone presets into 3"
 	)
 	for _step_down in range(7):
 		_key(KEY_DOWN)

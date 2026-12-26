@@ -234,6 +234,7 @@ func _swap_scene() -> void:
 		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default
 		CombatDirector.show_debug_hud = false
 		CombatDirector.show_hitboxes = SettingsManager.show_hitboxes_default
+		CombatDirector.show_alignment_band = SettingsManager.show_alignment_band_default
 		if arena.player != null and arena.player.input_buffer != null:
 			arena.player.input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
 		arena.camera_rig.force_update_scroll()
@@ -289,6 +290,7 @@ func _swap_scene() -> void:
 		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default if _destination == Page.BATTLE else false
 		CombatDirector.show_debug_hud = false
 		CombatDirector.show_hitboxes = SettingsManager.show_hitboxes_default if _destination == Page.BATTLE else false
+		CombatDirector.show_alignment_band = SettingsManager.show_alignment_band_default if _destination == Page.BATTLE else false
 		if _retry_boss_rush:
 			var saved_rush := _boss_rush_checkpoint
 			menu.elapsed = float(saved_rush["elapsed"])
@@ -1814,6 +1816,8 @@ func _handle_settings_key(key: Key) -> void:
 				SettingsManager.step_joy_deadzone(dir)
 			8:
 				SettingsManager.set_reduce_motion(not SettingsManager.reduce_motion)
+			9:
+				SettingsManager.set_show_alignment_band_default(not SettingsManager.show_alignment_band_default)
 	else:
 		if menu.settings_row < 3:
 			var dir := step if step != 0 else 1

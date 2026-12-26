@@ -17,6 +17,7 @@ signal wall_bounced(target: Node, world_pos: Vector2, normal_x: float)
 signal charge_ready(actor: Node, world_pos: Vector2)
 signal counter_break_triggered(target: Node, world_pos: Vector2)
 signal back_break_triggered(target: Node, world_pos: Vector2)
+signal whiff_back_exposed(enemy: Node, world_pos: Vector2)
 signal enemy_stepped(player: Node, target: Node, world_pos: Vector2)
 signal blink_chased(player: Node, from_pos: Vector2, to_pos: Vector2)
 signal telegraph_pinged(enemy: Node, world_pos: Vector2)
@@ -79,6 +80,7 @@ var move_chain_history: Array[String] = []
 var show_hitboxes: bool = false
 var show_debug_hud: bool = false
 var show_combo_guide: bool = false
+var show_alignment_band: bool = true
 var last_input_device: StringName = &"keyboard"
 var time_scale_index: int = 0
 var single_step_requested: bool = false

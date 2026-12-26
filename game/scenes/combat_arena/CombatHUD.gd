@@ -41,6 +41,7 @@ const GUIDE = [
 	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy", &"air_cyclone_lift"], "icon": &"jump", "kb": "↑ {L} · {H} · {L}", "pad": "↑ X · Y · X"},
 	{"moves": [&"air_slam_y", &"air_helm_y"], "icon": &"heavy", "kb": "↑ {H}", "pad": "↑ Y"},
 	{"moves": [&"flash_counter"], "icon": &"dash", "kb": "! {D} → {L}", "pad": "! B → X"},
+	{"moves": [], "icon": &"dash", "kb": "W/S 错位 · 空振破绽", "pad": "↑↓ 错位 · 空振破绽"},
 ]
 
 var player: PlayerController

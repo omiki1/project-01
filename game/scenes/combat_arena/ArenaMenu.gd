@@ -2108,7 +2108,7 @@ func settings_row_count(tab: int = -1) -> int:
 		0:
 			return 5
 		1:
-			return 9
+			return 10
 		_:
 			return 3 + SettingsManager.KEYBIND_ORDER.size()
 
@@ -2148,7 +2148,7 @@ func _settings_slider_rects(row: int) -> Dictionary:
 
 
 func _settings_display_row_rect(row: int) -> Rect2:
-	return Rect2(132.0, 160.0 + float(row) * 48.0, 1016.0, 44.0)
+	return Rect2(132.0, 156.0 + float(row) * 43.0, 1016.0, 40.0)
 
 
 func _settings_feel_row_rect(row: int) -> Rect2:
@@ -2184,7 +2184,7 @@ func _hover_settings(local: Vector2) -> bool:
 			return true
 		return false
 	if settings_tab == 1:
-		for r in range(9):
+		for r in range(10):
 			if _settings_display_row_rect(r).has_point(local):
 				settings_row = r
 				return true
@@ -2289,7 +2289,7 @@ func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
 		return &""
 
 	if settings_tab == 1:
-		for r in range(9):
+		for r in range(10):
 			var rr := _settings_display_row_rect(r)
 			if not rr.has_point(local):
 				continue
@@ -2346,6 +2346,8 @@ func settings_click(pos: Vector2, arena: CombatArena) -> StringName:
 						SettingsManager.step_joy_deadzone(1)
 				8:
 					SettingsManager.set_reduce_motion(not SettingsManager.reduce_motion)
+				9:
+					SettingsManager.set_show_alignment_band_default(not SettingsManager.show_alignment_band_default)
 			queue_redraw()
 			return &"display"
 		return &""
@@ -2568,8 +2570,9 @@ func _draw_settings_display_tab(cyan: Color, jade: Color, coral: Color, muted: C
 		["开战默认显示判定框", "进入战斗时默认开启攻防判定框调试视图", &"shield"],
 		["手柄摇杆死区", "摇杆漂移过滤阈值，立即同步至全部手柄动作", &"advance"],
 		["减弱动态效果", "降低天候摇曳与脉冲幅度，闪电全屏白闪另由闪屏档位门控", &"hourglass"],
+		["对齐带显示", "敌脚下亮带提示同线可击（关闭则隐藏）", &"dash"],
 	]
-	for r in range(9):
+	for r in range(10):
 		var rr := _settings_display_row_rect(r)
 		var focused := settings_row == r
 		_draw_settings_row_frame(rr, focused, cyan)
@@ -2596,6 +2599,8 @@ func _draw_settings_display_tab(cyan: Color, jade: Color, coral: Color, muted: C
 				_draw_settings_segments(692.0, cy, 440.0, 34.0, deadzone_labels, SettingsManager.get_joy_deadzone_preset_index(), GOLD)
 			8:
 				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.reduce_motion, "减弱动态", "标准动态", jade, muted)
+			9:
+				_draw_settings_toggle_pill(Rect2(952.0, cy, 180.0, 34.0), SettingsManager.show_alignment_band_default, "默认开启", "默认关闭", jade, muted)
 
 
 func _draw_settings_feel_keybind_tab(cyan: Color, jade: Color, coral: Color, muted: Color) -> void:
