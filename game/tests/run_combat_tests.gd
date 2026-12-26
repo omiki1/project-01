@@ -3421,5 +3421,456 @@ func _run_all() -> void:
 	_arena.reset_arena(1)
 	await _step_frames(2)
 
+	# ===== Wave 12 / T1: data-surface & pure-logic pins for Wave 11 features (R1-R9) =====
+	# [W12-1] R2 skill level gates: enforce_skill_tree on -> Lv1 all 8 locked, Lv5 opens
+	# thunder/dragon, Lv10 opens moon/phantom/crimson, Lv15 opens the final three; off -> all open.
+	var w12_saved_level: int = ProgressionManager.level
+	var w12_saved_enforce: bool = ProgressionManager.enforce_skill_tree
+	ProgressionManager.enforce_skill_tree = true
+	ProgressionManager.level = 1
+	var w12_lv1_locked: int = 0
+	for w12_sid1: StringName in CustomComboManager.SKILL_ORDER:
+		if not ProgressionManager.is_move_unlocked(w12_sid1):
+			w12_lv1_locked += 1
+	_assert(w12_lv1_locked == 8, "W12 R2 gates Lv1 enforced: all 8 skills locked (locked=%d/8)" % w12_lv1_locked)
+	ProgressionManager.level = 5
+	var w12_lv5_ok: bool = ProgressionManager.is_move_unlocked(&"skill_thunder_flash") and ProgressionManager.is_move_unlocked(&"skill_dragon_ascend")
+	for w12_sid5: StringName in CustomComboManager.SKILL_ORDER:
+		if w12_sid5 not in [&"skill_thunder_flash", &"skill_dragon_ascend"] and ProgressionManager.is_move_unlocked(w12_sid5):
+			w12_lv5_ok = false
+	_assert(w12_lv5_ok, "W12 R2 gates Lv5 enforced: thunder_flash+dragon_ascend open, other 6 locked")
+	ProgressionManager.level = 10
+	var w12_lv10_open: Array[StringName] = [&"skill_thunder_flash", &"skill_dragon_ascend", &"skill_moon_vortex", &"skill_phantom_barrage", &"skill_crimson_cleave"]
+	var w12_lv10_ok: bool = true
+	for w12_sid10: StringName in w12_lv10_open:
+		if not ProgressionManager.is_move_unlocked(w12_sid10):
+			w12_lv10_ok = false
+	for w12_sid10b: StringName in CustomComboManager.SKILL_ORDER:
+		if w12_sid10b not in w12_lv10_open and ProgressionManager.is_move_unlocked(w12_sid10b):
+			w12_lv10_ok = false
+	_assert(w12_lv10_ok, "W12 R2 gates Lv10 enforced: moon_vortex+phantom_barrage+crimson_cleave open, final 3 locked")
+	ProgressionManager.level = 15
+	var w12_lv15_unlocked: int = 0
+	for w12_sid15: StringName in CustomComboManager.SKILL_ORDER:
+		if ProgressionManager.is_move_unlocked(w12_sid15):
+			w12_lv15_unlocked += 1
+	_assert(w12_lv15_unlocked == 8, "W12 R2 gates Lv15 enforced: all 8 skills unlocked (open=%d/8)" % w12_lv15_unlocked)
+	ProgressionManager.enforce_skill_tree = false
+	ProgressionManager.level = 1
+	var w12_free_unlocked: int = 0
+	for w12_sidfree: StringName in CustomComboManager.SKILL_ORDER:
+		if ProgressionManager.is_move_unlocked(w12_sidfree):
+			w12_free_unlocked += 1
+	_assert(w12_free_unlocked == 8, "W12 R2 gates unenforced Lv1: all 8 skills open (open=%d/8)" % w12_free_unlocked)
+	ProgressionManager.level = w12_saved_level
+	ProgressionManager.enforce_skill_tree = w12_saved_enforce
+	_assert(
+		CustomComboManager.get_skill_required_level(&"skill_thunder_flash") == 5
+		and CustomComboManager.get_skill_required_level(&"skill_moon_vortex") == 10
+		and CustomComboManager.get_skill_required_level(&"skill_meteor_drop") == 15
+		and CustomComboManager.get_skill_required_level(&"skill_nope_unknown") == 1
+		and CustomComboManager.get_skill_required_level(&"ground_x1") == 1,
+		"W12 R2 required levels: thunder=5 moon=10 meteor=15 unknown/base=1 (got %d/%d/%d/%d/%d)" % [
+			CustomComboManager.get_skill_required_level(&"skill_thunder_flash"),
+			CustomComboManager.get_skill_required_level(&"skill_moon_vortex"),
+			CustomComboManager.get_skill_required_level(&"skill_meteor_drop"),
+			CustomComboManager.get_skill_required_level(&"skill_nope_unknown"),
+			CustomComboManager.get_skill_required_level(&"ground_x1"),
+		]
+	)
+
+	# [W12-2] R2 numeric pins: crimson_cleave poise 70 / CD 6.5, ground_x5 poise 8+12=20 & damage 28,
+	# .tres vs built-default dual source, whetstone oil poise_mult 1.35.
+	var w12_gx5: MoveData = loaded_moves[&"ground_x5"] as MoveData
+	var w12_gx5_p0: int = w12_gx5.hitbox_segments[0].effect.poise_damage
+	var w12_gx5_p1: int = w12_gx5.hitbox_segments[1].effect.poise_damage
+	_assert(
+		MoveLibrary.get_move_poise_damage(&"skill_crimson_cleave", loaded_moves) == 70
+		and is_equal_approx(float(CustomComboManager.get_skill_meta(&"skill_crimson_cleave").get("cd", 0.0)), 6.5),
+		"W12 R2 numeric crimson_cleave: poise total=%d (expect 70), meta CD=%.2f (expect 6.5)" % [
+			MoveLibrary.get_move_poise_damage(&"skill_crimson_cleave", loaded_moves),
+			float(CustomComboManager.get_skill_meta(&"skill_crimson_cleave").get("cd", 0.0)),
+		]
+	)
+	_assert(
+		MoveLibrary.get_move_poise_damage(&"ground_x5", loaded_moves) == 20 and w12_gx5_p0 == 8 and w12_gx5_p1 == 12
+		and MoveLibrary.get_move_damage(&"ground_x5", loaded_moves) == 28,
+		"W12 R2 numeric ground_x5: poise split=%d/%d total=20, damage total=%d (expect 28)" % [
+			w12_gx5_p0, w12_gx5_p1, MoveLibrary.get_move_damage(&"ground_x5", loaded_moves),
+		]
+	)
+	var w12_built_moves: Dictionary = MoveLibrary.build_default_moves()
+	var w12_dual_ok: bool = true
+	for w12_dmid: StringName in [&"skill_crimson_cleave", &"ground_x5"]:
+		var w12_tres: MoveData = ResourceLoader.load("res://data/moves/%s.tres" % String(w12_dmid)) as MoveData
+		if w12_tres == null:
+			w12_dual_ok = false
+			continue
+		var w12_wrap: Dictionary = {w12_dmid: w12_tres}
+		if MoveLibrary.get_move_totals(w12_dmid, w12_wrap) != MoveLibrary.get_move_totals(w12_dmid, w12_built_moves):
+			w12_dual_ok = false
+		if MoveLibrary.get_move_totals(w12_dmid, w12_wrap) != MoveLibrary.get_move_totals(w12_dmid, loaded_moves):
+			w12_dual_ok = false
+	_assert(w12_dual_ok, "W12 R2 numeric dual source: .tres totals == build_default_moves() == load_or_build_moves() for crimson_cleave+ground_x5")
+
+	var w12_oil_meta: Dictionary = ProgressionManager.ITEM_META[&"item_whetstone_oil"] as Dictionary
+	_assert(
+		is_equal_approx(float(w12_oil_meta.get("poise_mult", 0.0)), 1.35),
+		"W12 R2 numeric whetstone oil: ITEM_META poise_mult=%.3f (expect 1.35)" % float(w12_oil_meta.get("poise_mult", 0.0))
+	)
+
+	# [W12-3] R7 move-data helpers: classify counts 18/4/8/8/4=42, ground_x5 note, successors sane.
+	var w12_class_counts: Dictionary = {}
+	for w12_cmid: StringName in loaded_moves.keys():
+		var w12_cmv: MoveData = loaded_moves[w12_cmid] as MoveData
+		var w12_cls: String = String(MoveLibrary.classify_move(w12_cmid, w12_cmv))
+		w12_class_counts[w12_cls] = int(w12_class_counts.get(w12_cls, 0)) + 1
+	var w12_class_total: int = int(w12_class_counts.get("ground", 0)) + int(w12_class_counts.get("special", 0)) \
+		+ int(w12_class_counts.get("air", 0)) + int(w12_class_counts.get("skill", 0)) + int(w12_class_counts.get("ult", 0))
+	_assert(
+		int(w12_class_counts.get("ground", 0)) == 18 and int(w12_class_counts.get("special", 0)) == 4
+		and int(w12_class_counts.get("air", 0)) == 8 and int(w12_class_counts.get("skill", 0)) == 8
+		and int(w12_class_counts.get("ult", 0)) == 4 and w12_class_total == 42,
+		"W12 R7 classify counts: ground=%d special=%d air=%d skill=%d ult=%d total=%d (expect 18/4/8/8/4=42)" % [
+			int(w12_class_counts.get("ground", 0)), int(w12_class_counts.get("special", 0)),
+			int(w12_class_counts.get("air", 0)), int(w12_class_counts.get("skill", 0)),
+			int(w12_class_counts.get("ult", 0)), w12_class_total,
+		]
+	)
+	_assert(not MoveLibrary.get_move_note(&"ground_x5").is_empty(), "W12 R7 move note: ground_x5 note non-empty (%s)" % MoveLibrary.get_move_note(&"ground_x5"))
+	_assert(not graph.get_successors(&"ground_x1", 2).is_empty(), "W12 R7 successors: ground_x1(limit2)=%s non-empty" % str(graph.get_successors(&"ground_x1", 2)))
+	var w12_succ_ok: bool = true
+	for w12_smid: StringName in loaded_moves.keys():
+		var w12_succ: Array[StringName] = graph.get_successors(w12_smid, 99)
+		var w12_seen: Dictionary = {}
+		for w12_s: StringName in w12_succ:
+			if w12_s == w12_smid or w12_seen.has(w12_s):
+				w12_succ_ok = false
+			w12_seen[w12_s] = true
+	_assert(w12_succ_ok, "W12 R7 successors all-moves: no duplicates and no self-loops across all 42 moves")
+	# [W12-4] R3 DuelFinisher pure logic: constants, hp-ratio boundaries, bw ramp segments.
+	_assert(
+		is_equal_approx(float(DuelFinisher.BOSS_HP_RATIO), 0.20) and is_equal_approx(float(DuelFinisher.PLAYER_HP_RATIO), 0.30)
+		and int(DuelFinisher.TOTAL_FRAMES) == 90 and int(DuelFinisher.BW_IN_FRAMES) == 6 and int(DuelFinisher.EXECUTE_FRAME) == 66,
+		"W12 R3 DuelFinisher constants: bossRatio=%.2f playerRatio=%.2f total=%d bwIn=%d exec=%d (expect 0.20/0.30/90/6/66)" % [
+			float(DuelFinisher.BOSS_HP_RATIO), float(DuelFinisher.PLAYER_HP_RATIO),
+			int(DuelFinisher.TOTAL_FRAMES), int(DuelFinisher.BW_IN_FRAMES), int(DuelFinisher.EXECUTE_FRAME),
+		]
+	)
+	_assert(not DuelFinisher.is_last_phase(null), "W12 R3 DuelFinisher is_last_phase(null)=false")
+	_assert(
+		DuelFinisher.hp_ratios_ok(20, 100, 30, 100) and not DuelFinisher.hp_ratios_ok(21, 100, 30, 100)
+		and not DuelFinisher.hp_ratios_ok(20, 100, 31, 100) and not DuelFinisher.hp_ratios_ok(20, 0, 30, 100)
+		and not DuelFinisher.hp_ratios_ok(20, 100, 30, 0) and not DuelFinisher.hp_ratios_ok(0, 100, 30, 100)
+		and not DuelFinisher.hp_ratios_ok(20, 100, 0, 100),
+		"W12 R3 hp_ratios_ok boundaries: at-threshold true, one-over/max<=0/hp<=0 all false"
+	)
+	_assert(
+		is_equal_approx(DuelFinisher.bw_amount_at(0), 0.0) and is_equal_approx(DuelFinisher.bw_amount_at(3), 0.5)
+		and is_equal_approx(DuelFinisher.bw_amount_at(int(DuelFinisher.BW_IN_FRAMES)), 1.0)
+		and is_equal_approx(DuelFinisher.bw_amount_at(int(DuelFinisher.EXECUTE_FRAME)), 1.0)
+		and is_equal_approx(DuelFinisher.bw_amount_at(int(DuelFinisher.TOTAL_FRAMES)), 0.0)
+		and is_equal_approx(DuelFinisher.bw_amount_at(int(DuelFinisher.TOTAL_FRAMES) + 30), 0.0)
+		and is_equal_approx(DuelFinisher.bw_amount_at(-5), 0.0),
+		"W12 R3 bw_amount_at segments: 0->0 midIn->0.5 bwIn->1.0 exec->1.0 total->0 beyond->0 negative->0"
+	)
+
+	# [W12-5] R3 InkComposer duel_finisher seed fork: true changes seed/doc_id + adds 「一闪」 seal;
+	# false / missing key keep the pre-Wave-11 seed & doc_id byte-identical to rich_doc.
+	var w12_duel_ctx: Dictionary = rich_context.duplicate(true)
+	w12_duel_ctx["duel_finisher"] = true
+	var w12_duel_doc: InkScrollDoc = InkComposer.compose(rich_tally, w12_duel_ctx)
+	var w12_has_yishan: bool = w12_duel_doc.motifs.any(func(m: InkMotif) -> bool: return m.kind == InkMotif.Kind.SEAL and m.label == "一闪")
+	var w12_false_ctx: Dictionary = rich_context.duplicate(true)
+	w12_false_ctx["duel_finisher"] = false
+	var w12_false_doc: InkScrollDoc = InkComposer.compose(rich_tally, w12_false_ctx)
+	var w12_false_has_yishan: bool = w12_false_doc.motifs.any(func(m: InkMotif) -> bool: return m.label == "一闪")
+	_assert(
+		w12_duel_doc.seed != rich_doc.seed and w12_duel_doc.doc_id != rich_doc.doc_id and w12_has_yishan,
+		"W12 R3 duel compose: duel=true forks seed (%d->%d) & doc_id (%s->%s) and stamps 一闪 seal (%s)" % [
+			rich_doc.seed, w12_duel_doc.seed, rich_doc.doc_id, w12_duel_doc.doc_id, str(w12_has_yishan),
+		]
+	)
+	_assert(
+		w12_false_doc.seed == rich_doc.seed and w12_false_doc.doc_id == rich_doc.doc_id and not w12_false_has_yishan,
+		"W12 R3 duel compose: duel=false keeps seed/doc_id identical to no-key rich_doc (%d/%s), no 一闪 seal" % [
+			w12_false_doc.seed, w12_false_doc.doc_id,
+		]
+	)
+
+	# [W12-6] R6 trial_wuchang share bucket: 12 buckets, idx mapping, round-trip, idx=12 craft rejected.
+	var w12_wuchang_ctx: Dictionary = rich_context.duplicate(true)
+	w12_wuchang_ctx["gallery_key"] = "trial_wuchang"
+	w12_wuchang_ctx["title"] = "无常帖 · 墨卷"
+	var w12_wuchang_doc: InkScrollDoc = InkComposer.compose(rich_tally, w12_wuchang_ctx)
+	var w12_wuchang_enc: Dictionary = InkShareCode.encode(w12_wuchang_doc, 0)
+	var w12_wuchang_dec: Dictionary = InkShareCode.decode(String(w12_wuchang_enc.get("code", "")))
+	_assert(
+		InkShareCode.BUCKETS.size() == 12 and InkShareCode.bucket_index_of("trial_wuchang") == 11
+		and InkShareCode.bucket_index_of("") == 10 and InkShareCode.bucket_key_at(11) == "trial_wuchang",
+		"W12 R6 buckets: size=%d idx(wuchang)=%d idx(empty)=%d key11=%s" % [
+			InkShareCode.BUCKETS.size(), InkShareCode.bucket_index_of("trial_wuchang"),
+			InkShareCode.bucket_index_of(""), InkShareCode.bucket_key_at(11),
+		]
+	)
+	_assert(
+		bool(w12_wuchang_enc.get("ok", false)) and bool(w12_wuchang_dec.get("ok", false))
+		and String(w12_wuchang_dec.get("bucket_key", "")) == "trial_wuchang"
+		and int(w12_wuchang_dec.get("seed", -1)) == w12_wuchang_doc.seed,
+		"W12 R6 wuchang round-trip: enc/dec ok, bucket_key=%s seed match=%s" % [
+			String(w12_wuchang_dec.get("bucket_key", "")),
+			str(int(w12_wuchang_dec.get("seed", -1)) == w12_wuchang_doc.seed),
+		]
+	)
+	var w12_craft: PackedByteArray = PackedByteArray()
+	w12_craft.resize(InkShareCode.PAYLOAD_BYTES)
+	w12_craft[0] = ((InkShareCode.VERSION & 0xf) << 4) | 12
+	w12_craft[1] = 10
+	w12_craft[2] = 97
+	w12_craft[3] = 3
+	w12_craft[4] = 1
+	var w12_craft_seed: int = rich_doc.seed & 0xffffffff
+	w12_craft[5] = (w12_craft_seed >> 24) & 0xff
+	w12_craft[6] = (w12_craft_seed >> 16) & 0xff
+	w12_craft[7] = (w12_craft_seed >> 8) & 0xff
+	w12_craft[8] = w12_craft_seed & 0xff
+	w12_craft[9] = 0
+	w12_craft[10] = 84
+	var w12_craft_crc: int = InkShareCode._crc16(w12_craft, 11)
+	w12_craft[11] = (w12_craft_crc >> 8) & 0xff
+	w12_craft[12] = w12_craft_crc & 0xff
+	var w12_craft_code: String = InkShareCode.PREFIX + InkShareCode._base32_encode(w12_craft)
+	var w12_craft_err: String = _w5_err(InkShareCode.decode(w12_craft_code))
+	_assert(
+		w12_craft_err == "corrupt",
+		"W12 R6 idx=12 crafted code rejected as corrupt: error=%s code=%s" % [w12_craft_err, w12_craft_code]
+	)
+	# [W12-7] R1 TrainingLibrary table: 14 rows, per-boss 5/4/5, required fields, index round-trips.
+	_assert(
+		TrainingLibrary.TRAINING_ORDER.size() == 14
+		and TrainingLibrary.for_boss(int(ChapterBoss.Kind.WARDEN)).size() == 5
+		and TrainingLibrary.for_boss(int(ChapterBoss.Kind.KITE)).size() == 4
+		and TrainingLibrary.for_boss(int(ChapterBoss.Kind.SWORDMASTER)).size() == 5,
+		"W12 R1 training order: total=%d warden=%d kite=%d sword=%d (expect 14, 5/4/5)" % [
+			TrainingLibrary.TRAINING_ORDER.size(),
+			TrainingLibrary.for_boss(int(ChapterBoss.Kind.WARDEN)).size(),
+			TrainingLibrary.for_boss(int(ChapterBoss.Kind.KITE)).size(),
+			TrainingLibrary.for_boss(int(ChapterBoss.Kind.SWORDMASTER)).size(),
+		]
+	)
+	var w12_train_required: Array[String] = ["id", "index", "boss_kind", "move", "title", "prompt", "acceptable", "telegraph_frames", "cycles_to_master"]
+	var w12_train_fields_ok: bool = true
+	for w12_entry: Dictionary in TrainingLibrary.all_moves():
+		for w12_tkey: String in w12_train_required:
+			if not w12_entry.has(w12_tkey):
+				w12_train_fields_ok = false
+		if int(w12_entry.get("telegraph_frames", 0)) <= 0 or int(w12_entry.get("cycles_to_master", 0)) != 3:
+			w12_train_fields_ok = false
+		if (w12_entry.get("acceptable", []) as Array).is_empty():
+			w12_train_fields_ok = false
+		if String(w12_entry.get("title", "")).is_empty() or String(w12_entry.get("prompt", "")).is_empty():
+			w12_train_fields_ok = false
+	_assert(w12_train_fields_ok, "W12 R1 training fields: every entry has id/index/boss_kind/move/title/prompt/acceptable/telegraph>0/cycles==3")
+	var w12_train_rt_ok: bool = true
+	for w12_ti: int in range(TrainingLibrary.TRAINING_ORDER.size()):
+		var w12_tid: StringName = TrainingLibrary.training_id_at(w12_ti)
+		if w12_tid != TrainingLibrary.TRAINING_ORDER[w12_ti] or TrainingLibrary.index_of(w12_tid) != w12_ti:
+			w12_train_rt_ok = false
+		var w12_tdef: Dictionary = TrainingLibrary.get_move(w12_tid)
+		if int(w12_tdef.get("index", -1)) != w12_ti:
+			w12_train_rt_ok = false
+		var w12_tfound: Dictionary = TrainingLibrary.entry_for(int(w12_tdef.get("boss_kind", -1)), int(w12_tdef.get("move", -1)))
+		if StringName(w12_tfound.get("id", &"")) != w12_tid:
+			w12_train_rt_ok = false
+	if TrainingLibrary.training_id_at(-1) != &"" or TrainingLibrary.training_id_at(14) != &"" or not TrainingLibrary.entry_for(99, 99).is_empty():
+		w12_train_rt_ok = false
+	_assert(w12_train_rt_ok, "W12 R1 training round-trip: training_id_at/index_of/entry_for agree on all 14; out-of-range empty")
+
+	# [W12-8] R4 practice surface: DummyMode enum (4 modes), CombatDirector.PRACTICE_SCALES, TrainingStats window.
+	_assert(
+		EnemyController.DummyMode.size() == 4
+		and EnemyController.DummyMode.has(&"IMMORTAL") and EnemyController.DummyMode.has(&"INFINITE_POISE")
+		and EnemyController.DummyMode.has(&"FIXED_POISE") and EnemyController.DummyMode.has(&"RECOVER_POISE"),
+		"W12 R4 DummyMode enum: size=%d keys IMMORTAL/INFINITE_POISE/FIXED_POISE/RECOVER_POISE present" % EnemyController.DummyMode.size()
+	)
+	_assert(
+		CombatDirector.PRACTICE_SCALES.size() == 3 and is_equal_approx(CombatDirector.PRACTICE_SCALES[0], 1.0)
+		and is_equal_approx(CombatDirector.PRACTICE_SCALES[1], 0.5) and is_equal_approx(CombatDirector.PRACTICE_SCALES[2], 0.25),
+		"W12 R4 PRACTICE_SCALES == [1.0, 0.5, 0.25] (got %s)" % str(CombatDirector.PRACTICE_SCALES)
+	)
+	_assert(int(TrainingStats.WINDOW_FRAMES) == 600, "W12 R4 TrainingStats.WINDOW_FRAMES=600 (got %d)" % int(TrainingStats.WINDOW_FRAMES))
+
+	# [W12-9] R9 accessibility settings (+ R3 duel_finisher_enabled persistence). Ends with reset_for_tests().
+	SettingsManager.reset_for_tests()
+	_assert(
+		SettingsManager.FLASH_PRESETS.size() == 4 and is_equal_approx(SettingsManager.FLASH_PRESETS[0], 0.0)
+		and is_equal_approx(SettingsManager.FLASH_PRESETS[1], 0.35) and is_equal_approx(SettingsManager.FLASH_PRESETS[2], 0.70)
+		and is_equal_approx(SettingsManager.FLASH_PRESETS[3], 1.0),
+		"W12 R9 FLASH_PRESETS == [0.0, 0.35, 0.70, 1.0] (got %s)" % str(SettingsManager.FLASH_PRESETS)
+	)
+	SettingsManager.set_flash_scale(0.0)
+	SettingsManager.step_flash_scale(-1)
+	var w12_flash_wrapped: float = SettingsManager.flash_scale
+	SettingsManager.step_flash_scale(1)
+	_assert(
+		is_equal_approx(w12_flash_wrapped, 1.0) and is_equal_approx(SettingsManager.flash_scale, 0.0),
+		"W12 R9 flash step wrap: 0.0 step-1 -> %.2f (expect 1.0 wrap), step+1 -> %.2f (expect back to 0.0)" % [
+			w12_flash_wrapped, SettingsManager.flash_scale,
+		]
+	)
+	var w12_ser_flash: Dictionary = SettingsManager.serialize_to_dict()
+	SettingsManager.deserialize_from_dict(w12_ser_flash)
+	_assert(
+		is_equal_approx(SettingsManager.flash_scale, 0.0),
+		"W12 R9 flash 0.0 serialize round-trip stays 0.0 (got %.2f)" % SettingsManager.flash_scale
+	)
+	SettingsManager.flash_scale = 0.0
+	var w12_eff0: float = SettingsManager.effective_flash_scale()
+	SettingsManager.flash_scale = 0.35
+	var w12_eff35: float = SettingsManager.effective_flash_scale()
+	SettingsManager.flash_scale = 0.1
+	var w12_eff10: float = SettingsManager.effective_flash_scale()
+	_assert(
+		is_equal_approx(w12_eff0, 0.0) and is_equal_approx(w12_eff35, 0.35) and is_equal_approx(w12_eff10, 0.2),
+		"W12 R9 effective_flash_scale: 0.0->%.2f 0.35->%.2f 0.1->%.2f (expect 0.0/0.35/0.2 floor bypass)" % [w12_eff0, w12_eff35, w12_eff10]
+	)
+	SettingsManager.reset_for_tests()
+	_assert(
+		SettingsManager.JOY_DEADZONE_PRESETS.size() == 3 and is_equal_approx(SettingsManager.JOY_DEADZONE_PRESETS[0], 0.10)
+		and is_equal_approx(SettingsManager.JOY_DEADZONE_PRESETS[1], 0.20) and is_equal_approx(SettingsManager.JOY_DEADZONE_PRESETS[2], 0.35)
+		and is_equal_approx(SettingsManager.joy_deadzone, 0.20),
+		"W12 R9 JOY_DEADZONE_PRESETS == [0.10, 0.20, 0.35] and default joy_deadzone=%.2f (expect 0.20)" % SettingsManager.joy_deadzone
+	)
+	var w12_cycle_dz_before: float = InputMap.action_get_deadzone(&"cycle_item")
+	SettingsManager.set_joy_deadzone(0.35)
+	_assert(
+		is_equal_approx(SettingsManager.joy_deadzone, 0.35)
+		and is_equal_approx(InputMap.action_get_deadzone(&"move_left"), 0.35)
+		and is_equal_approx(InputMap.action_get_deadzone(&"cycle_item"), w12_cycle_dz_before),
+		"W12 R9 set_joy_deadzone(0.35): var=%.2f move_leftDZ=%.2f cycle_itemDZ=%.2f (unchanged from %.2f)" % [
+			SettingsManager.joy_deadzone, InputMap.action_get_deadzone(&"move_left"),
+			InputMap.action_get_deadzone(&"cycle_item"), w12_cycle_dz_before,
+		]
+	)
+	_assert(SettingsManager.duel_finisher_enabled, "W12 R3/R9 setting duel_finisher_enabled default true")
+	SettingsManager.set_duel_finisher_enabled(false)
+	var w12_ser_duel: Dictionary = SettingsManager.serialize_to_dict()
+	SettingsManager.deserialize_from_dict(w12_ser_duel)
+	_assert(not SettingsManager.duel_finisher_enabled, "W12 R3/R9 setting duel_finisher_enabled=false survives serialize round-trip")
+	SettingsManager.deserialize_from_dict({})
+	_assert(
+		SettingsManager.duel_finisher_enabled and is_equal_approx(SettingsManager.joy_deadzone, 0.20) and not SettingsManager.reduce_motion,
+		"W12 R9/R3 missing keys in deserialize: duel back to true, joy_deadzone=%.2f (expect 0.20), reduce_motion=false" % SettingsManager.joy_deadzone
+	)
+	SettingsManager.set_reduce_motion(true)
+	var w12_ser_motion: Dictionary = SettingsManager.serialize_to_dict()
+	SettingsManager.deserialize_from_dict(w12_ser_motion)
+	_assert(
+		SettingsManager.reduce_motion and is_equal_approx(SettingsManager.motion_scale(), 0.25),
+		"W12 R9 reduce_motion=true survives round-trip (motion_scale=%.2f, expect 0.25)" % SettingsManager.motion_scale()
+	)
+	SettingsManager.reset_for_tests()
+	_assert(
+		SettingsManager.duel_finisher_enabled and not SettingsManager.reduce_motion
+		and is_equal_approx(SettingsManager.joy_deadzone, 0.20) and is_equal_approx(SettingsManager.flash_scale, 1.0),
+		"W12 R9 settings restored by reset_for_tests: duel=true reduce=false joy=0.20 flash=%.2f (expect 1.0)" % SettingsManager.flash_scale
+	)
+	# [W12-10] R8 ChallengeLedger v2 in-memory semantics: independent best-time / best-score merge.
+	_assert(
+		int(ChallengeLedger.SAVE_VERSION) == 2 and ChallengeLedger.BOSS_RECORD_BUCKETS.size() == 4
+		and ChallengeLedger.BOSS_RECORD_BUCKETS[0] == "boss_rush" and ChallengeLedger.BOSS_RECORD_BUCKETS[1] == "boss_0"
+		and ChallengeLedger.BOSS_RECORD_BUCKETS[2] == "boss_1" and ChallengeLedger.BOSS_RECORD_BUCKETS[3] == "boss_2",
+		"W12 R8 ledger v2: SAVE_VERSION=%d buckets=%s (expect 2, boss_rush/boss_0/boss_1/boss_2)" % [
+			int(ChallengeLedger.SAVE_VERSION), str(ChallengeLedger.BOSS_RECORD_BUCKETS),
+		]
+	)
+	ChallengeLedger.reset_for_tests()
+	_assert(ChallengeLedger.boss_record(&"boss_0").is_empty(), "W12 R8 ledger after reset: boss_0 record empty")
+	var w12_led_ctx_a: Dictionary = rich_context.duplicate(true)
+	w12_led_ctx_a["gallery_key"] = "boss_0"
+	w12_led_ctx_a["elapsed"] = 120.0
+	w12_led_ctx_a["title"] = "账本甲 · 墨卷"
+	var w12_led_doc_a: InkScrollDoc = InkComposer.compose(wounded_tally, w12_led_ctx_a)
+	var w12_led_res_a: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", w12_led_doc_a, &"preset_a")
+	var w12_led_rec_a: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_assert(
+		bool(w12_led_res_a.get("best_score", false)) and bool(w12_led_res_a.get("best_time", false))
+		and is_equal_approx(float(w12_led_rec_a.get("best_time_sec", -1.0)), 120.0) and int(w12_led_rec_a.get("best_score", -1)) == 82
+		and int(w12_led_rec_a.get("best_grade", -1)) == int(InkScrollDoc.Grade.EXQUISITE)
+		and String(w12_led_rec_a.get("best_preset_id", "")) == "preset_a",
+		"W12 R8 ledger first win creates record: time=%.1f score=%d grade=%d preset=%s (expect 120/82/EXQUISITE/preset_a)" % [
+			float(w12_led_rec_a.get("best_time_sec", -1.0)), int(w12_led_rec_a.get("best_score", -1)),
+			int(w12_led_rec_a.get("best_grade", -1)), String(w12_led_rec_a.get("best_preset_id", "")),
+		]
+	)
+	var w12_led_ctx_b: Dictionary = rich_context.duplicate(true)
+	w12_led_ctx_b["gallery_key"] = "boss_0"
+	w12_led_ctx_b["elapsed"] = 60.0
+	w12_led_ctx_b["title"] = "账本乙 · 墨卷"
+	var w12_led_doc_b: InkScrollDoc = InkComposer.compose(sparse_tally, w12_led_ctx_b)
+	var w12_led_res_b: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", w12_led_doc_b, &"preset_b")
+	var w12_led_rec_b: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_assert(
+		bool(w12_led_res_b.get("best_time", false)) and not bool(w12_led_res_b.get("best_score", false))
+		and is_equal_approx(float(w12_led_rec_b.get("best_time_sec", -1.0)), 60.0) and int(w12_led_rec_b.get("best_score", -1)) == 82
+		and int(w12_led_rec_b.get("best_grade", -1)) == int(InkScrollDoc.Grade.EXQUISITE)
+		and String(w12_led_rec_b.get("best_preset_id", "")) == "preset_a",
+		"W12 R8 ledger faster-weaker win updates only best_time: time=%.1f score=%d preset=%s (expect 60/82/preset_a)" % [
+			float(w12_led_rec_b.get("best_time_sec", -1.0)), int(w12_led_rec_b.get("best_score", -1)),
+			String(w12_led_rec_b.get("best_preset_id", "")),
+		]
+	)
+	var w12_led_ctx_c: Dictionary = rich_context.duplicate(true)
+	w12_led_ctx_c["gallery_key"] = "boss_0"
+	w12_led_ctx_c["elapsed"] = 180.0
+	w12_led_ctx_c["title"] = "账本丙 · 墨卷"
+	var w12_led_doc_c: InkScrollDoc = InkComposer.compose(rich_tally, w12_led_ctx_c)
+	var w12_led_res_c: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", w12_led_doc_c, &"preset_c")
+	var w12_led_rec_c: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_assert(
+		bool(w12_led_res_c.get("best_score", false)) and not bool(w12_led_res_c.get("best_time", false))
+		and is_equal_approx(float(w12_led_rec_c.get("best_time_sec", -1.0)), 60.0) and int(w12_led_rec_c.get("best_score", -1)) == 97
+		and int(w12_led_rec_c.get("best_grade", -1)) == int(InkScrollDoc.Grade.DIVINE)
+		and String(w12_led_rec_c.get("best_preset_id", "")) == "preset_c",
+		"W12 R8 ledger higher-score win updates score/grade/preset only: time=%.1f score=%d grade=%d preset=%s (expect 60/97/DIVINE/preset_c)" % [
+			float(w12_led_rec_c.get("best_time_sec", -1.0)), int(w12_led_rec_c.get("best_score", -1)),
+			int(w12_led_rec_c.get("best_grade", -1)), String(w12_led_rec_c.get("best_preset_id", "")),
+		]
+	)
+	var w12_led_ctx_d: Dictionary = rich_context.duplicate(true)
+	w12_led_ctx_d["gallery_key"] = "boss_0"
+	w12_led_ctx_d["victory"] = false
+	w12_led_ctx_d["elapsed"] = 10.0
+	w12_led_ctx_d["title"] = "账本败卷 · 墨卷"
+	var w12_led_doc_d: InkScrollDoc = InkComposer.compose(rich_tally, w12_led_ctx_d)
+	var w12_led_res_d: Dictionary = ChallengeLedger.record_boss_result(&"boss_0", w12_led_doc_d, &"preset_z")
+	var w12_led_rec_d: Dictionary = ChallengeLedger.boss_record(&"boss_0")
+	_assert(
+		not bool(w12_led_res_d.get("best_score", true)) and not bool(w12_led_res_d.get("best_time", true))
+		and is_equal_approx(float(w12_led_rec_d.get("best_time_sec", -1.0)), 60.0) and int(w12_led_rec_d.get("best_score", -1)) == 97
+		and String(w12_led_rec_d.get("best_preset_id", "")) == "preset_c",
+		"W12 R8 ledger defeat doc writes nothing: time=%.1f score=%d preset=%s (expect unchanged 60/97/preset_c)" % [
+			float(w12_led_rec_d.get("best_time_sec", -1.0)), int(w12_led_rec_d.get("best_score", -1)),
+			String(w12_led_rec_d.get("best_preset_id", "")),
+		]
+	)
+	var w12_led_res_unknown: Dictionary = ChallengeLedger.record_boss_result(&"boss_9", w12_led_doc_c, &"preset_c")
+	_assert(
+		not bool(w12_led_res_unknown.get("best_score", true)) and not bool(w12_led_res_unknown.get("best_time", true))
+		and ChallengeLedger.boss_record(&"boss_9").is_empty(),
+		"W12 R8 ledger unknown bucket boss_9 rejected and stores nothing"
+	)
+	var w12_led_res_empty: Dictionary = ChallengeLedger.record_boss_result(&"boss_1", w12_led_doc_a, &"")
+	var w12_led_rec_empty: Dictionary = ChallengeLedger.boss_record(&"boss_1")
+	_assert(
+		bool(w12_led_res_empty.get("best_score", false))
+		and String(w12_led_rec_empty.get("best_preset_id", "")) == "custom" and int(w12_led_rec_empty.get("best_score", -1)) == 82,
+		"W12 R8 ledger empty preset normalizes to custom: preset=%s score=%d (expect custom/82)" % [
+			String(w12_led_rec_empty.get("best_preset_id", "")), int(w12_led_rec_empty.get("best_score", -1)),
+		]
+	)
+	ChallengeLedger.reset_for_tests()
+	_assert(ChallengeLedger.boss_record(&"boss_0").is_empty(), "W12 R8 ledger restored empty by reset_for_tests")
+
 	print("=== SUMMARY: %d passed, %d failures ===" % [_pass_count, _failures.size()])
 	get_tree().quit(0 if _failures.is_empty() else 1)
