@@ -2,6 +2,7 @@
 """Project-01 v3.6 Document Governance & Link Validator."""
 import os
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -49,6 +50,77 @@ def _warn_protocol_version_mismatch(catalog_version) -> None:
         return
 
 
+def _warn_credits_coverage() -> None:
+    """WARN (never fail) when shipped BGM / map files are not named in CREDITS.md.
+
+    BGM attribution is currently known-missing, so this stays WARN-only and
+    never affects the exit code.
+    """
+    credits_path = ROOT / "game/assets/CREDITS.md"
+    if not credits_path.is_file():
+        print("WARN: game/assets/CREDITS.md missing, skipping coverage check")
+        return
+    try:
+        text = credits_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        print("WARN: could not read game/assets/CREDITS.md, skipping coverage check")
+        return
+    bgm_dir = ROOT / "game/assets/audio/bgm"
+    if bgm_dir.is_dir():
+        for f in sorted(bgm_dir.glob("*.ogg")):
+            if f.name not in text:
+                print(
+                    f"WARN: CREDITS.md does not mention BGM file {f.name} "
+                    f"({f.relative_to(ROOT).as_posix()})"
+                )
+    maps_dir = ROOT / "game/assets/maps"
+    if maps_dir.is_dir():
+        for f in sorted(maps_dir.rglob("*.png")):
+            if f.name not in text:
+                print(
+                    f"WARN: CREDITS.md does not mention map texture {f.name} "
+                    f"({f.relative_to(ROOT).as_posix()})"
+                )
+
+
+def _warn_import_budget() -> None:
+    """WARN (never fail) for uncompressed large PNGs.
+
+    Flags PNGs over 4MP whose sibling .png.import keeps compress/mode=0.
+    Dimensions come from the 24-byte PNG IHDR header (big-endian).
+    """
+    assets_dir = ROOT / "game/assets"
+    if not assets_dir.is_dir():
+        return
+    for imp in sorted(assets_dir.rglob("*.png.import")):
+        try:
+            content = imp.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        m = re.search(r"compress/mode\s*=\s*(-?\d+)", content)
+        if not m or m.group(1) != "0":
+            continue
+        png = imp.parent / imp.name[: -len(".import")]
+        if not png.is_file():
+            continue
+        try:
+            with png.open("rb") as fh:
+                header = fh.read(24)
+        except OSError:
+            continue
+        if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
+            continue
+        width = struct.unpack(">I", header[16:20])[0]
+        height = struct.unpack(">I", header[20:24])[0]
+        pixels = width * height
+        if pixels > 4_000_000:
+            print(
+                f"WARN: large uncompressed texture {png.relative_to(ROOT).as_posix()} "
+                f"is {width}x{height} ({pixels} px, >4MP) with compress/mode=0 "
+                f"({imp.relative_to(ROOT).as_posix()})"
+            )
+
+
 def main() -> int:
     if not CATALOG_PATH.is_file():
         print("DOC_VALIDATION: FAIL")
@@ -65,6 +137,8 @@ def main() -> int:
         print(" - doc-catalog.yaml missing required top-level keys: status_enum, documents")
         return 1
     _warn_protocol_version_mismatch(data.get("protocol_version"))
+    _warn_credits_coverage()
+    _warn_import_budget()
     valid_status = set(data.get("status_enum") or [])
     docs = data.get("documents") or []
 

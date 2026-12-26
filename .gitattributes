@@ -18,3 +18,4 @@
 *.wav binary
 *.ttf binary
 *.otf binary
+*.yaml text eol=lf
