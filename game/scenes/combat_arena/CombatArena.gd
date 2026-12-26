@@ -57,6 +57,8 @@ var left_gate: RoomGate
 var right_gate: RoomGate
 
 var _current_wave: int = 1
+## Wave 11 / R4 workshop: the single practice dummy of wave 1 (null elsewhere).
+var training_dummy: EnemyController = null
 var _gauntlet_active: bool = false
 var _gauntlet_stage: int = 0
 var _gauntlet_transition_sec: float = 0.0
@@ -1263,6 +1265,7 @@ func _spawn_gauntlet_stage(stage: int) -> void:
 
 
 func _clear_enemies() -> void:
+	training_dummy = null
 	if arrow_rain != null:
 		arrow_rain.clear_all()
 	for child: Node in enemy_container.get_children():
@@ -1298,7 +1301,14 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 
 	match wave_id:
 		1:
-			_spawn_enemy(EnemyController.Archetype.TRAINING_DUMMY, Vector2(90.0, FLOOR_Y))
+			# Workshop stand (session-owned) once a session exists; headless/test
+			# arenas without a session keep the legacy 90px spawn untouched.
+			var dummy_pos := Vector2(90.0, FLOOR_Y)
+			if session != null:
+				dummy_pos = training_stand_position(session.workshop_stand)
+			training_dummy = _spawn_enemy(EnemyController.Archetype.TRAINING_DUMMY, dummy_pos)
+			if session != null:
+				session.apply_workshop_config()
 			CombatDirector.wave_status_changed.emit("自由演武 · 木桩练习", "轻击接重击挑空，跳起追击后重劈落地", Color(0.55, 0.88, 1.0))
 		2:
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(210.0, FLOOR_Y))
@@ -1338,6 +1348,36 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 			_spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(-340.0, PLATFORM_Y))
 			_spawn_enemy(EnemyController.Archetype.REWARD_SPRITE, Vector2(-260.0, FLOOR_Y))
 			CombatDirector.wave_status_changed.emit("远程演武", "", Color(0.55, 0.94, 0.72))
+
+
+## Wave 11 / R4 workshop stands, measured from the player spawn lane:
+## 0 = 近 96px, 1 = 中 192px, 2 = 高台 L1 (right eave). Plane coords, z = 0.
+func training_stand_position(tier: int) -> Vector2:
+	match tier:
+		0:
+			return Vector2(PLAYER_SPAWN.x + 96.0, FLOOR_Y)
+		2:
+			return Vector2(340.0, PLATFORM_Y)
+		_:
+			return Vector2(PLAYER_SPAWN.x + 192.0, FLOOR_Y)
+
+
+func get_training_dummy() -> EnemyController:
+	if training_dummy != null and is_instance_valid(training_dummy):
+		return training_dummy
+	return null
+
+
+## Workshop reset button: dummy HP/poise/stand/juggle-tracked state, the live
+## combo counter, and any buffered player input. Stats live in
+## ArenaSession/TrainingStats and are cleared by the caller.
+func reset_training_dummy() -> void:
+	var dummy := get_training_dummy()
+	if dummy != null:
+		dummy.reset_training_dummy()
+	CombatDirector.reset_combo()
+	if player != null and player.input_buffer != null:
+		player.input_buffer.clear()
 
 
 func _boss_rush_queue_for_mode(mode: int) -> Array[int]:

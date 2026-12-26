@@ -51,6 +51,11 @@ signal elite_executed(enemy: Node, world_pos: Vector2, facing: int, is_elite: bo
 signal reward_mob_defeated(enemy: Node, player: Node, world_pos: Vector2)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
+## Wave 11 / R4 演武工坊 practice slow-mo: an independent channel owned here so
+## the F3 debug cycle (time_scale_index) and the four timed bullet-time channels
+## keep their exact existing semantics. Only ArenaSession drives it, only in
+## free-arena 木桩练习 (wave == 1).
+const PRACTICE_SCALES: Array[float] = [1.0, 0.5, 0.25]
 const REWARD_BULLET_TIME_DURATION := 1.2
 const REWARD_BULLET_TIME_SCALE := 0.26
 const MAX_MELEE_TOKENS := 2
@@ -79,6 +84,8 @@ var _perfect_dodge_slowmo_active: bool = false
 var _execution_slowmo_active: bool = false
 var _reward_slowmo_active: bool = false
 var _cinematic_slowmo_active: bool = false
+var practice_slowmo_scale: float = 1.0
+var _practice_slowmo_active: bool = false
 var last_execution_bullet_time_sec: float = 0.0
 var last_perfect_dodge_bullet_time_sec: float = 0.0
 var last_reward_bullet_time_sec: float = 0.0
@@ -132,6 +139,8 @@ func _apply_effective_time_scale() -> void:
 		target_ts = minf(target_ts, _channel_scale(true, _dodge_slowmo_elapsed, _dodge_slowmo_duration, _dodge_slowmo_scale, 0.72, restore_ts))
 	if _cinematic_slowmo_active:
 		target_ts = minf(target_ts, _channel_scale(true, _cinematic_slowmo_elapsed, _cinematic_slowmo_duration, _cinematic_slowmo_scale, 1.0, restore_ts))
+	if _practice_slowmo_active:
+		target_ts = minf(target_ts, practice_slowmo_scale)
 	Engine.time_scale = target_ts
 
 
@@ -200,6 +209,37 @@ func current_debug_time_scale_label() -> String:
 	if ts == 0.0:
 		return "PAUSED (F4 Step)"
 	return "%.2fx" % ts
+
+
+## Snaps to the nearest PRACTICE_SCALES tier (1.0/0.5/0.25) and activates the
+## channel when below 1.0. A scale of exactly 1.0 deactivates it.
+func set_practice_slowmo(scale_value: float) -> void:
+	var snapped: float = 1.0
+	var best_delta: float = absf(scale_value - 1.0)
+	for tier: float in PRACTICE_SCALES:
+		var delta: float = absf(scale_value - tier)
+		if delta < best_delta:
+			best_delta = delta
+			snapped = tier
+	practice_slowmo_scale = snapped
+	_practice_slowmo_active = snapped < 1.0
+	_apply_effective_time_scale()
+	debug_flags_changed.emit()
+
+
+## Pause/page transitions deactivate the channel but keep the chosen tier, so
+## resuming the same practice run restores it; reset_arena_state forgets it.
+func set_practice_slowmo_active(enabled: bool) -> void:
+	_practice_slowmo_active = enabled and practice_slowmo_scale < 1.0
+	_apply_effective_time_scale()
+
+
+func is_practice_slowmo_active() -> bool:
+	return _practice_slowmo_active
+
+
+func practice_slowmo_label() -> String:
+	return "%.2fx" % practice_slowmo_scale
 
 
 func toggle_hitboxes() -> void:
@@ -479,6 +519,9 @@ func end_slowmo() -> void:
 	_execution_slowmo_active = false
 	_reward_slowmo_active = false
 	_cinematic_slowmo_active = false
+	# Practice channel: deactivate only — the chosen tier survives page changes
+	# (see set_practice_slowmo_active) but never survives reset_arena_state.
+	_practice_slowmo_active = false
 	_exec_slowmo_elapsed = 0.0
 	_dodge_slowmo_elapsed = 0.0
 	_reward_slowmo_elapsed = 0.0
@@ -493,6 +536,8 @@ func reset_arena_state() -> void:
 	_active_ranged_tokens.clear()
 	_last_ranged_grant_frame = -999
 	time_scale_index = 0
+	practice_slowmo_scale = 1.0
+	_practice_slowmo_active = false
 	single_step_requested = false
 	Engine.time_scale = 1.0
 	hit_registry.clear()

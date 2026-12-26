@@ -99,8 +99,23 @@ const TENGU_ANIMS: Dictionary = {
 	&"Death": {"file": "Death.png", "frames": 4, "fps": 10.0, "loop": false},
 }
 
+## Wave 11 / R4 演武工坊 dummy poise modes. IMMORTAL is the legacy behavior
+## (9999 HP, no poise bar); the other modes only ever apply to TRAINING_DUMMY.
+enum DummyMode {
+	IMMORTAL,
+	INFINITE_POISE,
+	FIXED_POISE,
+	RECOVER_POISE,
+}
+
+const DUMMY_FIXED_POISE := 80
+const DUMMY_INFINITE_POISE := 9999
+
 @export var archetype: Archetype = Archetype.TRAINING_DUMMY
 @export var dummy_auto_return: bool = true
+var dummy_mode: DummyMode = DummyMode.IMMORTAL
+var dummy_lock_facing: bool = true
+var _dummy_home_z: float = 0.0
 
 var state: State = State.IDLE
 var runtime: CombatantRuntimeState = CombatantRuntimeState.new()
@@ -289,6 +304,7 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bo
 	is_arrow_caller = false
 	archetype = p_type
 	depth_z = DepthPlane.clamp_z(p_spawn_z)
+	_dummy_home_z = depth_z
 	depth_vel = 0.0
 	_aim_depth_vel = 0.0
 	_dive_depth_vel = 0.0
@@ -397,6 +413,9 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bo
 			sprite_scale = 1.65
 			tint = Color(1.0, 0.90, 0.42, 1.0)
 
+	if archetype == Archetype.TRAINING_DUMMY:
+		apply_dummy_mode(dummy_mode)
+
 	if is_reward_bounty:
 		sprite_scale *= 1.06
 		tint = Color(1.0, 0.90, 0.44, 1.0)
@@ -469,6 +488,107 @@ func get_archetype_label() -> String:
 	return "Enemy"
 
 
+## Wave 11 / R4: poise for TRAINING_DUMMY only. HP stays 9999 in every mode so
+## the dummy can never die; non-dummy archetypes ignore this entirely.
+func apply_dummy_mode(mode: DummyMode) -> void:
+	if archetype != Archetype.TRAINING_DUMMY:
+		return
+	dummy_mode = mode
+	runtime.hp = runtime.max_hp
+	runtime.poise_broken_frames = 0
+	runtime.poise_recover_delay_frames = 0
+	match mode:
+		DummyMode.INFINITE_POISE:
+			runtime.max_poise = DUMMY_INFINITE_POISE
+			runtime.poise = DUMMY_INFINITE_POISE
+		DummyMode.FIXED_POISE, DummyMode.RECOVER_POISE:
+			runtime.max_poise = DUMMY_FIXED_POISE
+			runtime.poise = DUMMY_FIXED_POISE
+		_:
+			runtime.max_poise = 0
+			runtime.poise = 0
+	if animator != null:
+		animator.set_poise_outline(runtime.poise > 0)
+	queue_redraw()
+
+
+func _dummy_poise_locked() -> bool:
+	return archetype == Archetype.TRAINING_DUMMY and dummy_mode == DummyMode.INFINITE_POISE
+
+
+## Teleports the dummy to a workshop stand (plane coords, z = 0 lane) and
+## records it as the auto-return home. Grounding mirrors configure_archetype.
+func set_training_stand(stand_pos: Vector2, lock_facing: bool) -> void:
+	if archetype != Archetype.TRAINING_DUMMY:
+		return
+	dummy_lock_facing = lock_facing
+	_dummy_home_z = 0.0
+	depth_z = 0.0
+	depth_vel = 0.0
+	spawn_position = stand_pos
+	global_position = stand_pos
+	velocity = Vector2.ZERO
+	z_index = DepthPlane.actor_z_index(depth_z)
+	_grounded_25d = false
+	if absf(stand_pos.y - DepthPlane.FLOOR_Y) <= 8.0:
+		_grounded_25d = true
+	else:
+		var bounds_chk := _get_effective_bounds()
+		for plat: Dictionary in bounds_chk.platforms:
+			if absf(stand_pos.y - float(plat.get("y", -9999.0))) <= 8.0:
+				_grounded_25d = true
+				break
+	runtime.is_grounded = _grounded_25d
+	if dummy_lock_facing and animator != null:
+		animator.set_facing(runtime.facing)
+	reset_physics_interpolation()
+
+
+## Full practice reset: HP/poise per mode, juggle + bounce state, velocity,
+## hurt state back to IDLE at the workshop stand. Combo ownership stays with
+## CombatDirector/ArenaSession — this only resets the dummy itself.
+func reset_training_dummy() -> void:
+	if archetype != Archetype.TRAINING_DUMMY:
+		return
+	runtime.hp = runtime.max_hp
+	runtime.poise = runtime.max_poise
+	runtime.poise_broken_frames = 0
+	runtime.poise_recover_delay_frames = 0
+	runtime.exposed_back_frames = 0
+	runtime.hitstop_frames = 0
+	runtime.hitstun_frames = 0
+	runtime.invuln_frames = 0
+	runtime.clear_juggle_state()
+	velocity = Vector2.ZERO
+	depth_vel = 0.0
+	depth_z = _dummy_home_z
+	global_position = spawn_position
+	z_index = DepthPlane.actor_z_index(depth_z)
+	_wall_bounce_armed = false
+	_wall_bounce_used = false
+	_otg_used = false
+	break_exec_hits = 0
+	_break_pip_pop_frames = 0
+	_idle_since_hit_frames = 0
+	_grounded_25d = false
+	if absf(get_plane_y() - DepthPlane.FLOOR_Y) <= 8.0:
+		_grounded_25d = true
+	else:
+		var bounds_chk := _get_effective_bounds()
+		for plat: Dictionary in bounds_chk.platforms:
+			if absf(get_plane_y() - float(plat.get("y", -9999.0))) <= 8.0:
+				_grounded_25d = true
+				break
+	runtime.is_grounded = _grounded_25d
+	if hitbox != null:
+		hitbox.deactivate()
+	if hurtbox != null:
+		hurtbox.set_vulnerable(true)
+	_enter_state(State.IDLE)
+	reset_physics_interpolation()
+	queue_redraw()
+
+
 func _exit_tree() -> void:
 	CombatDirector.release_attack_token(get_instance_id())
 	CombatDirector.release_ranged_token(get_instance_id())
@@ -534,6 +654,11 @@ func step_combat_tick(delta: float) -> void:
 				runtime.poise_recover_delay_frames -= 1
 			elif _state_frame % 6 == 0:
 				runtime.poise = mini(runtime.max_poise, runtime.poise + 2)
+		# Workshop RECOVER_POISE dummy: refill the moment the break window ends,
+		# in any hurt state, so the next break-timing sample starts clean.
+		if archetype == Archetype.TRAINING_DUMMY and dummy_mode == DummyMode.RECOVER_POISE \
+				and runtime.poise == 0 and runtime.poise_broken_frames == 0 and runtime.max_poise > 0:
+			runtime.poise = runtime.max_poise
 		animator.set_poise_outline(runtime.poise > 0)
 
 	hurtbox.set_vulnerable(runtime.invuln_frames <= 0 and state != State.DEAD)
@@ -663,6 +788,14 @@ func _tick_idle(delta: float) -> void:
 	animator.play(&"Idle")
 
 	if archetype == Archetype.TRAINING_DUMMY:
+		# Workshop lock-facing ON (default) preserves the legacy static facing;
+		# OFF turns the dummy toward the player while idle.
+		if not dummy_lock_facing and target_player != null and target_player.state != PlayerController.State.DEAD:
+			var want_facing: int = 1 if target_player.global_position.x >= global_position.x else -1
+			if want_facing != runtime.facing:
+				runtime.facing = want_facing
+				if animator != null:
+					animator.set_facing(want_facing)
 		if dummy_auto_return and _idle_since_hit_frames >= 180 and absf(global_position.x - spawn_position.x) > 12.0:
 			global_position.x = move_toward(global_position.x, spawn_position.x, 220.0 * delta)
 		return
@@ -1214,7 +1347,7 @@ func receive_blade_clash(player_facing: int, poise_dmg: int = 45) -> Dictionary:
 	CombatDirector.release_ranged_token(get_instance_id())
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
 	var poise_broken_now := false
-	if runtime.max_poise > 0 and runtime.poise > 0:
+	if runtime.max_poise > 0 and runtime.poise > 0 and not _dummy_poise_locked():
 		runtime.poise = maxi(0, runtime.poise - poise_dmg)
 		if runtime.poise == 0:
 			poise_broken_now = true
@@ -1241,7 +1374,7 @@ func apply_burn_tick(dmg: int, poise_dmg: int, source_allegiance: int = HazardZo
 	runtime.hp = maxi(_minimum_hp(), runtime.hp - maxi(1, dmg))
 	if animator != null:
 		animator.trigger_hit_flash(2, Color(1.0, 0.56, 0.18, 1.0))
-	if runtime.max_poise > 0 and runtime.poise > 0:
+	if runtime.max_poise > 0 and runtime.poise > 0 and not _dummy_poise_locked():
 		runtime.poise = maxi(0, runtime.poise - poise_dmg)
 		if runtime.poise == 0:
 			runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
@@ -1262,7 +1395,7 @@ func apply_burn_tick(dmg: int, poise_dmg: int, source_allegiance: int = HazardZo
 ## hazard_poise_broken (that channel feeds Fire-Oil seal counters in CombatArena).
 ## Returns true only when this call broke poise (mirrors apply_burn_tick).
 func apply_borrow_poise_damage(amount: int) -> bool:
-	if state == State.DEAD or runtime.invuln_frames > 0 or amount <= 0:
+	if state == State.DEAD or runtime.invuln_frames > 0 or amount <= 0 or _dummy_poise_locked():
 		return false
 	if runtime.max_poise <= 0 or runtime.poise <= 0:
 		return false
@@ -1281,7 +1414,7 @@ func apply_borrow_poise_damage(amount: int) -> bool:
 ## already-open window stays silent so InkRecorder poise_breaks is not inflated).
 ## Never emits hazard_poise_broken. Returns true when the break landed.
 func apply_force_poise_break() -> bool:
-	if state == State.DEAD or runtime.invuln_frames > 0:
+	if state == State.DEAD or runtime.invuln_frames > 0 or _dummy_poise_locked():
 		return false
 	if runtime.max_poise <= 0:
 		return false
@@ -1428,7 +1561,7 @@ func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringNam
 	var launched := false
 	var poise_broken_now := false
 
-	if runtime.max_poise > 0 and runtime.poise > 0:
+	if runtime.max_poise > 0 and runtime.poise > 0 and not _dummy_poise_locked():
 		runtime.poise = maxi(0, runtime.poise - effective_poise_dmg)
 		if runtime.poise == 0:
 			poise_broken_now = true
