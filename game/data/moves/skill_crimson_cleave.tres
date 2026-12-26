@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="Resource_wcb4n"]
 script = ExtResource("2_inisr")
 damage = 48
-poise_damage = 85
+poise_damage = 70
 hitstun_frames = 30
 hitstop_frames = 9
 ground_knockback = Vector2(260, -150)

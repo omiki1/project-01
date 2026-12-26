@@ -269,10 +269,10 @@ const ITEM_META: Dictionary = {
 		"desc": "刷新二段跳与空冲，直灌 35 剑意并 8 秒内剑意获取 ×1.65",
 	},
 	&"item_whetstone_oil": {
-		"name": "炽焰砥刀油", "short": "炽焰砥刀油", "category": &"core", "max_charges": 2, "cd": 1.5,
+		"name": "炽焰砥刀油", "short": "炽焰砥刀油", "category": &"core", "max_charges": 2, "cd": 1.5, "poise_mult": 1.35,
 		"boss_kind": -1, "source": "常备 · 茶龛补满",
-		"color": Color("ff6542"), "tag": "10秒全斩击×1.5破韧",
-		"desc": "以炽焰火油淬刃，10 秒内所有招式削韧效率提升 50%",
+		"color": Color("ff6542"), "tag": "10秒全斩击×1.35破韧",
+		"desc": "以炽焰火油淬刃，10 秒内所有招式削韧效率提升 35%",
 	},
 	# One-time Scene Drop Consumables (from shattering Lantern Pillars, Oil Braziers, Shoji Screens!)
 	&"item_lantern_bomb": {
@@ -326,8 +326,8 @@ const ULTIMATE_META: Dictionary = {
 	&"ult_ronin_flash": {
 		"name": "浪人奥义·雷切空间断", "short": "雷切空间断",
 		"boss_kind": -1, "unlock_hint": "初始自带",
-		"color": Color("46e8ff"), "tag": "380px雷闪·双段延迟斩",
-		"desc": "无敌高速贯穿 380px 并爆发双段空间居合与交叉延迟斩",
+		"color": Color("46e8ff"), "tag": "380px雷闪·命中返20剑意",
+		"desc": "无敌高速贯穿 380px 并爆发双段空间居合与交叉延迟斩，命中返还 20 剑意",
 	},
 	&"ult_boss_warden": {
 		"name": "铁岳专属·焚地碎岳斩", "short": "焚地碎岳斩",
@@ -489,8 +489,10 @@ static func is_move_unlocked(move_id: StringName) -> bool:
 	ensure_loaded()
 	if not enforce_skill_tree:
 		return true
-	if BASE_MOVES.has(move_id) or String(move_id).begins_with("skill_") or String(move_id).begins_with("ult_"):
+	if BASE_MOVES.has(move_id) or String(move_id).begins_with("ult_"):
 		return true
+	if String(move_id).begins_with("skill_"):
+		return level >= CustomComboManager.get_skill_required_level(move_id)
 	var req_node: StringName = _move_to_node_cache.get(move_id, &"")
 	if req_node == &"":
 		if not _warned_unknown_moves.has(move_id):

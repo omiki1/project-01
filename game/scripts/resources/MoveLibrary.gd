@@ -654,12 +654,12 @@ static func build_default_moves() -> Dictionary:
 	m.vfx_arc_tag = &"phantom"
 	m.hitbox_segments = [
 		_make_segment(0, 5, 7, Vector2(92.0, -56.0), Vector2(168.0, 84.0), _make_effect({
-			"damage": 11, "poise_damage": 5, "hitstun_frames": 20, "hitstop_frames": 3,
+			"damage": 11, "poise_damage": 8, "hitstun_frames": 20, "hitstop_frames": 3,
 			"ground_knockback": Vector2(85.0, 0.0), "air_knockback": Vector2(85.0, -210.0),
 			"pull_inward": true, "camera_shake_trauma": 0.30, "camera_punch_px": 10.0, "hit_flash_frames": 2,
 		})),
 		_make_segment(1, 9, 12, Vector2(106.0, -58.0), Vector2(196.0, 92.0), _make_effect({
-			"damage": 17, "poise_damage": 7, "hitstun_frames": 25, "hitstop_frames": 6,
+			"damage": 17, "poise_damage": 12, "hitstun_frames": 25, "hitstop_frames": 6,
 			"ground_knockback": Vector2(480.0, -165.0), "air_knockback": Vector2(490.0, -195.0),
 			"causes_wall_bounce": true, "camera_shake_trauma": 0.56, "camera_punch_px": 18.0,
 			"hit_flash_frames": 3, "camera_zoom_punch": 0.06,
@@ -1111,7 +1111,7 @@ static func build_default_moves() -> Dictionary:
 	]
 	moves[m.move_id] = m
 
-	# 35. skill_crimson_cleave: 血月·断岳斩 (85-poise one-shot armor breaker & crimson execution!)
+	# 35. skill_crimson_cleave: 血月·断岳斩 (70-poise armor breaker & crimson execution!)
 	m = MoveData.new()
 	m.move_id = &"skill_crimson_cleave"
 	m.display_name = "血月·断岳斩"
@@ -1132,7 +1132,7 @@ static func build_default_moves() -> Dictionary:
 	m.animation_name = &"Attack3"
 	m.vfx_arc_tag = &"crimson_exec"
 	m.hitbox_segments = [_make_segment(0, 7, 12, Vector2(112.0, -62.0), Vector2(236.0, 124.0), _make_effect({
-		"damage": 48, "poise_damage": 85, "hitstun_frames": 30, "hitstop_frames": 9,
+		"damage": 48, "poise_damage": 70, "hitstun_frames": 30, "hitstop_frames": 9,
 		"ground_knockback": Vector2(260.0, -150.0), "air_knockback": Vector2(260.0, -290.0),
 		"is_launcher": true, "launch_velocity": Vector2(140.0, -560.0), "juggle_cost": 1,
 		"causes_wall_bounce": true, "camera_shake_trauma": 0.82, "camera_punch_px": 24.0,

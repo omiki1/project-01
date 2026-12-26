@@ -60,6 +60,21 @@ const SKILL_ORDER: Array[StringName] = [
 	&"skill_blade_tempest",
 ]
 
+## Chapter-progression level gates for the 8 workshop skills, grouped in SKILL_ORDER
+## order: Lv.5 unlocks 2, Lv.10 unlocks 3 more, Lv.15 unlocks the final 3.
+## Free Play (enforce_skill_tree off) and MAX_LEVEL trial loadouts bypass these gates
+## via ProgressionManager.is_move_unlocked().
+const SKILL_REQUIRED_LEVELS: Dictionary = {
+	&"skill_thunder_flash": 5,
+	&"skill_dragon_ascend": 5,
+	&"skill_moon_vortex": 10,
+	&"skill_phantom_barrage": 10,
+	&"skill_crimson_cleave": 10,
+	&"skill_meteor_drop": 15,
+	&"skill_iaido_judgement": 15,
+	&"skill_blade_tempest": 15,
+}
+
 const SKILL_META: Dictionary = {
 	&"skill_thunder_flash": {
 		"name": "雷切·瞬影斩", "short": "雷切瞬影", "cd": 3.5,
@@ -78,8 +93,8 @@ const SKILL_META: Dictionary = {
 		"color": Color("c774ff"), "tag": "五段暗影·弹墙", "desc": "高速五段紫影乱舞+弹墙终结",
 	},
 	&"skill_crimson_cleave": {
-		"name": "血月·断岳斩", "short": "血月断岳", "cd": 5.0,
-		"color": Color("ff474d"), "tag": "85韧一刀破甲", "desc": "无敌重斩一刀碎重甲并挑飞",
+		"name": "血月·断岳斩", "short": "血月断岳", "cd": 6.5,
+		"color": Color("ff474d"), "tag": "70韧破甲重斩", "desc": "无敌重斩70韧破甲并挑飞",
 	},
 	&"skill_meteor_drop": {
 		"name": "天降·陨星裂地", "short": "陨星裂地", "cd": 4.5,
@@ -264,13 +279,18 @@ static func get_skill_meta(skill_id: StringName) -> Dictionary:
 	return SKILL_META.get(skill_id, SKILL_META[&"skill_thunder_flash"])
 
 
+## Minimum character level for a workshop skill; unknown skills default to Lv.1 (ungated).
+static func get_skill_required_level(skill_id: StringName) -> int:
+	return int(SKILL_REQUIRED_LEVELS.get(skill_id, 1))
+
+
 static func get_skill_synergy_label() -> String:
 	ensure_loaded()
 	var pair := [skill_i_id, skill_o_id]
 	if &"skill_dragon_ascend" in pair and &"skill_meteor_drop" in pair:
 		return "连携推荐【龙陨天坠】：I 升龙带飞 → 空连 → O 陨星裂地弹起"
 	if &"skill_moon_vortex" in pair and &"skill_crimson_cleave" in pair:
-		return "连携推荐【聚怪血月处决】：I 寒月聚怪 → O 85韧一刀破甲处决"
+		return "连携推荐【聚怪血月处决】：I 寒月聚怪 → O 70韧破甲处决"
 	if &"skill_thunder_flash" in pair and &"skill_phantom_barrage" in pair:
 		return "连携推荐【雷影极速乱舞】：I 雷闪突进破招 → O 五段紫影瞬上S评"
 	if &"skill_iaido_judgement" in pair and &"skill_blade_tempest" in pair:

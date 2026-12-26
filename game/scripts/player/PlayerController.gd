@@ -2174,13 +2174,16 @@ func _resolve_active_hitbox() -> void:
 		):
 			continue
 
-		var extra_poise := 1.5 if whetstone_buff_timer > 0.0 else 1.0
+		var whetstone_mult: float = float(ProgressionManager.get_item_meta(&"item_whetstone_oil").get("poise_mult", 1.35))
+		var extra_poise: float = whetstone_mult if whetstone_buff_timer > 0.0 else 1.0
 		var outcome: Dictionary = enemy.receive_hit(hitbox.current_effect, runtime.facing, hitbox.move_id, global_position, extra_poise)
 		if bool(outcome.get("ignored", false)):
 			continue
 		if not String(hitbox.move_id).begins_with("ult_"):
 			add_ultimate_gauge(9.0 if hitbox.current_effect.hitstop_frames >= 5 else 5.0)
 		var first_confirm := not _move_hit_confirmed
+		if first_confirm and hitbox.move_id == &"ult_ronin_flash":
+			ultimate_gauge = clampf(ultimate_gauge + 20.0, 0.0, 100.0)
 		if not bool(outcome.get("armor_held", false)) or current_move == null or current_move.category != MoveData.MoveCategory.GROUND_LIGHT:
 			_move_hit_confirmed = true
 		# Aerial hit-confirm buoyancy catch: prevents premature drop during high-speed air juggles
