@@ -362,3 +362,12 @@ documents:
     status: completed
     canonical: true
     updated: "2026-12-26"
+
+  - id: report-ink-gallery-borrow-moon-acceptance-20261226
+    title: 墨卷回廊、分享码、三圣借势与月相试炼验收报告
+    type: report
+    topic: ink-gallery-borrow-moon-acceptance
+    path: project-docs/reports/2026-12-26-墨卷回廊分享码三圣借势与月相试炼验收报告.md
+    status: completed
+    canonical: true
+    updated: "2026-12-26"
