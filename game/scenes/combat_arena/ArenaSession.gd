@@ -40,6 +40,21 @@ var _ink_gallery_last_bucket: int = 0
 # _run_moon_id is the resolved edict actually carried by the current rush.
 var _moon_id: StringName = &""
 var _run_moon_id: StringName = &""
+# Wave 11 胜负手「黑白一闪」state (sole owner): ArenaSession drives the whole
+# timeline; CombatDirector only holds the 5th slow-mo channel, ChapterBoss
+# only executes apply_duel_finisher() at EXECUTE_FRAME.
+var _duel_active: bool = false
+var _duel_used_this_run: bool = false
+var _duel_finisher_done_for_scroll: bool = false
+var _duel_executed: bool = false
+var _duel_frame: int = 0
+var _duel_accum: float = 0.0
+var _duel_boss: ChapterBoss = null
+var _duel_player_start_x: float = 0.0
+var _duel_boss_x: float = 0.0
+var _duel_cross_end_x: float = 0.0
+var _duel_frozen_nodes: Array[Node] = []
+var _duel_rect: ColorRect = null
 
 
 func _ready() -> void:
@@ -60,11 +75,16 @@ func _ready() -> void:
 	CombatDirector.combo_changed.connect(_on_combo)
 	CombatDirector.enemy_defeated.connect(_on_kill)
 	CombatDirector.perfect_dodge_triggered.connect(_on_dodge)
+	CombatDirector.hit_resolved.connect(_on_duel_hit_resolved)
+	CombatDirector.blade_clashed.connect(_on_duel_blade_clashed)
+	_build_duel_overlay()
 	_ink = InkRecorder.new(arena.player)
 	_open(Page.TITLE)
 
 
 func _exit_tree() -> void:
+	if _duel_active:
+		_cancel_duel(true)
 	get_tree().paused = false
 	if _trial_active:
 		_restore_trial_progression()
@@ -126,6 +146,7 @@ func _open(page: int, index := 0) -> void:
 
 
 func _change(page: int, mode := 0) -> void:
+	_cancel_duel(true)
 	CombatDirector.end_slowmo()
 	_retry_checkpoint = page == Page.BATTLE and mode == 0 and wave == 9 and menu.outcome != "胜利" and not _checkpoint.is_empty()
 	_retry_boss_rush = page == Page.BATTLE and mode == 0 and wave >= 10 and wave <= 13 and menu.outcome != "胜利" and not _boss_rush_checkpoint.is_empty()
@@ -159,6 +180,8 @@ func _swap_scene() -> void:
 			_retry_boss_rush = false
 			_checkpoint = {}
 			_boss_rush_checkpoint = {}
+		_cancel_duel(true)
+		_reset_duel_run_flags()
 		arena.start_trial(_trial_id)
 		_ink.begin_new_run()
 		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default
@@ -195,6 +218,8 @@ func _swap_scene() -> void:
 			menu.dodges = int(saved_rush["dodges"])
 			menu.bosses = int(saved_rush["bosses"])
 			ProgressionManager.restore_from_checkpoint(saved_rush["progression"])
+			_duel_used_this_run = bool(saved_rush.get("duel_used", false))
+			_duel_finisher_done_for_scroll = false
 			_ink.restore(saved_rush.get("ink", {}))
 			arena.retry_boss_rush(int(saved_rush["boss_index"]), int(saved_rush["hp"]), float(saved_rush.get("gauge", 100.0)))
 			_checkpoint = {}
@@ -208,12 +233,15 @@ func _swap_scene() -> void:
 			menu.bosses = saved.bosses
 			if saved.has("progression"):
 				ProgressionManager.restore_from_checkpoint(saved["progression"])
+			_duel_used_this_run = bool(saved.get("duel_used", false))
+			_duel_finisher_done_for_scroll = false
 			_ink.restore(saved.get("ink", {}))
 			arena.retry_chapter(saved.room, saved.boss_wave, saved.hp)
 			_checkpoint = saved
 		else:
 			_checkpoint = {}
 			_boss_rush_checkpoint = {}
+			_reset_duel_run_flags()
 			_sealed_scroll = null
 			if _destination == Page.BATTLE:
 				_ink.begin_new_run()
@@ -241,9 +269,17 @@ func _process(delta: float) -> void:
 			get_tree().paused = menu.page != Page.BATTLE
 		return
 
+	# Wave 11 order is fixed: duel tick -> player-death check -> victory.
+	# _tick_duel is driven even off the BATTLE page so opening PAUSE (tree
+	# paused) cancels the duel instead of leaving it suspended mid-freeze.
+	_tick_duel(dt)
 	if menu.page == Page.BATTLE:
 		if arena.player.state == PlayerController.State.DEAD:
+			if _duel_active:
+				_cancel_duel(false)
 			_finish(false)
+		elif _duel_active:
+			pass # victory settlement deferred until the duel completes
 		elif _victory_pending:
 			_finish(true)
 		elif not CombatDirector.is_paused_for_step():
@@ -290,6 +326,7 @@ func _save_checkpoint(boss_wave: int) -> void:
 		"dodges": menu.dodges, "cleared": menu.cleared, "bosses": menu.bosses,
 		"progression": ProgressionManager.snapshot_for_checkpoint(),
 		"ink": _ink.snapshot(),
+		"duel_used": _duel_used_this_run,
 	}
 
 
@@ -305,6 +342,7 @@ func _on_boss_rush_started(boss_index: int, _total_bosses: int) -> void:
 		"bosses": menu.bosses,
 		"progression": ProgressionManager.snapshot_for_checkpoint(),
 		"ink": _ink.snapshot(),
+		"duel_used": _duel_used_this_run,
 	}
 
 
@@ -444,6 +482,9 @@ func _scroll_context_for_result() -> Dictionary:
 		# Wave 7: only wave 10 carries an edict; InkComposer reads this solely
 		# for moon rushes, leaving every other scroll byte-identical.
 		"moon_id": String(_run_moon_id) if wave == 10 else "",
+		# Wave 11: true only when the duel finisher actually executed; the
+		# composer appends the 「一闪」 seal + seed marker solely for true.
+		"duel_finisher": _duel_finisher_done_for_scroll,
 	}
 
 
@@ -487,6 +528,235 @@ func _export_ink_scroll(explicit_doc: InkScrollDoc = null) -> void:
 		else:
 			menu.ink_note = fail_note
 	menu.queue_redraw()
+
+
+# --- Wave 11 胜负手「黑白一闪」-------------------------------------------------
+# State machine owned here; see DuelFinisher for the tuned constants and
+# U3 §1 for the spec. Entry evidence is deliberately narrow: only a landed
+# flash_counter hit on the boss or a successful blade clash counts, so a
+# whiffed counter / plain perfect dodge never starts the duel.
+
+func _build_duel_overlay() -> void:
+	var duel_layer := CanvasLayer.new()
+	duel_layer.name = "DuelFinisherLayer"
+	# Above HUD (5) and the impact grade (1), below this session layer (12)
+	# so menus and the result scroll are never tinted.
+	duel_layer.layer = 8
+	duel_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(duel_layer)
+	_duel_rect = ColorRect.new()
+	_duel_rect.name = "DuelBW"
+	_duel_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_duel_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/duel_bw.gdshader")
+	mat.set_shader_parameter("red_keep", DuelFinisher.RED_KEEP)
+	mat.set_shader_parameter("bw_amount", 0.0)
+	_duel_rect.material = mat
+	_duel_rect.visible = false
+	duel_layer.add_child(_duel_rect)
+
+
+func _duel_set_bw(amount: float) -> void:
+	if _duel_rect == null or not is_instance_valid(_duel_rect):
+		return
+	var peak: float = clampf(amount, 0.0, 1.0) * clampf(SettingsManager.flash_scale, 0.2, 1.0)
+	_duel_rect.visible = peak > 0.001
+	var mat := _duel_rect.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter("bw_amount", peak)
+
+
+func _reset_duel_run_flags() -> void:
+	_duel_used_this_run = false
+	_duel_finisher_done_for_scroll = false
+	_duel_executed = false
+
+
+func _duel_mode_eligible() -> bool:
+	if _trial_active or arena == null:
+		return false
+	if wave == 9:
+		return arena.chapter_active
+	if wave >= 11 and wave <= 13:
+		return arena.boss_rush_active
+	if wave == 10:
+		return arena.boss_rush_active and not arena.boss_rush_queue.is_empty() \
+			and arena.boss_rush_index == arena.boss_rush_queue.size() - 1
+	return false
+
+
+func _duel_gate(boss: ChapterBoss) -> bool:
+	if not SettingsManager.duel_finisher_enabled or _duel_used_this_run or _duel_active:
+		return false
+	if not is_fighting() or _victory_pending or _trial_active:
+		return false
+	if boss == null or boss.state == EnemyController.State.DEAD:
+		return false
+	if arena == null or arena.enemy_container == null or boss.get_parent() != arena.enemy_container:
+		return false
+	if not _duel_mode_eligible():
+		return false
+	if not DuelFinisher.is_last_phase(boss):
+		return false
+	var player: PlayerController = arena.player
+	if player == null or player.state == PlayerController.State.DEAD:
+		return false
+	return DuelFinisher.hp_ratios_ok(boss.runtime.hp, boss.runtime.max_hp, player.runtime.hp, player.runtime.max_hp)
+
+
+func _on_duel_hit_resolved(attacker: Node, target: Node, _effect: HitEffectData, move_id: StringName) -> void:
+	if move_id != DuelFinisher.FLASH_COUNTER_MOVE:
+		return
+	if arena == null or attacker != arena.player or not (target is ChapterBoss):
+		return
+	if _duel_gate(target as ChapterBoss):
+		_start_duel(target as ChapterBoss)
+
+
+func _on_duel_blade_clashed(who: Node, enemy: Node, _world_pos: Vector2) -> void:
+	if arena == null or who != arena.player or not (enemy is ChapterBoss):
+		return
+	if _duel_gate(enemy as ChapterBoss):
+		_start_duel(enemy as ChapterBoss)
+
+
+func _start_duel(boss: ChapterBoss) -> void:
+	var player: PlayerController = arena.player
+	_duel_active = true
+	_duel_used_this_run = true
+	_duel_executed = false
+	_duel_frame = 0
+	_duel_accum = 0.0
+	_duel_boss = boss
+	_duel_frozen_nodes.clear()
+	# Entry clears any pending victory so the duel is the only settlement path.
+	_victory_pending = false
+	_duel_player_start_x = player.global_position.x
+	_duel_boss_x = boss.global_position.x
+	var side: float = 1.0 if _duel_player_start_x <= _duel_boss_x else -1.0
+	var half_w: float = player.arena_half_width
+	_duel_cross_end_x = clampf(_duel_boss_x + side * 72.0, -half_w + 36.0, half_w - 36.0)
+	player.controls_locked = true
+	if player.input_buffer != null:
+		player.input_buffer.clear()
+	player.velocity = Vector2.ZERO
+	player.runtime.invuln_frames = maxi(player.runtime.invuln_frames, 6)
+	player.set_physics_process(false)
+	boss.velocity = Vector2.ZERO
+	if boss.hurtbox != null:
+		boss.hurtbox.set_vulnerable(false)
+	boss.set_physics_process(false)
+	for child: Node in arena.enemy_container.get_children():
+		if child is EnemyController and child != boss:
+			child.set_physics_process(false)
+			_duel_frozen_nodes.append(child)
+	if arena.projectile_container != null:
+		for proj: Node in arena.projectile_container.get_children():
+			proj.set_physics_process(false)
+			_duel_frozen_nodes.append(proj)
+	if arena.hazard_container != null:
+		for hz: Node in arena.hazard_container.get_children():
+			hz.set_physics_process(false)
+			_duel_frozen_nodes.append(hz)
+	if arena.bgm_player != null:
+		arena.bgm_player.set_muffled(true)
+	if arena.combat_audio != null:
+		arena.combat_audio.play_clip(&"sword_draw", -9.0, 0.78)
+	CombatDirector.begin_duel_slowmo(DuelFinisher.DUEL_TIME_SCALE)
+	CombatDirector.duel_finisher_triggered.emit(boss, boss.global_position + Vector2(0.0, -48.0))
+	_duel_set_bw(0.0)
+
+
+func _tick_duel(dt: float) -> void:
+	if not _duel_active:
+		return
+	if get_tree().paused:
+		_cancel_duel(true)
+		return
+	_duel_accum += dt
+	var step: float = 1.0 / 60.0
+	while _duel_accum >= step and _duel_active:
+		_duel_accum -= step
+		_duel_frame += 1
+		_duel_step_frame(_duel_frame)
+
+
+func _duel_step_frame(frame: int) -> void:
+	var player: PlayerController = arena.player if arena != null and is_instance_valid(arena) else null
+	var boss: ChapterBoss = _duel_boss if (_duel_boss != null and is_instance_valid(_duel_boss)) else null
+	if player != null:
+		player.runtime.invuln_frames = maxi(player.runtime.invuln_frames, 6)
+		player.velocity = Vector2.ZERO
+	_duel_set_bw(DuelFinisher.bw_amount_at(frame))
+	if player != null and boss != null and frame >= DuelFinisher.CROSS_START_FRAME and frame <= DuelFinisher.CROSS_END_FRAME:
+		if frame == DuelFinisher.CROSS_START_FRAME:
+			player.runtime.facing = 1 if _duel_cross_end_x >= _duel_boss_x else -1
+			if player.animator != null:
+				player.animator.set_facing(player.runtime.facing)
+		var t: float = clampf(float(frame - DuelFinisher.CROSS_START_FRAME) / float(DuelFinisher.CROSS_END_FRAME - DuelFinisher.CROSS_START_FRAME), 0.0, 1.0)
+		player.global_position.x = lerpf(_duel_player_start_x, _duel_cross_end_x, t * t * (3.0 - 2.0 * t))
+	if frame == DuelFinisher.CLASH_FRAME and player != null and boss != null:
+		var mid: Vector2 = (player.global_position + boss.global_position) * 0.5 + Vector2(0.0, -48.0)
+		if arena.slash_vfx != null:
+			arena.slash_vfx.spawn_judgement_burst(mid, player.get_facing())
+		if arena.combat_audio != null:
+			arena.combat_audio.play_clip(&"sword_draw", -1.5, 1.14)
+	if (frame == DuelFinisher.CRACK_FRAME or frame == DuelFinisher.CRACK_SECOND_FRAME) and boss != null and arena.slash_vfx != null:
+		var second: bool = frame == DuelFinisher.CRACK_SECOND_FRAME
+		arena.slash_vfx.schedule_delayed_cut(
+			boss.global_position + Vector2(0.0, -52.0), 1.35 if not second else 1.62,
+			200.0 if second else 260.0, Color(1.0, 1.0, 0.96), Color(1.0, 0.24, 0.28),
+			1 if _duel_cross_end_x >= _duel_boss_x else -1, 0.16 if second else 0.08, 7)
+	if frame == DuelFinisher.EXECUTE_FRAME and boss != null:
+		_duel_executed = true
+		_duel_finisher_done_for_scroll = true
+		boss.apply_duel_finisher()
+	if frame >= DuelFinisher.TOTAL_FRAMES:
+		_finish_duel()
+
+
+func _finish_duel() -> void:
+	_duel_cleanup(true)
+
+
+func _cancel_duel(restore: bool) -> void:
+	if not _duel_active:
+		CombatDirector.end_duel_slowmo()
+		return
+	# Cancelling before the cross (F18) refunds the once-per-run charge;
+	# after it the duel is committed and stays spent.
+	if _duel_frame < DuelFinisher.CROSS_START_FRAME and not _duel_executed:
+		_duel_used_this_run = false
+	_duel_cleanup(restore)
+
+
+func _duel_cleanup(restore: bool) -> void:
+	_duel_active = false
+	CombatDirector.end_duel_slowmo()
+	_duel_set_bw(0.0)
+	if arena == null or not is_instance_valid(arena):
+		_duel_boss = null
+		_duel_frozen_nodes.clear()
+		return
+	var player: PlayerController = arena.player
+	if player != null and is_instance_valid(player):
+		player.set_physics_process(true)
+		player.reset_physics_interpolation()
+		if restore:
+			player.controls_locked = false
+	if _duel_boss != null and is_instance_valid(_duel_boss):
+		if _duel_boss.state != EnemyController.State.DEAD:
+			_duel_boss.set_physics_process(true)
+			if _duel_boss.hurtbox != null and restore:
+				_duel_boss.hurtbox.set_vulnerable(true)
+	for node: Node in _duel_frozen_nodes:
+		if is_instance_valid(node):
+			node.set_physics_process(true)
+	_duel_frozen_nodes.clear()
+	if restore and arena.bgm_player != null and menu.page == Page.BATTLE:
+		arena.bgm_player.set_muffled(false)
+	_duel_boss = null
 
 
 func _finish(won: bool) -> void:
