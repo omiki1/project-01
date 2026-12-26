@@ -500,6 +500,56 @@ static func is_move_unlocked(move_id: StringName) -> bool:
 	return unlocked_nodes.has(req_node)
 
 
+## Read-only display helpers for the move scroll (unlocked logic unchanged):
+## which tree node (if any) a move belongs to, and a short group label.
+static func get_move_node_id(move_id: StringName) -> StringName:
+	for nid: StringName in TREE_NODES.keys():
+		var moves_arr: Array = TREE_NODES[nid].get("moves", [])
+		if move_id in moves_arr:
+			return nid
+	return &""
+
+
+static func get_move_node_name(move_id: StringName) -> String:
+	var nid := get_move_node_id(move_id)
+	if nid == &"":
+		return ""
+	return String(TREE_NODES[nid].get("name", ""))
+
+
+## Short node label for the scroll, e.g. "崩山·叁阶" for a tier-3 breaker move,
+## "基础" for Lv.1 starter moves, "技能/I·O槽" / "必杀" for slot techniques.
+static func get_move_node_label(move_id: StringName) -> String:
+	var nid := get_move_node_id(move_id)
+	if nid != &"":
+		var cfg: Dictionary = TREE_NODES[nid]
+		var branch_short := String(BRANCH_META.get(cfg.get("branch", &""), {}).get("short", ""))
+		# BRANCH_META short is "贰·崩山": drop the leading numeral segment.
+		var dot := branch_short.find("·")
+		var branch_name := branch_short.substr(dot + 1) if dot >= 0 else branch_short
+		var tier_cn := ["", "壹", "贰", "叁", "肆"]
+		var tier := clampi(int(cfg.get("tier", 1)), 1, 4)
+		return "%s·%s阶" % [branch_name, tier_cn[tier]] if not branch_name.is_empty() else String(cfg.get("name", ""))
+	var sid := String(move_id)
+	if sid.begins_with("skill_"):
+		return "技能"
+	if sid.begins_with("ult_"):
+		return "必杀"
+	if BASE_MOVES.has(move_id):
+		return "基础"
+	return "通用"
+
+
+## One-line unlock explanation for locked moves; "" when already unlocked.
+static func get_move_unlock_hint(move_id: StringName) -> String:
+	if is_move_unlocked(move_id):
+		return ""
+	var nid := get_move_node_id(move_id)
+	if nid != &"":
+		return "未学 · %s（%s）" % [get_move_node_label(move_id), get_move_node_name(move_id)]
+	return "未学 · %s" % get_move_node_label(move_id)
+
+
 static func can_unlock_node(node_id: StringName) -> bool:
 	ensure_loaded()
 	if not TREE_NODES.has(node_id) or unlocked_nodes.has(node_id):

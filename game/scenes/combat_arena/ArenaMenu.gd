@@ -83,6 +83,8 @@ var gallery_skipped := 0
 var gallery_hover_bucket := -1
 var _ink_gallery_last_bucket := 0
 var scroll_preview: InkScrollView = null
+var _scroll_moves_cache: Dictionary = {}
+var _scroll_graph_cache: ComboGraphData = null
 var _mode := 1
 var _age := 0.0
 var _clock := 0.0
@@ -1292,6 +1294,134 @@ func _dynamic_guide_kb(raw: String) -> String:
 	return out
 
 
+func _scroll_moves() -> Dictionary:
+	if not moves_ref.is_empty():
+		return moves_ref
+	if _scroll_moves_cache.is_empty():
+		_scroll_moves_cache = MoveLibrary.load_or_build_moves()
+	return _scroll_moves_cache
+
+
+func _scroll_graph() -> ComboGraphData:
+	if _scroll_graph_cache == null:
+		_scroll_graph_cache = MoveLibrary.load_or_build_combo_graph()
+	return _scroll_graph_cache
+
+
+## Truncate text with an ellipsis so it fits max_w px at px font size.
+func _fit_text(value: String, px: int, max_w: float) -> String:
+	if _body.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= max_w:
+		return value
+	var out := value
+	while out.length() > 1 and _body.get_string_size(out + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > max_w:
+		out = out.left(out.length() - 1)
+	return out + "…"
+
+
+func _short_chars(value: String, max_chars: int) -> String:
+	if value.length() <= max_chars:
+		return value
+	return value.left(max_chars - 1) + "…"
+
+
+func _scroll_short_name(move_id: StringName, moves: Dictionary) -> String:
+	var mv: MoveData = moves.get(move_id, null)
+	var full := mv.display_name if mv != null else String(move_id)
+	return _short_chars(full, 7)
+
+
+## Canonical teaching order inside a bucket; unlisted ids keep dict order.
+func _ordered_ids(ids: Array, preferred: Array) -> Array:
+	var out: Array = []
+	for pid: StringName in preferred:
+		if pid in ids and not (pid in out):
+			out.append(pid)
+	for mid: StringName in ids:
+		if not (mid in out):
+			out.append(mid)
+	return out
+
+
+func _scroll_buckets(moves: Dictionary) -> Dictionary:
+	var buckets := {&"ground": [], &"air": [], &"special": [], &"skill": [], &"ult": []}
+	for move_id: StringName in moves.keys():
+		var mv: MoveData = moves[move_id]
+		var group := MoveLibrary.classify_move(move_id, mv)
+		(buckets[group] as Array).append(move_id)
+	buckets[&"ground"] = _ordered_ids(buckets[&"ground"], [
+		&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5", &"ground_x4_y",
+		&"ground_launcher_xy", &"ground_upper_up_y", &"ground_breaker_xxy", &"ground_breaker_y2",
+		&"ground_heavy_y", &"ground_heavy_y2", &"ground_heavy_y3",
+		&"ground_flurry_xxxy", &"ground_flurry_y2", &"ground_iaido_hold_y", &"iaido_aftershock", &"ground_low_sweep",
+	])
+	buckets[&"air"] = _ordered_ids(buckets[&"air"], [
+		&"air_x1", &"air_x2", &"air_x3", &"air_x4",
+		&"air_whirlwind_xy", &"air_cyclone_lift", &"air_slam_y", &"air_helm_y",
+	])
+	buckets[&"special"] = _ordered_ids(buckets[&"special"], [
+		&"dash_pierce_x", &"dash_pierce_x2", &"dash_cyclone_y", &"flash_counter",
+	])
+	buckets[&"skill"] = _ordered_ids(buckets[&"skill"], CustomComboManager.SKILL_ORDER)
+	buckets[&"ult"] = _ordered_ids(buckets[&"ult"], ProgressionManager.ULTIMATE_ORDER)
+	return buckets
+
+
+func _scroll_key_label(action: StringName, pad: bool) -> String:
+	if pad:
+		return "Y" if action == &"attack_heavy" else "X"
+	return SettingsManager.get_action_key_label(action)
+
+
+func _draw_scroll_row(x: float, y: float, move_id: StringName, moves: Dictionary, graph: ComboGraphData, pad: bool, ink: Color, red: Color) -> void:
+	var mv: MoveData = moves.get(move_id, null)
+	var locked := not ProgressionManager.is_move_unlocked(move_id)
+	var name_col := Color(Color("8a7f72"), 0.62) if locked else ink
+	var data_col := Color(Color("8a7f72"), 0.55) if locked else Color("4a4238")
+	var node_col := Color(Color("912d20"), 0.72) if locked else Color("6b5a44")
+	draw_line(Vector2(x, y + 4.5), Vector2(x + 540.0, y + 4.5), Color(Color(ink), 0.07), 1.0)
+	var full_name := mv.display_name if mv != null else String(move_id)
+	_text(_fit_text(full_name, 12, 146.0), x, y, 12, name_col)
+	var totals := MoveLibrary.get_move_totals(move_id, moves)
+	var stats := "%d伤·%d韧" % [int(totals["damage"]), int(totals["poise"])]
+	if int(totals["hits"]) > 1:
+		stats += "·%d段" % int(totals["hits"])
+	_text(_fit_text(stats, 11, 96.0), x + 152.0, y, 11, data_col)
+	var succ := graph.get_successors(move_id, 2)
+	var next_text := "终式"
+	if not succ.is_empty():
+		var parts: Array[String] = []
+		for sid: StringName in succ:
+			var sname := _scroll_short_name(sid, moves)
+			if not ProgressionManager.is_move_unlocked(sid):
+				sname += "·未学"
+			parts.append(sname)
+		next_text = "可接→" + "/".join(parts)
+		var act := graph.get_successor_input_action(move_id)
+		if act != &"":
+			next_text += "(%s)" % _scroll_key_label(act, pad)
+	_text(_fit_text(next_text, 11, 168.0), x + 254.0, y, 11, data_col)
+	var node_label := ProgressionManager.get_move_node_label(move_id)
+	if locked:
+		node_label = "未学·" + node_label
+	_text(_fit_text(node_label, 11, 112.0), x + 428.0, y, 11, node_col)
+
+
+func _draw_scroll_group(x: float, header_y: float, title: String, ids: Array, moves: Dictionary, graph: ComboGraphData, pad: bool, ink: Color, red: Color, show_columns: bool) -> float:
+	_text(title, x, header_y, 17, red, _title)
+	if show_columns:
+		_text("伤害·削韧", x + 152.0, header_y, 10, Color("6b5a44"))
+		_text("可接派生", x + 254.0, header_y, 10, Color("6b5a44"))
+		_text("所属节点", x + 428.0, header_y, 10, Color("6b5a44"))
+	draw_line(Vector2(x, header_y + 8.0), Vector2(x + 540.0, header_y + 8.0), Color("976f45"), 1.0)
+	var y := header_y + 24.0
+	if show_columns:
+		y += 12.0
+	for move_id: StringName in ids:
+		_draw_scroll_row(x, y, move_id, moves, graph, pad, ink, red)
+		y += 15.5
+	return y
+
+
 func _draw_scroll(pad: bool) -> void:
 	draw_rect(Rect2(-_origin(), size), Color("07142766"))
 	draw_texture_rect(SCROLL_ART, Rect2(36, 12, 1208, 695), false)
@@ -1299,32 +1429,39 @@ func _draw_scroll(pad: bool) -> void:
 	var ink := Color("232031")
 	_text("招 式 卷 轴", 640, 167, 40, ink, _title, true)
 	_text("返回  ×", 1068, 151, 18, red)
-	draw_line(Vector2(640, 205), Vector2(640, 529), Color("99753d88"))
-	var heavy_lbl := SettingsManager.get_action_key_label(&"attack_heavy")
-	var heavy_row := {"name": "重斩三连", "kb": "%s·%s·%s" % [heavy_lbl, heavy_lbl, heavy_lbl], "pad": HEAVY["pad"], "note": HEAVY["note"]}
-	var rows: Array = []
-	for guide_row: Dictionary in CombatHUD.GUIDE:
-		var dyn_row := guide_row.duplicate()
-		if not pad:
-			dyn_row["kb"] = _dynamic_guide_kb(String(guide_row.get("kb", "")))
-		rows.append(dyn_row)
-	rows.insert(1, heavy_row)
-	for col in range(2):
-		var x := 142 + col * 525
-		_text("壹  地面剑术" if col == 0 else "贰  追击反制", x, 213, 20, red, _title)
-		_text("手柄" if pad else "键鼠", x + 144, 212, 16, red)
-		_text("要领", x + 325, 212, 16, red)
-		draw_line(Vector2(x, 226), Vector2(x + 470, 226), Color("976f45"))
-		for j in range(8):
-			var row: Dictionary = rows[col * 8 + j]
-			var y := 255 + j * 38
-			_text(row.name, x, y, 17, ink)
-			var kb_text: String = row.pad if pad else row.kb
-			var kb_px := 16
-			while kb_px > 11 and _body.get_string_size(kb_text, HORIZONTAL_ALIGNMENT_LEFT, -1, kb_px).x > 168.0:
-				kb_px -= 1
-			_text(kb_text, x + 144, y, kb_px, red)
-			_text(row.note, x + 323, y, 15, ink)
+	var moves := _scroll_moves()
+	var graph := _scroll_graph()
+	var buckets := _scroll_buckets(moves)
+	var learned := 0
+	var total := 0
+	for group: StringName in buckets.keys():
+		for move_id: StringName in buckets[group]:
+			total += 1
+			if ProgressionManager.is_move_unlocked(move_id):
+				learned += 1
+	var legend := "灰显 = 未学习（标节点） · 伤韧 = 各段求和 · 已学 %d/%d" % [learned, total]
+	_text(_fit_text(legend, 12, 540.0), 84, 196, 12, Color("6b5a44"))
+	draw_line(Vector2(640, 205), Vector2(640, 660), Color("99753d88"))
+	var col0 := 84.0
+	var col1 := 656.0
+	var ground_ids: Array = (buckets[&"ground"] as Array).duplicate()
+	ground_ids.append_array(buckets[&"special"])
+	var end0 := _draw_scroll_group(col0, 224.0, "壹 · 地面招式（基础 + 树招）", ground_ids, moves, graph, pad, ink, red, true)
+	# Teaching notes under the ground list: combo-entry shorthand (dynamic key
+	# labels) plus per-move定位 remarks from MoveLibrary.
+	var note_y := end0 + 14.0
+	var chain_kb := "X·X·X·X·X" if pad else _dynamic_guide_kb("J · J · J · J · J")
+	_text(_fit_text("地面轻连入招：%s 逐段续接；↑+%s 直挑 / ↓+%s 扫地" % [chain_kb, _scroll_key_label(&"attack_heavy", pad), _scroll_key_label(&"attack_heavy", pad)], 11, 540.0), col0, note_y, 11, Color("6b5a44"))
+	note_y += 16.0
+	for move_id: StringName in moves.keys():
+		var note := MoveLibrary.get_move_note(move_id)
+		if note.is_empty():
+			continue
+		_text(_fit_text(note, 11, 540.0), col0, note_y, 11, red)
+		note_y += 16.0
+	var y1 := _draw_scroll_group(col1, 224.0, "贰 · 空中招式", buckets[&"air"], moves, graph, pad, ink, red, true)
+	y1 = _draw_scroll_group(col1, y1 + 6.0, "叁 · 技能（%s / %s 槽）" % [_scroll_key_label(&"skill_i", pad) if not pad else "LB", _scroll_key_label(&"skill_o", pad) if not pad else "RB"], buckets[&"skill"], moves, graph, pad, ink, red, false)
+	_draw_scroll_group(col1, y1 + 6.0, "肆 · 必杀", buckets[&"ult"], moves, graph, pad, ink, red, false)
 	var hint := "左摇杆 移动    A 跳跃    B / RT 瞬步    X 轻击    Y 重击    LB / RB 双技    ↓ + A 下落" if pad else "%s/%s 移动   %s 跳跃   %s 瞬步   %s 轻击   %s 重击   %s / %s 双技   C 工坊   V 换动作" % [
 		SettingsManager.get_action_key_label(&"move_left"), SettingsManager.get_action_key_label(&"move_right"),
 		SettingsManager.get_action_key_label(&"jump"), SettingsManager.get_action_key_label(&"dash"),
@@ -1334,7 +1471,7 @@ func _draw_scroll(pad: bool) -> void:
 	var hint_px := 16
 	while hint_px > 11 and _body.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_px).x > 1220.0:
 		hint_px -= 1
-	_text(hint, 640, 574, hint_px, ink, _body, true)
+	_text(hint, 640, 682, hint_px, ink, _body, true)
 
 
 func _draw_workshop(pad: bool) -> void:
@@ -1650,6 +1787,34 @@ func _draw_item_bag_tab(_pad: bool, red: Color, ink: Color, muted: Color, cyan_i
 	_text("↑↓←→ 浏览行囊   Enter / 左键 装配至 %s 键   Tab 切换武学树 / 自创连段   Esc / C 返回" % SettingsManager.get_action_key_label(&"skill_i"), 640, 593, 13, muted, _body, true)
 
 
+## Why a custom-chain step cannot trigger in combat ("" = fine). Mirrors the
+## validity rules CustomComboManager.resolve_next_step enforces: the move must
+## sit in the chain's pool, match the chain's air state, and be learned.
+func _custom_step_problem(chain_id: StringName, step: Dictionary, moves: Dictionary) -> String:
+	var mid: StringName = step.get("move_id", &"")
+	var mv: MoveData = moves.get(mid, null)
+	var mname := mv.display_name if mv != null else String(mid)
+	if not (mid in CustomComboManager.get_pool_for_chain(chain_id)):
+		return "「%s」不在本链招式池" % mname
+	if mv != null:
+		if chain_id == &"air_light" and mv.required_air_state == MoveData.AirState.GROUND_ONLY:
+			return "「%s」为地面招，空中链不可达" % mname
+		if chain_id != &"air_light" and mv.required_air_state == MoveData.AirState.AIR_ONLY:
+			return "「%s」为空中招，地面链不可达" % mname
+	if not ProgressionManager.is_move_unlocked(mid):
+		return "「%s」未学习（%s），实战将被拦下" % [mname, ProgressionManager.get_move_node_label(mid)]
+	return ""
+
+
+func _custom_chain_problems(chain_id: StringName, chain: Array, moves: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for si in range(chain.size()):
+		var problem := _custom_step_problem(chain_id, chain[si], moves)
+		if not problem.is_empty():
+			out.append("第%d步·%s" % [si + 1, problem])
+	return out
+
+
 func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cyan_ink: Color) -> void:
 	var r0_focus := ws_row == 0
 	if r0_focus:
@@ -1670,6 +1835,7 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 	draw_line(Vector2(138, 240), Vector2(1142, 240), Color("976f45"))
 
 	var active_stats_chain: Array = CustomComboManager.get_editable_chain(&"ground_light")
+	var active_chain_id: StringName = &"ground_light"
 	var active_chain_title := String(CustomComboManager.CHAIN_LABELS[&"ground_light"])
 	for ci in range(3):
 		var cid: StringName = CustomComboManager.CHAIN_ORDER[ci]
@@ -1679,6 +1845,7 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 		var ry := 256.0 + float(ci) * 80.0
 		if row_focus:
 			active_stats_chain = chain
+			active_chain_id = cid
 			active_chain_title = String(CustomComboManager.CHAIN_LABELS[cid])
 			draw_rect(Rect2(132, ry - 6.0, 1016, 64.0), Color("b88b4822"))
 		var cname := String(CustomComboManager.CHAIN_LABELS[cid])
@@ -1701,7 +1868,10 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 			_text("%d · %s" % [si + 1, key_txt], card.position.x + 8, card.position.y + 18, 12, red if is_heavy else cyan_ink)
 			var mv: MoveData = moves_ref.get(step["move_id"], null)
 			var mname := mv.display_name.split("·")[-1] if mv != null else String(step["move_id"])
-			_text(mname, card.position.x + 8, card.position.y + 40, 14, ink, _body)
+			var step_locked := not ProgressionManager.is_move_unlocked(step["move_id"])
+			var step_problem := _custom_step_problem(cid, step, moves_ref)
+			var step_col := red if not step_problem.is_empty() else (muted if step_locked else ink)
+			_text(mname, card.position.x + 8, card.position.y + 40, 14, step_col, _body)
 			if si < chain.size() - 1:
 				UiAssets.draw_frame_tex(self, &"ui_arrow", Rect2(card.end.x + 1.0, ry + 20.0, 12.0, 12.0), muted)
 		if chain.size() < CustomComboManager.MAX_CHAIN_STEPS:
@@ -1728,8 +1898,19 @@ func _draw_custom_combo_tab(pad: bool, red: Color, ink: Color, muted: Color, cya
 		active_chain_title, stats["steps"], stats["hits"], stats["damage"], stats["poise"], tag_str
 	]
 	_text(stat_line, 640, 553, 17, red if stats["breaks_guard"] else ink, _body, true)
+	var problems := _custom_chain_problems(active_chain_id, active_stats_chain, moves_ref)
+	if problems.is_empty():
+		_text("校验通过 · 每步符合本链空地状态且已学习", 640, 575, 13, Color("156b4d"), _body, true)
+	else:
+		var shown: Array[String] = []
+		for pi in range(mini(problems.size(), 2)):
+			shown.append(problems[pi])
+		var problem_line := "；".join(shown)
+		if problems.size() > 2:
+			problem_line += " …共%d处" % problems.size()
+		_text(_fit_text(problem_line, 12, 1016.0), 640, 575, 12, red, _body, true)
 	var ws_hint := "↑↓ 选行   ←→ 选槽   A 换招   X 切轻重   Start/B 返回" if pad else "↑↓ 选行   ←→ 选槽   J/Enter 换招   K 切轻重   +/- 增删   R 复位   Tab 切武学树/行囊   Esc/C 返回"
-	_text(ws_hint, 640, 583, 14, muted, _body, true)
+	_text(ws_hint, 640, 600, 14, muted, _body, true)
 
 
 func settings_row_count(tab: int = -1) -> int:

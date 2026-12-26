@@ -33,6 +33,58 @@ static func load_or_build_combo_graph() -> ComboGraphData:
 	return build_default_combo_graph()
 
 
+## Sum damage/poise over a move's hitbox segments. Loaded .tres resources
+## already carry HitEffectData defaults for omitted fields, so summing the
+## live effect values matches the U6 "default + override" audit口径.
+static func get_move_totals(move_id: StringName, moves: Dictionary) -> Dictionary:
+	var out := {"damage": 0, "poise": 0, "hits": 0}
+	var mv: MoveData = moves.get(move_id, null)
+	if mv == null:
+		return out
+	for seg: HitboxSegmentData in mv.hitbox_segments:
+		out["hits"] = int(out["hits"]) + 1
+		if seg.effect != null:
+			out["damage"] = int(out["damage"]) + seg.effect.damage
+			out["poise"] = int(out["poise"]) + seg.effect.poise_damage
+	return out
+
+
+static func get_move_damage(move_id: StringName, moves: Dictionary) -> int:
+	return int(get_move_totals(move_id, moves)["damage"])
+
+
+static func get_move_poise_damage(move_id: StringName, moves: Dictionary) -> int:
+	return int(get_move_totals(move_id, moves)["poise"])
+
+
+## Scroll grouping: "skill" / "ult" / "air" / "special" (dash & flash counter)
+## / "ground". Slot skills and ultimates group regardless of air state.
+static func classify_move(move_id: StringName, mv: MoveData) -> StringName:
+	var sid := String(move_id)
+	if sid.begins_with("skill_"):
+		return &"skill"
+	if sid.begins_with("ult_"):
+		return &"ult"
+	if mv == null:
+		return &"ground"
+	if mv.category in [MoveData.MoveCategory.DASH_ATTACK, MoveData.MoveCategory.FLASH_COUNTER]:
+		return &"special"
+	if mv.required_air_state == MoveData.AirState.AIR_ONLY:
+		return &"air"
+	return &"ground"
+
+
+## One-line定位备注 shown under a move on the scroll ("" = none).
+static func get_move_note(move_id: StringName) -> String:
+	match String(move_id):
+		"ground_x5":
+			# U6 audit: 28 damage but only 12 poise (less than 轻四's 22), and
+			# ground lights suffer a 0.45 poise multiplier vs heavy armor.
+			return "轻五·绝影裂空斩为纯伤害收尾：削韧低，对重甲削韧有限"
+		_:
+			return ""
+
+
 static func export_all_to_disk() -> int:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(MOVES_DIR))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://data/combos/"))
