@@ -250,6 +250,25 @@ func get_break_exec_threshold() -> int:
 	return 0 if _minimum_hp() > 0 else ELITE_BREAK_EXEC_HITS
 
 
+## Wave 11 胜负手「黑白一闪」execution: the only path that kills a boss
+## through the duel finisher. Mirrors the standard lethal-hit death route in
+## EnemyController.receive_hit (DEAD state + Death anim + enemy_defeated) so
+## CombatArena's existing defeat/settlement split handles everything after.
+## Deliberately bypasses the poise-break burst (which never kills bosses and
+## keeps unit tests for that path byte-identical when the switch is off).
+func apply_duel_finisher() -> bool:
+	if state == State.DEAD:
+		return false
+	runtime.hp = 0
+	_dead_cleanup_frames = 0
+	last_hit_move_id = &"duel_finisher"
+	_enter_state(State.DEAD)
+	if animator != null:
+		animator.play(&"Death", true)
+	CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
+	return true
+
+
 func step_combat_tick(delta: float) -> void:
 	if kind == Kind.SWORDMASTER and phase == 1 and runtime.hp <= _minimum_hp():
 		phase = 2

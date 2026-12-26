@@ -34,6 +34,7 @@ func _ready() -> void:
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
 	CombatDirector.projectile_deflected.connect(_on_projectile_deflected)
 	CombatDirector.elite_executed.connect(_on_elite_executed)
+	CombatDirector.duel_finisher_triggered.connect(_on_duel_finisher_triggered)
 	CombatDirector.reward_mob_defeated.connect(_on_reward_mob_defeated)
 	CombatDirector.player_damaged.connect(_on_player_damaged)
 
@@ -137,6 +138,22 @@ func _on_elite_executed(_enemy: Node, _world_pos: Vector2, facing: int, is_elite
 	_cinema_alpha = 1.0 if is_elite else 0.72
 	_exec_vignette_alpha = 0.88 if is_elite else 0.48
 	_line_seed += 1.61
+	queue_redraw()
+
+
+## Wave 11 胜负手 entry: white-core crimson-edge tear (the _draw tear already
+## paints a white core line over _tear_color) plus full cinema bars.
+func _on_duel_finisher_triggered(_boss: Node, _world_pos: Vector2) -> void:
+	_flash_alpha = maxf(_flash_alpha, 0.30)
+	_flash_color = Color(1.0, 0.96, 0.92)
+	_speed_lines_alpha = 0.88
+	_speed_lines_color = Color(1.0, 0.30, 0.36)
+	_tear_alpha = 1.0
+	_tear_color = Color(1.0, 0.16, 0.24)
+	_tear_angle = -0.06
+	_cinema_alpha = maxf(_cinema_alpha, 1.0)
+	_exec_vignette_alpha = maxf(_exec_vignette_alpha, 0.70)
+	_line_seed += 1.83
 	queue_redraw()
 
 

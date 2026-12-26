@@ -49,6 +49,9 @@ signal borrow_moment_triggered(player: Node, boss: Node, borrow_kind: StringName
 signal projectile_deflected(player: Node, projectile: Node, world_pos: Vector2)
 signal elite_executed(enemy: Node, world_pos: Vector2, facing: int, is_elite: bool)
 signal reward_mob_defeated(enemy: Node, player: Node, world_pos: Vector2)
+## Wave 11 胜负手「黑白一闪」: emitted once when ArenaSession enters the duel
+## finisher; ImpactOverlay answers with a white-core crimson tear.
+signal duel_finisher_triggered(boss: Node, world_pos: Vector2)
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const REWARD_BULLET_TIME_DURATION := 1.2
@@ -79,6 +82,10 @@ var _perfect_dodge_slowmo_active: bool = false
 var _execution_slowmo_active: bool = false
 var _reward_slowmo_active: bool = false
 var _cinematic_slowmo_active: bool = false
+# Wave 11 胜负手: 5th channel, manually held by ArenaSession (no auto-expiry;
+# the duel timeline owns begin/end so the cinematic channel stays untouched).
+var _duel_slowmo_active: bool = false
+var _duel_slowmo_scale: float = 0.05
 var last_execution_bullet_time_sec: float = 0.0
 var last_perfect_dodge_bullet_time_sec: float = 0.0
 var last_reward_bullet_time_sec: float = 0.0
@@ -132,11 +139,13 @@ func _apply_effective_time_scale() -> void:
 		target_ts = minf(target_ts, _channel_scale(true, _dodge_slowmo_elapsed, _dodge_slowmo_duration, _dodge_slowmo_scale, 0.72, restore_ts))
 	if _cinematic_slowmo_active:
 		target_ts = minf(target_ts, _channel_scale(true, _cinematic_slowmo_elapsed, _cinematic_slowmo_duration, _cinematic_slowmo_scale, 1.0, restore_ts))
+	if _duel_slowmo_active:
+		target_ts = minf(target_ts, _duel_slowmo_scale)
 	Engine.time_scale = target_ts
 
 
 func _process(delta: float) -> void:
-	if not (_execution_slowmo_active or _reward_slowmo_active or _perfect_dodge_slowmo_active or _cinematic_slowmo_active):
+	if not (_execution_slowmo_active or _reward_slowmo_active or _perfect_dodge_slowmo_active or _cinematic_slowmo_active or _duel_slowmo_active):
 		return
 	var real_dt := minf(delta / maxf(Engine.time_scale, 0.05), 0.15)
 	if _execution_slowmo_active:
@@ -464,8 +473,27 @@ func trigger_elite_execution_slowmo(
 	_apply_effective_time_scale()
 
 
+## Wave 11 胜负手 channel: held at a fixed scale until ArenaSession ends it.
+## Deliberately separate from cinematic, which other channels suppress.
+func begin_duel_slowmo(scale_factor: float = 0.05) -> void:
+	_duel_slowmo_active = true
+	_duel_slowmo_scale = clampf(scale_factor, 0.01, 1.0)
+	_apply_effective_time_scale()
+
+
+func end_duel_slowmo() -> void:
+	if not _duel_slowmo_active:
+		return
+	_duel_slowmo_active = false
+	_apply_effective_time_scale()
+
+
+func is_duel_slowmo_active() -> bool:
+	return _duel_slowmo_active
+
+
 func play_cinematic_slowmo(duration_sec: float, scale_factor: float) -> void:
-	if _perfect_dodge_slowmo_active or _execution_slowmo_active or _reward_slowmo_active:
+	if _perfect_dodge_slowmo_active or _execution_slowmo_active or _reward_slowmo_active or _duel_slowmo_active:
 		return
 	_cinematic_slowmo_active = true
 	_cinematic_slowmo_elapsed = 0.0
@@ -479,6 +507,7 @@ func end_slowmo() -> void:
 	_execution_slowmo_active = false
 	_reward_slowmo_active = false
 	_cinematic_slowmo_active = false
+	_duel_slowmo_active = false
 	_exec_slowmo_elapsed = 0.0
 	_dodge_slowmo_elapsed = 0.0
 	_reward_slowmo_elapsed = 0.0

@@ -50,12 +50,21 @@ static func compose(tally: InkTally, context: Dictionary) -> InkScrollDoc:
 	# identical performance + context still seals an identical doc_id.
 	var room_tag := String(context.get("room_id", context.get("room_index", context.get("stage_id", ""))))
 	var seed_text := "%s|%s|%s|%s|%d|%s|%s|%s" % [doc.tally.canonical_text(), doc.outcome, str(doc.victory), doc.gallery_key, doc.mode_id, doc.title, doc.subtitle, room_tag]
+	# Wave 11 胜负手: only an executed duel finisher joins the seed, so every
+	# non-duel scroll keeps its pre-Wave-11 seed/doc_id byte-identical.
+	var duel_finisher := bool(context.get("duel_finisher", false))
+	if duel_finisher:
+		seed_text += "|duel_finisher"
 	doc.seed = _stable_hash(seed_text) & 0x7fffffff
 	if doc.seed == 0:
 		doc.seed = 1
 	var prefix := doc.gallery_key if not doc.gallery_key.is_empty() else "scroll"
 	doc.doc_id = "%s-%08x" % [prefix, doc.seed]
 	doc.motifs = _build_motifs(doc.tally, doc.seed, doc.outcome, doc.victory)
+	if duel_finisher:
+		# Extra 「一闪」 seal beside the execution 「斩」 seal; appended after
+		# _build_motifs so all ordinary motif layout stays untouched.
+		doc.motifs.append(_motif(InkMotif.Kind.SEAL, Vector2(0.305, 0.70), 0.72, -0.05, 2, 1.0, "一闪"))
 	return doc
 
 
