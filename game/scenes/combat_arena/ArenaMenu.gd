@@ -20,25 +20,25 @@ const MAP_CARD_SIZE := Vector2(326.0, 196.0)
 const HEAVY := {"name": "重斩三连", "kb": "", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
 const BOSS_RUSH_INFO := [
 	{
-		"action": "boss_rush", "label": "三圣连战 · Boss Rush", "title": "首章 Boss Rush · 三圣连战",
+		"action": "boss_rush", "bucket": "boss_rush", "label": "三圣连战 · Boss Rush", "title": "首章 Boss Rush · 三圣连战",
 		"tag": "直线递增难度 · ×1.00 → ×1.12 → ×1.25", "color": Color("ffd28a"),
 		"desc": "连续迎战全新巨型首领铁岳、归羽、绯月，血量/韧性/攻速逐战直线飙升！",
 		"note": "每胜一场回复 35 生命并补满常备道具；中途败北可从当前首领重试。",
 	},
 	{
-		"action": "boss_solo_0", "label": "单挑 · 焚灯守·铁岳", "title": "焚灯守 · 铁岳  [难度 ★☆☆]",
+		"action": "boss_solo_0", "bucket": "boss_0", "label": "单挑 · 焚灯守·铁岳", "title": "焚灯守 · 铁岳  [难度 ★☆☆]",
 		"tag": "新首领模组 · 巨型烈焰守将", "color": Color("ffa65c"),
 		"desc": "1.95倍巨型体型；半血狂怒触发裂地横扫与碎岩重锤交替二连。",
 		"note": "场景布置双火油盆；破盆灼烧可持续锁死铁岳的韧性回充。",
 	},
 	{
-		"action": "boss_solo_1", "label": "单挑 · 巡天鸦·归羽", "title": "巡天鸦 · 归羽  [难度 ★★☆]",
+		"action": "boss_solo_1", "bucket": "boss_1", "label": "单挑 · 巡天鸦·归羽", "title": "巡天鸦 · 归羽  [难度 ★★☆]",
 		"tag": "新首领模组 · 巨型苍穹猎影", "color": Color("88eeff"),
 		"desc": "2.05倍巨型体型；全面超越铁岳，半血狂怒三连俯冲与五羽扇射，全可斩返。",
 		"note": "场景布置翠竹跳垫与双灯柱；踏簧腾空、踩头破韧或瞬闪追击。",
 	},
 	{
-		"action": "boss_solo_2", "label": "单挑 · 浪人剑圣·绯月", "title": "浪人剑圣 · 绯月  [难度 ★★★]",
+		"action": "boss_solo_2", "bucket": "boss_2", "label": "单挑 · 浪人剑圣·绯月", "title": "浪人剑圣 · 绯月  [难度 ★★★]",
 		"tag": "新首领模组 · 巨型血月剑圣", "color": Color("ff617a"),
 		"desc": "2.22倍巨型体型；血月二阶段居合三连、三连坠空与全屏断潮全面提速。",
 		"note": "场景布置双灯柱与中央火油盆；二阶段燃起双侧火带，引其入火削韧。",
@@ -1127,8 +1127,9 @@ func _draw_boss_rush_panel() -> void:
 			var r_poise := ChapterBoss.get_rush_poise(bi, bi)
 			var r_mult := ChapterBoss.RUSH_HP_MULTS[bi]
 			_text("连战生命 %d  ·  韧性 %d  ·  升压 ×%.2f  ·  体型 %.1f×" % [r_hp, r_poise, r_mult, ChapterBoss.BOSS_IDLE_PIXEL_HEIGHTS[bi] * ChapterBoss.SPRITE_SCALE_BY_KIND[bi] / 95.6], 666, y + 40, 12, col.lightened(0.18))
-		_text(String(info["desc"]), 612, 556, 14, IVORY)
-		_text(String(info["note"]), 612, 583, 13, GOLD)
+		_text(String(info["desc"]), 612, 546, 14, IVORY)
+		_text(String(info["note"]), 612, 570, 13, GOLD)
+		_text(_boss_record_text(StringName(String(info.get("bucket", "")))), 612, 594, 13, Color("c8d8e8"))
 		return
 	var idx := clampi(selected - 1, 0, 2)
 	var tint: Color = ChapterBoss.COLORS[idx]
@@ -1148,8 +1149,31 @@ func _draw_boss_rush_panel() -> void:
 	_text("强 化 机 制", 612, 440, 16, GOLD, _title)
 	var next_y := _wrap_text(String(info["desc"]), 612, 464, 15, IVORY, 34)
 	_text("战 术 提 示", 612, next_y + 9.0, 15, GOLD, _title)
-	_wrap_text(String(info["note"]), 612, next_y + 30.0, 14, Color("cfdbe8"), 35)
-	_text("击破后永久解锁专属必杀与首领遗物", 612, 597, 13, tint.lightened(0.16))
+	var after_note := _wrap_text(String(info["note"]), 612, next_y + 30.0, 14, Color("cfdbe8"), 35)
+	var record_y := after_note + 20.0
+	_text(_boss_record_text(StringName(String(info.get("bucket", "")))), 612, record_y, 14, tint.lightened(0.25))
+	_text("击破后永久解锁专属必杀与首领遗物", 612, maxf(597.0, record_y + 22.0), 13, tint.lightened(0.16))
+
+
+## One-line local best record for a boss bucket, shown on the BOSS_RUSH panel.
+func _boss_record_text(bucket_id: StringName) -> String:
+	var rec := ChallengeLedger.boss_record(bucket_id)
+	if rec.is_empty():
+		return "最佳记录：尚无记录"
+	var t := float(rec.get("best_time_sec", 0.0))
+	var time_str := "%02d:%02d" % [floori(t / 60.0), int(t) % 60]
+	var grade := clampi(int(rec.get("best_grade", 0)), 0, InkScrollDoc.GRADE_LABELS.size() - 1)
+	var preset_label := _preset_display_label(StringName(String(rec.get("best_preset_id", "custom"))))
+	return "最佳记录：用时 %s · 卷分 %d（%s）· %s" % [time_str, int(rec.get("best_score", 0)), InkScrollDoc.GRADE_LABELS[grade], preset_label]
+
+
+func _preset_display_label(preset_id: StringName) -> String:
+	if preset_id == &"" or preset_id == &"custom":
+		return "自定义构建"
+	if ProgressionManager.BUILD_PRESETS.has(preset_id):
+		var pmeta: Dictionary = ProgressionManager.BUILD_PRESETS[preset_id]
+		return String(pmeta.get("name", String(preset_id)))
+	return String(preset_id)
 
 
 func _draw_option(i: int) -> void:

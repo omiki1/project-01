@@ -336,6 +336,13 @@ func _seal_scroll() -> void:
 		var info := ChallengeLedger.record_trial_result(_trial_id, sealed, earned)
 		for key: Variant in info.get("new_seals", []):
 			menu.trial_new_seals.append(StringName(key))
+	elif sealed.victory and wave >= 10 and wave <= 13:
+		# Three-Saint rush (wave 10 seals once, after the third boss) and solo
+		# refights (waves 11-13): keep the local best time/score/preset per
+		# bucket. The bucket is the sealed scroll's gallery_key, which
+		# _scroll_context_for_result sets to boss_rush / boss_0..2 for these
+		# waves; the ledger validates it and ignores defeats.
+		ChallengeLedger.record_boss_result(StringName(sealed.gallery_key), sealed, ProgressionManager.active_preset_id)
 	menu.set_ink_document(sealed, rank)
 
 
