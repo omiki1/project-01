@@ -106,6 +106,7 @@ func _run_all() -> void:
 	_sandbox = null
 	await _frames(3)
 	await _test_ledger_persistence()
+	_test_wuchang_contract(main_arena)
 	await _test_trials_with_session(main_arena, main_session, main_menu, actor)
 	await _test_menu_edges(main_arena, main_session, main_menu)
 
@@ -238,6 +239,39 @@ func _test_data_tables() -> void:
 		if not bool(w.get("continuous_arrow_rain", false)):
 			heart_cont = false
 	_check(heart_cont, "残心帖 runs all three segments with continuous arrow rain")
+	# 无常帖 registry pin: sixth trial, free-build, Stage 14 base.
+	var wuchang_def := TrialLibrary.get_trial(&"trial_wuchang")
+	_check(not wuchang_def.is_empty() and String(wuchang_def.get("title", "")) == "无常帖" and String(wuchang_def.get("full_title", "")) == "临帖 · 无常帖", "无常帖 registers titled 临帖 · 无常帖")
+	_check(int(wuchang_def.get("index", -1)) == 5 and int(wuchang_def.get("base_room_index", -1)) == 13 and String(wuchang_def.get("gallery_key", "")) == "trial_wuchang" and StringName(String(wuchang_def.get("preset", "preset_missing"))) == &"", "无常帖 def pins index 5, Stage 14 base room, gallery key and free-build preset")
+	var wuchang_room := TrialLibrary.build_trial_room(&"trial_wuchang")
+	_check(wuchang_room != null and wuchang_room.waves.size() == 3 and wuchang_room.room_title == "临帖 · 无常帖" and wuchang_room.seal_id == &"", "无常帖 builds a three-wave room titled 临帖 · 无常帖 with no campaign seal")
+	var wuchang_dense := true
+	var wuchang_sizes_ok := true
+	var wuchang_reward_sprite := false
+	var wuchang_l2_bow := false
+	var wuchang_bounty_shadow := false
+	if wuchang_room != null:
+		for wi in range(wuchang_room.waves.size()):
+			var w: Dictionary = wuchang_room.waves[wi]
+			var elist: Array = w.get("enemies", [])
+			if elist.is_empty() or elist.size() > 4:
+				wuchang_sizes_ok = false
+			if not bool(w.get("continuous_arrow_rain", false)):
+				wuchang_dense = false
+			var rain: Dictionary = w.get("arrow_rain", {})
+			if StringName(rain.get("mode", &"")) != &"mixed" or int(rain.get("interval", 0)) != 210:
+				wuchang_dense = false
+			for raw: Variant in elist:
+				var spec: Dictionary = raw
+				var kind := int(spec.get("kind", -1))
+				if kind == int(EnemyController.Archetype.REWARD_SPRITE):
+					wuchang_reward_sprite = true
+				if wi == 1 and kind == int(EnemyController.Archetype.BOW_ASHIGARU) and is_equal_approx(float(spec.get("y", 0.0)), ArenaGridOverlay.FLOOR_Y - 264.0):
+					wuchang_l2_bow = true
+				if wi == 2 and kind == int(EnemyController.Archetype.SHADOW_RONIN) and bool(spec.get("bounty", false)):
+					wuchang_bounty_shadow = true
+	_check(wuchang_dense and wuchang_sizes_ok and not wuchang_reward_sprite, "无常帖 keeps continuous mixed arrow rain at 210f interval in all three waves, rosters 1..4, zero REWARD_SPRITE")
+	_check(wuchang_l2_bow and wuchang_bounty_shadow, "无常帖 wave 2 fields the L2 high-platform bow (y=floor-264) and wave 3 fields a bounty shadow ronin")
 
 
 func _sandbox_reset(wave: int = 3) -> void:
@@ -560,6 +594,50 @@ func _test_ledger_persistence() -> void:
 	ChallengeLedger.reset_for_tests()
 
 
+func _test_wuchang_contract(main_arena: CombatArena) -> void:
+	# Insight truth table: drive the room counters directly, then restore them.
+	var saved_items := main_arena.get_room_items_used()
+	var saved_damage := main_arena.get_room_damage_events()
+	var saved_twin := int(main_arena._seal_stats.get(&"twin_perfect", 0))
+	main_arena._seal_stats[&"twin_perfect"] = 1
+	main_arena._room_items_used = 0
+	main_arena._room_damage_events = 0
+	_check(TrialLibrary.check_insight(&"trial_wuchang", main_arena), "无常帖悟印 grants at zero items and zero damage taken")
+	main_arena._room_damage_events = 2
+	_check(TrialLibrary.check_insight(&"trial_wuchang", main_arena), "无常帖悟印 still grants at exactly two damage events (items=0, damage=2)")
+	main_arena._room_damage_events = 3
+	_check(not TrialLibrary.check_insight(&"trial_wuchang", main_arena), "无常帖悟印 denied at three damage events (items=0, damage=3)")
+	main_arena._room_items_used = 1
+	main_arena._room_damage_events = 0
+	_check(not TrialLibrary.check_insight(&"trial_wuchang", main_arena), "无常帖悟印 denied when any item is used (items=1, damage=0)")
+	_check(not TrialLibrary.check_insight(&"trial_twin_shadow", main_arena), "双影帖悟印 denied when items>0 even with twin_perfect set (room-items getter regression)")
+	main_arena._room_items_used = 0
+	_check(TrialLibrary.check_insight(&"trial_twin_shadow", main_arena), "双影帖悟印 grants with twin_perfect and zero items (room-items getter regression true side)")
+	_check(not TrialLibrary.check_insight(&"trial_no_such_trial", main_arena), "check_insight returns false for an unknown trial id")
+	main_arena._room_items_used = saved_items
+	main_arena._room_damage_events = saved_damage
+	if saved_twin > 0:
+		main_arena._seal_stats[&"twin_perfect"] = saved_twin
+	else:
+		main_arena._seal_stats.erase(&"twin_perfect")
+	# Ledger acceptance + old-ledger compatibility (in-memory only; file migration is T2).
+	ChallengeLedger.reset_for_tests()
+	_check(ChallengeLedger.TRIAL_IDS.has(&"trial_wuchang") and ChallengeLedger.TRIAL_IDS.size() == 6, "Ledger registers trial_wuchang among exactly six trial ids")
+	var empty_rec := ChallengeLedger.trial_record(&"trial_wuchang")
+	_check(int(empty_rec.get("clears", -1)) == 0 and int(empty_rec.get("best_grade", 0)) == -1 and (empty_rec.get("seals", {}) as Dictionary).is_empty() and not ChallengeLedger.has_trial_seal(&"trial_wuchang", &"lin"), "Old ledger without a trial_wuchang entry returns the empty default record without error")
+	var wdoc := InkScrollDoc.new()
+	wdoc.victory = true
+	wdoc.score = 77
+	wdoc.grade = InkScrollDoc.Grade.EXQUISITE
+	wdoc.elapsed = 55.0
+	wdoc.title = "临帖 · 无常帖"
+	var wres := ChallengeLedger.record_trial_result(&"trial_wuchang", wdoc, [&"lin"])
+	var wrec := ChallengeLedger.trial_record(&"trial_wuchang")
+	_check((wres.get("new_seals", []) as Array).has(&"lin") and int(wrec.get("clears", 0)) == 1 and ChallengeLedger.has_trial_seal(&"trial_wuchang", &"lin") and ChallengeLedger.trial_seal_count() == 1, "Ledger records a 无常帖 clear with its 临 seal")
+	_check(ChallengeLedger.TRIAL_IDS.size() * 3 == 18, "Trial seal ceiling is now 18 (six trials x three seals)")
+	ChallengeLedger.reset_for_tests()
+
+
 func _trial_has_live_enemy(main_arena: CombatArena) -> bool:
 	for child: Node in main_arena.enemy_container.get_children():
 		if child is EnemyController and (child as EnemyController).state != EnemyController.State.DEAD:
@@ -730,3 +808,18 @@ func _test_menu_edges(main_arena: CombatArena, main_session: ArenaSession, main_
 	await _frames(1)
 	_key(KEY_ENTER)
 	_check(main_menu.page == Page.MODES and main_menu.options[0][1] == "1", "自由演武 submenu unchanged")
+	# 无常帖 row entry: sixth copybook row starts its own trial room.
+	main_session._change(Page.TITLE)
+	await _wait_until(func() -> bool: return main_menu.page == Page.TITLE and main_session._transition <= 0.0, 120)
+	main_menu.selected = 4
+	await _frames(1)
+	_key(KEY_ENTER)
+	_check(main_menu.page == Page.TRIAL_SELECT and main_menu.options[5][0] == "无常帖", "Copybook row 5 is 无常帖 on the trial page")
+	main_menu.selected = 5
+	await _frames(1)
+	_key(KEY_ENTER)
+	await _wait_until(func() -> bool: return main_session.is_fighting() and main_menu.page == Page.BATTLE, 120)
+	_check(main_session._trial_active and main_arena.current_trial_id == &"trial_wuchang" and main_arena.current_room.room_title == "临帖 · 无常帖", "Selecting 无常帖 at copybook index 5 starts its trial room")
+	main_session._change(Page.TITLE)
+	await _wait_until(func() -> bool: return main_menu.page == Page.TITLE and main_session._transition <= 0.0, 120)
+	_check(main_menu.page == Page.TITLE and not main_session._trial_active and not main_arena.trial_active, "Exiting 无常帖 back to title clears trial state")
