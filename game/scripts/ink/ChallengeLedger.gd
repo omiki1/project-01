@@ -17,7 +17,7 @@ const STAGE_SEAL_ORDER: Array[StringName] = [
 	&"seal_forecourt_trial", &"seal_swordmaster_clash",
 ]
 const TRIAL_IDS: Array[StringName] = [
-	&"trial_arrow_rain", &"trial_ember_brazier", &"trial_twin_shadow", &"trial_step_cloud", &"trial_residual_heart",
+	&"trial_arrow_rain", &"trial_ember_brazier", &"trial_twin_shadow", &"trial_step_cloud", &"trial_residual_heart", &"trial_wuchang",
 ]
 
 static var _data: Dictionary = {}

@@ -10,11 +10,11 @@ const GOLD := Color("e8bf79")
 const RED := Color("bf332b")
 const MODES := ["", "木桩练习", "疾风轻兵", "霸体重甲", "混编对决", "三连实战", "影武精英", "空战妖鸦", "高台弓手", "月湖残亭", "三圣连战", "焚灯守·铁岳", "巡天鸦·归羽", "浪人剑圣·绯月"]
 const MAIN := [["三连实战", "challenge"], ["自由演武", "modes"], ["月湖残亭", "chapter"], ["三圣连战", "boss_select"], ["临帖", "trial_select"], ["战场舆图", "map_select"], ["招式卷轴", "scroll"], ["武学构筑", "workshop"], ["系统设置", "settings"], ["墨卷回廊", "ink_gallery"], ["退出游戏", "quit"]]
-const GALLERY_BUCKET_LABELS := ["三圣连战", "焚灯守 · 铁岳", "巡天鸦 · 归羽", "浪人剑圣 · 绯月", "月湖残亭 · 首章", "临帖 · 矢雨帖", "临帖 · 业火帖", "临帖 · 双影帖", "临帖 · 踏云帖", "临帖 · 残心帖", "自由演武"]
+const GALLERY_BUCKET_LABELS := ["三圣连战", "焚灯守 · 铁岳", "巡天鸦 · 归羽", "浪人剑圣 · 绯月", "月湖残亭 · 首章", "临帖 · 矢雨帖", "临帖 · 业火帖", "临帖 · 双影帖", "临帖 · 踏云帖", "临帖 · 残心帖", "自由演武", "临帖 · 无常帖"]
 const GALLERY_EMPTY_GUIDES := [
 	"通关三圣连战后，前三幅胜卷入藏此处", "击败焚灯守·铁岳后入藏", "击败巡天鸦·归羽后入藏", "击败浪人剑圣·绯月后入藏",
 	"通关月湖残亭十五关后入藏", "通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁",
-	"通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁", "自由演武只在结算页留痕，不入藏卷阁",
+	"通关此帖后入藏临帖卷阁", "通关此帖后入藏临帖卷阁", "自由演武只在结算页留痕，不入藏卷阁", "通关此帖后入藏临帖卷阁",
 ]
 const MAP_CARD_SIZE := Vector2(326.0, 196.0)
 const HEAVY := {"name": "重斩三连", "kb": "", "pad": "Y·Y·Y", "note": "崩山碎岳高破韧"}
@@ -311,15 +311,15 @@ func _gallery_bucket_rect(i: int) -> Rect2:
 
 
 func _gallery_prev_rect() -> Rect2:
-	return Rect2(94, 496, 110, 36)
+	return Rect2(94, 518, 110, 36)
 
 
 func _gallery_next_rect() -> Rect2:
-	return Rect2(216, 496, 110, 36)
+	return Rect2(216, 518, 110, 36)
 
 
 func _gallery_share_rect() -> Rect2:
-	return Rect2(94, 540, 232, 36)
+	return Rect2(94, 562, 232, 36)
 
 
 func gallery_click(pos: Vector2) -> StringName:
@@ -687,7 +687,7 @@ func _draw_title_map_badge() -> void:
 func _draw_trial_select_header() -> void:
 	_text("T R I A L   C O P Y B O O K   ·   L I N T I E", 97, 95, 13, GOLD, _numbers)
 	_text("临 帖 试 炼", 90, 154, 62, IVORY, _title)
-	_text("照帖临写 · 五帖单房试炼 · 纯墨卷与帖印，不改任何战斗数值", 97, 190, 17, Color("f0cf8a"), _body)
+	_text("照帖临写 · 六帖单房试炼 · 纯墨卷与帖印，不改任何战斗数值", 97, 190, 17, Color("f0cf8a"), _body)
 	_rule(Vector2(300, 213), 418)
 	var summary := "关印 %d / %d  ·  帖印 %d / %d" % [ChallengeLedger.stage_seal_count(), ChallengeLedger.STAGE_SEAL_ORDER.size(), ChallengeLedger.trial_seal_count(), ChallengeLedger.TRIAL_IDS.size() * ChallengeLedger.TRIAL_SEAL_ORDER.size()]
 	var sw := _body.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x

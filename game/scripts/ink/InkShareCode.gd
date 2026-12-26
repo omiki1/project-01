@@ -9,7 +9,7 @@ const PRACTICE_KEY := "__practice__"
 const BUCKETS: Array[String] = [
 	"boss_rush", "boss_0", "boss_1", "boss_2", "chapter1",
 	"trial_arrow_rain", "trial_ember_brazier", "trial_twin_shadow", "trial_step_cloud", "trial_residual_heart",
-	"__practice__",
+	"__practice__", "trial_wuchang",
 ]
 const BASE32_ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 const PAYLOAD_BYTES := 13
@@ -24,7 +24,8 @@ static func bucket_key_at(index: int) -> String:
 
 static func bucket_index_of(gallery_key: String) -> int:
 	if gallery_key.is_empty():
-		return BUCKETS.size() - 1
+		var practice_idx: int = BUCKETS.find(PRACTICE_KEY)
+		return practice_idx if practice_idx >= 0 else BUCKETS.size() - 1
 	return BUCKETS.find(gallery_key)
 
 
@@ -107,7 +108,7 @@ static func decode(text: String) -> Dictionary:
 	var score := int(payload[2])
 	var grade := int(payload[3])
 	var rank := int(payload[4])
-	if int(decoded["pad"]) != 0 or bucket_idx > 10 or mode_id > 13 or score > 100 or grade > 3 or rank > 3 or grade != grade_for_score(score):
+	if int(decoded["pad"]) != 0 or bucket_idx >= BUCKETS.size() or mode_id > 13 or score > 100 or grade > 3 or rank > 3 or grade != grade_for_score(score):
 		return _fail("corrupt")
 	var seed := (payload[5] << 24) | (payload[6] << 16) | (payload[7] << 8) | payload[8]
 	return {
