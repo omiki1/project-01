@@ -1,7 +1,7 @@
 class_name ArenaMenu
 extends Control
 
-enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT, TRIAL_SELECT, INK_GALLERY }
+enum Page { TITLE, MODES, BOSS_RUSH, BATTLE, PAUSE, SCROLL, WORKSHOP, FINISH, RESULT, QUIT, SETTINGS, MAP_SELECT, TRIAL_SELECT, INK_GALLERY, TRAINING_SELECT }
 const TITLE_ART := preload("res://assets/arena/title.png")
 const SCROLL_ART := preload("res://assets/arena/scroll.png")
 const INK := Color("080e1c")
@@ -96,6 +96,8 @@ var moon_selection: StringName = &""
 var trial_id_view: StringName = &""
 var trial_earned_seals: Array[StringName] = []
 var trial_new_seals: Array[StringName] = []
+var training_progress: Dictionary = {}
+var training_id_view: StringName = &""
 
 
 func _ready() -> void:
@@ -164,6 +166,8 @@ func open(next: Page, index: int, mode: int) -> void:
 			# Wave 7 moon-edict cycle row: sits after the four boss entries and
 			# before 返回, so boss_solo indices 1..3 are unchanged.
 			options.append(["月令 · %s" % MoonLibrary.selection_label(moon_selection), "moon_cycle"])
+			# 拆招谱 entry: sits after moon_cycle (index 5) and before 返回 (6).
+			options.append(["拆招谱", "training_select"])
 			options.append(["返回", "back"])
 		Page.PAUSE:
 			# Trial runs (wave mode 0) must not open the workshop: hide the
@@ -199,6 +203,20 @@ func open(next: Page, index: int, mode: int) -> void:
 				options.append([String(tdef.get("title", "")), String(trial_id)])
 		Page.INK_GALLERY:
 			pass
+		Page.TRAINING_SELECT:
+			var boss_short: Array[String] = ["铁岳", "归羽", "绯月"]
+			for move_id: StringName in TrainingLibrary.TRAINING_ORDER:
+				var mdef: Dictionary = TrainingLibrary.get_move(move_id)
+				var mkind: int = int(mdef.get("boss_kind", 0))
+				if not TrainingLibrary.is_boss_unlocked(mkind):
+					options.append(["？？？ · 先击败此圣", "training_locked"])
+				else:
+					var have: int = int(training_progress.get(move_id, training_progress.get(String(move_id), 0)))
+					var need: int = int(mdef.get("cycles_to_master", 3))
+					var prog: String = "已悟" if have >= need else "页 %d/%d" % [have, need]
+					var boss_name: String = boss_short[clampi(mkind, 0, boss_short.size() - 1)]
+					options.append(["%s · %s %s" % [boss_name, String(mdef.get("title", "")), prog], "training:%s" % String(move_id)])
+			options.append(["返回", "back"])
 		Page.RESULT:
 			options = [["再战一次", "retry"], ["选择对手", "modes"], ["返回主菜单", "title"]]
 			if mode == 9:
@@ -209,6 +227,11 @@ func open(next: Page, index: int, mode: int) -> void:
 				options[0][0] = ("重开三圣" if outcome == "胜利" else "重试当前首领") if mode == 10 else "再战此圣"
 				options[1] = ["选择首领", "boss_select"]
 	selected = clampi(index, 0, maxi(0, options.size() - 1))
+	if page == Page.TRAINING_SELECT and not options.is_empty():
+		var guard_steps := 0
+		while _training_option_locked(selected) and guard_steps < options.size():
+			selected = posmod(selected + 1, options.size())
+			guard_steps += 1
 	ws_hover_preset = -1
 	ws_hover_respec = false
 	settings_capturing_action = &""
@@ -346,7 +369,26 @@ func gallery_click(pos: Vector2) -> StringName:
 
 func navigate(direction: int) -> void:
 	if not options.is_empty():
+		if page == Page.TRAINING_SELECT:
+			var steps := 0
+			while steps < options.size():
+				selected = posmod(selected + direction, options.size())
+				steps += 1
+				if not _training_option_locked(selected):
+					break
+			return
 		selected = posmod(selected + direction, options.size())
+
+
+## Locked 拆招谱 rows (unbeaten saint) are display-only: keyboard navigation
+## skips them and Enter/click is a no-op in ArenaSession.
+func _training_option_locked(i: int) -> bool:
+	if page != Page.TRAINING_SELECT or i < 0 or i >= TrainingLibrary.TRAINING_ORDER.size() or i >= options.size():
+		return false
+	if String(options[i][1]) == "training_locked":
+		return true
+	var def: Dictionary = TrainingLibrary.get_move(TrainingLibrary.TRAINING_ORDER[i])
+	return not TrainingLibrary.is_boss_unlocked(int(def.get("boss_kind", -1)))
 
 
 func _origin() -> Vector2:
@@ -360,6 +402,7 @@ func _option_rect(i: int) -> Rect2:
 		Page.BOSS_RUSH: return Rect2(94, 244 + i * 57, 430, 50)
 		Page.MAP_SELECT: return _map_card_rect(i)
 		Page.TRIAL_SELECT: return Rect2(94, 236 + i * 58, 430, 50)
+		Page.TRAINING_SELECT: return Rect2(94, 198 + i * 29, 430, 27)
 		Page.RESULT: return Rect2(72 + i * 177, 494, 164, 50)
 		Page.QUIT: return Rect2(480, 325 + i * 70, 320, 56)
 		_: return Rect2(480, 212 + i * 50, 320, 44)
@@ -390,6 +433,8 @@ func hover(pos: Vector2) -> bool:
 		return _hover_settings(local)
 	for i in range(options.size()):
 		if _option_rect(i).has_point(local):
+			if _training_option_locked(i):
+				return false
 			selected = i
 			return true
 	return false
@@ -731,6 +776,67 @@ func _draw_trial_select_header() -> void:
 	_text("悟印 · %s" % String(def.get("insight_desc", "")), seal_x + 10.0, 628.0, 12, Color("a9c5c9"), _body)
 
 
+func _draw_training_select_header() -> void:
+	_text("S I N G L E - M O V E   D R I L L   ·   T R A I N I N G", 97, 95, 13, GOLD, _numbers)
+	_text("拆 招 谱", 90, 154, 62, IVORY, _title)
+	_text("单招循环 · 无伤达标计页 · 三页已悟 · 不结算经验与解锁", 97, 190, 17, Color("f0cf8a"), _body)
+	_rule(Vector2(300, 213), 418)
+	var panel := Rect2(558, 230, 640, 400)
+	if selected < 0 or selected >= TrainingLibrary.TRAINING_ORDER.size():
+		_text("首 领 再 战", 610, 250, 31, GOLD, _title)
+		_text("返回三圣连战页", 612, 278, 15, Color("c8d8e8"))
+		_rule(Vector2(875, 301), 512)
+		_text("从左侧选择已击败首领的一招进入拆练。", 612, 342, 20, IVORY, _title)
+		_text("未解锁的首领显示「？？？ · 先击败此圣」，不可选。", 612, 376, 15, Color("c8d8e8"))
+		return
+	var move_id: StringName = TrainingLibrary.TRAINING_ORDER[selected]
+	var def: Dictionary = TrainingLibrary.get_move(move_id)
+	var mkind: int = int(def.get("boss_kind", 0))
+	var accent: Color = ChapterBoss.COLORS[clampi(mkind, 0, ChapterBoss.COLORS.size() - 1)]
+	var unlocked: bool = TrainingLibrary.is_boss_unlocked(mkind)
+	_ui_panel(panel, accent if unlocked else Color("8fa5b8"))
+	if not unlocked:
+		_text("？？？", 588, 282, 46, Color("8fa5b8"), _title)
+		_text("先击败此圣", 588, 330, 22, IVORY, _title)
+		_text(ChapterBoss.NAMES[clampi(mkind, 0, ChapterBoss.NAMES.size() - 1)], 588, 362, 16, Color("c8d8e8"))
+		_text("拆招谱对已击败的首领开放：本招为「%s」。" % String(def.get("title", "")), 588, 398, 15, Color("c8d8e8"))
+		return
+	var have: int = int(training_progress.get(move_id, training_progress.get(String(move_id), 0)))
+	var need: int = int(def.get("cycles_to_master", 3))
+	_text(String(def.get("title", "")), 588, 282, 46, accent, _title)
+	_text(ChapterBoss.NAMES[clampi(mkind, 0, ChapterBoss.NAMES.size() - 1)], 854, 260, 15, Color("c6d4e0"), _body)
+	_text("题 · %s" % String(def.get("prompt", "")), 854, 285, 15, accent, _body)
+	var yy := 324.0
+	_text("预 警", 588, yy, 15, GOLD, _title)
+	var warn_idx: int = int(def.get("move", 0))
+	var warn_text: String = String(ChapterBoss.WARNINGS[warn_idx]) if warn_idx >= 0 and warn_idx < ChapterBoss.WARNINGS.size() else String(def.get("title", ""))
+	yy = _wrap_text(warn_text, 588, yy + 27.0, 16, IVORY, 33) + 18.0
+	_text("达 标 反 制", 588, yy, 15, GOLD, _title)
+	var tags_line := ""
+	var acceptable: Array = def.get("acceptable", [])
+	for raw_tag: Variant in acceptable:
+		var tag_name: StringName = StringName(String(raw_tag))
+		if not tags_line.is_empty():
+			tags_line += " · "
+		tags_line += TrainingLibrary.tag_label(tag_name)
+	yy = _wrap_text(tags_line, 588, yy + 27.0, 15, Color("d4dfea"), 36) + 18.0
+	_text("前摇 %d 帧 · 无伤完成 %d 页" % [int(def.get("telegraph_frames", 0)), need], 588, yy, 15, Color("c8d8e8"), _body)
+	yy += 24.0
+	_text("进 度", 588, yy, 15, GOLD, _title)
+	var pips := ""
+	for pi in range(need):
+		pips += "悟 " if pi < have else "· "
+	var prog_text: String = "已悟" if have >= need else "页 %d/%d" % [have, need]
+	_text("%s  %s" % [pips.strip_edges(), prog_text], 650, yy, 16, accent if have >= need else IVORY, _body)
+	_text("Enter 开练 · Esc 返回三圣连战 · 退出即清本轮进度（内存）", 588, 598, 13, Color("9fb5c4"), _body)
+
+
+func _ui_panel(panel: Rect2, accent: Color) -> void:
+	draw_rect(panel, Color("071427e6"), true)
+	draw_rect(panel, Color(accent, 0.55), false, 1.5)
+	draw_line(panel.position + Vector2(26, 74), panel.position + Vector2(614, 74), Color(accent, 0.35), 1.0)
+
+
 func _draw_ink_gallery(pad: bool) -> void:
 	_text("I N K   G A L L E R Y  ·  S C R O L L   A R C H I V E", 97, 95, 13, GOLD, _numbers)
 	_text("墨 卷 回 廊", 90, 152, 54, IVORY, _title)
@@ -908,7 +1014,7 @@ func _draw_map_detail() -> void:
 func _draw() -> void:
 	var pad := CombatDirector.last_input_device == &"gamepad"
 	var screen := Rect2(Vector2.ZERO, size)
-	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT, Page.TRIAL_SELECT, Page.INK_GALLERY]:
+	if page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.QUIT, Page.MAP_SELECT, Page.TRIAL_SELECT, Page.INK_GALLERY, Page.TRAINING_SELECT]:
 		_draw_title_art()
 	elif page not in [Page.BATTLE, Page.FINISH]:
 		if page in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
@@ -919,6 +1025,8 @@ func _draw() -> void:
 	elif page == Page.MAP_SELECT:
 		draw_rect(screen, Color("040916cc"))
 	elif page == Page.TRIAL_SELECT:
+		draw_rect(screen, Color("040916d4"))
+	elif page == Page.TRAINING_SELECT:
 		draw_rect(screen, Color("040916d4"))
 	elif page == Page.INK_GALLERY:
 		draw_rect(screen, Color("040916d4"))
@@ -942,7 +1050,11 @@ func _draw() -> void:
 			_draw_boss_rush_panel()
 		Page.PAUSE:
 			_text("暂 停", 640, 146, 58, IVORY, _title, true)
-			_text(MODES[_mode] + "    ·    " + _duration(), 640, 178, 18, GOLD, _body, true)
+			var pause_label: String = MODES[_mode] if _mode >= 0 and _mode < MODES.size() else ""
+			if not training_id_view.is_empty():
+				var tdef: Dictionary = TrainingLibrary.get_move(training_id_view)
+				pause_label = "拆招谱 · %s" % String(tdef.get("title", "单招"))
+			_text(pause_label + "    ·    " + _duration(), 640, 178, 18, GOLD, _body, true)
 			_rule(Vector2(640, 198), 356)
 			var pause_map := ArenaMapLibrary.get_selected_map()
 			_text("M  切换战场舆图   ·   当前：%s" % String(pause_map["title"]), 640, 602, 15, Color("a9c5c9"), _body, true)
@@ -961,6 +1073,8 @@ func _draw() -> void:
 			_draw_map_select_header()
 		Page.TRIAL_SELECT:
 			_draw_trial_select_header()
+		Page.TRAINING_SELECT:
+			_draw_training_select_header()
 		Page.INK_GALLERY:
 			_draw_ink_gallery(pad)
 		Page.BATTLE:
@@ -995,10 +1109,12 @@ func _draw() -> void:
 			return
 		elif page == Page.TRIAL_SELECT:
 			hint = "方向键  选帖      A  进入试炼      B  返回      纯墨卷与帖印 · 不改任何战斗数值" if pad else "↑ ↓   选帖      Enter / 左键  进入试炼      Esc / 右键  返回      纯墨卷与帖印 · 不改任何战斗数值"
-		var centered := page not in [Page.TITLE, Page.MODES, Page.BOSS_RUSH]
+		elif page == Page.TRAINING_SELECT:
+			hint = "方向键  选招      A  开练      B  返回      未解锁不可选 · 进度不落盘" if pad else "↑ ↓   选招      Enter / 左键  开练      Esc / 右键  返回      未解锁不可选 · 进度不落盘"
+		var centered := page not in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.TRAINING_SELECT]
 		var hint_y := 662.0 if page == Page.TITLE else 655.0
 		_text(hint, 640 if centered else 109, hint_y, 16, Color("c3cfe2"), _body, centered)
-	if bgm_ref != null and page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.PAUSE, Page.RESULT]:
+	if bgm_ref != null and page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.PAUSE, Page.RESULT, Page.TRAINING_SELECT]:
 		var bgm_caption := "♪ 配乐静音   [F7 恢复]" if bgm_ref.is_muted else ("♪ %s   [F6 切歌 · F7 静音]" % bgm_ref.get_track_label())
 		var bw := _body.get_string_size(bgm_caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var bx := 1184.0 - bw
@@ -1099,6 +1215,17 @@ func _draw_boss_rush_panel() -> void:
 			_text("仅作用于三圣连战；单挑与首章不挂月令。", 612, 434, 15, Color("c8d8e8"))
 			_text("确认键切换月令。", 612, 464, 15, GOLD, _title)
 		return
+	if selected == BOSS_RUSH_INFO.size() + 1:
+		# 拆招谱 row (index 5): describe the single-move drill entry.
+		_text("拆 招 谱", 610, 250, 31, Color("ffb05c"), _title)
+		_text("单招循环 · 三圣已击败招式", 612, 278, 15, Color("c8d8e8"))
+		_rule(Vector2(875, 301), 512)
+		_text("逐招拆练：无伤以对应反制达标计页，三页已悟。", 612, 342, 20, IVORY, _title)
+		_text("每圣五招（绯月另有断潮/血斩/瞬斩）循环前摇→活跃→回收。", 612, 376, 15, Color("c8d8e8"))
+		_text("不结算经验 · 不解锁必杀 · 不挂月令与借势 · 进度只存内存。", 612, 408, 15, Color("c8d8e8"))
+		_text("未击败的首领在谱内显示「？？？ · 先击败此圣」。", 612, 440, 15, Color("c8d8e8"))
+		_text("确认键进入拆招谱选招页。", 612, 472, 15, GOLD, _title)
+		return
 	if selected >= BOSS_RUSH_INFO.size():
 		_text("首 领 再 战", 610, 250, 31, GOLD, _title)
 		_text("三圣连战 / 单挑重温", 612, 278, 15, Color("c8d8e8"))
@@ -1168,10 +1295,13 @@ func _draw_option(i: int) -> void:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.88, 0.88, 0.96, 0.90))
 	else:
 		UiAssets.draw_nine_slice(self, &"panel_dark", rect.grow(-2.0), 5.0, Color(0.75, 0.78, 0.88, 0.62))
-	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.TRIAL_SELECT]
-	var font_size := 20 if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if page in [Page.MODES, Page.TRIAL_SELECT] else 24)))
+	var title_option := page in [Page.TITLE, Page.MODES, Page.BOSS_RUSH, Page.TRIAL_SELECT, Page.TRAINING_SELECT]
+	var font_size := 20 if page == Page.RESULT else (27 if page == Page.TITLE else (28 if page == Page.BOSS_RUSH else (31 if page in [Page.MODES, Page.TRIAL_SELECT] else (19 if page == Page.TRAINING_SELECT else 24))))
 	var x := left + 54 if title_option else center.x
-	_text(options[i][0], x, y + 9, font_size, IVORY if focus else Color("d8dde4"), _title, not title_option)
+	var opt_tint: Color = IVORY if focus else Color("d8dde4")
+	if _training_option_locked(i):
+		opt_tint = Color("7d8b9b")
+	_text(options[i][0], x, y + 9, font_size, opt_tint, _title, not title_option)
 
 
 func _duration() -> String:
