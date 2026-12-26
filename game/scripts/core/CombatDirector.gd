@@ -453,6 +453,10 @@ func get_active_token_count() -> int:
 	return _active_attack_tokens.size()
 
 
+func has_attack_token(enemy_id: int) -> bool:
+	return _active_attack_tokens.has(enemy_id)
+
+
 func request_ranged_token(enemy_id: int) -> bool:
 	if _active_ranged_tokens.has(enemy_id):
 		return true

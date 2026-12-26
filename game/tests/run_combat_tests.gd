@@ -3872,5 +3872,162 @@ func _run_all() -> void:
 	ChallengeLedger.reset_for_tests()
 	_assert(ChallengeLedger.boss_record(&"boss_0").is_empty(), "W12 R8 ledger restored empty by reset_for_tests")
 
+	# [W13-1] Circling Spacing & Flanking Ring: CombatDirector.has_attack_token,
+	# pure CirclingRing.compute_slot geometry, and live EnemyController pack behavior.
+	CombatDirector.reset_arena_state()
+	_assert(not CombatDirector.has_attack_token(81301), "W13-1 has_attack_token false before request")
+	var w13_tok_ok := CombatDirector.request_attack_token(81301, false)
+	_assert(
+		w13_tok_ok and CombatDirector.has_attack_token(81301) and not CombatDirector.has_attack_token(81302),
+		"W13-1 has_attack_token true for holder (81301) and false for non-holder (81302)"
+	)
+	CombatDirector.release_attack_token(81301)
+	_assert(not CombatDirector.has_attack_token(81301), "W13-1 has_attack_token false after release")
+
+	# Pure CirclingRing: 2 siblings starting on the same side split into opposite flanks (-1 / +1)
+	var w13_ppos := Vector2(0.0, CombatArena.FLOOR_Y)
+	var w13_sib_a: Array[Dictionary] = [{"id": 202, "x": 160.0, "z": 0.0, "side": 0, "has_token": false}]
+	var w13_sib_b: Array[Dictionary] = [{"id": 101, "x": 150.0, "z": 0.0, "side": 0, "has_token": false}]
+	var w13_slot_a := CirclingRing.compute_slot(101, Vector2(150.0, CombatArena.FLOOR_Y), 0.0, w13_ppos, 0.0, w13_sib_a, 768.0, false, 10, 0)
+	var w13_slot_b := CirclingRing.compute_slot(202, Vector2(160.0, CombatArena.FLOOR_Y), 0.0, w13_ppos, 0.0, w13_sib_b, 768.0, false, 10, 0)
+	_assert(
+		int(w13_slot_a["side"]) != int(w13_slot_b["side"])
+		and (int(w13_slot_a["side"]) == -1 or int(w13_slot_a["side"]) == 1)
+		and (int(w13_slot_b["side"]) == -1 or int(w13_slot_b["side"]) == 1),
+		"W13-1 CirclingRing flank balance splits 2 siblings onto opposite sides: a=%d b=%d" % [
+			int(w13_slot_a["side"]), int(w13_slot_b["side"]),
+		]
+	)
+	# Distance band [RING_MIN_PX, RING_MAX_PX] across breathing frames
+	var w13_band_ok := true
+	for w13_f in [0, 17, 35, 70, 115]:
+		var w13_s := CirclingRing.compute_slot(101, Vector2(150.0, CombatArena.FLOOR_Y), 0.0, w13_ppos, 0.0, w13_sib_a, 768.0, false, w13_f, int(w13_slot_a["side"]))
+		var w13_dist := absf(float(w13_s["target_x"]) - w13_ppos.x)
+		if w13_dist < CirclingRing.RING_MIN_PX - 0.01 or w13_dist > CirclingRing.RING_MAX_PX + 0.01:
+			w13_band_ok = false
+	_assert(w13_band_ok, "W13-1 CirclingRing target_x stays within [115, 179] px band across breathing frames")
+
+	# Wall-proximity flank flip: player near left wall forces +1, near right wall forces -1
+	var w13_left_wall_slot := CirclingRing.compute_slot(
+		101, Vector2(-650.0, CombatArena.FLOOR_Y), 0.0, Vector2(-620.0, CombatArena.FLOOR_Y), 0.0,
+		[], 768.0, false, 20, -1
+	)
+	var w13_right_wall_slot := CirclingRing.compute_slot(
+		101, Vector2(650.0, CombatArena.FLOOR_Y), 0.0, Vector2(620.0, CombatArena.FLOOR_Y), 0.0,
+		[], 768.0, false, 20, 1
+	)
+	_assert(
+		int(w13_left_wall_slot["side"]) == 1 and int(w13_right_wall_slot["side"]) == -1
+		and float(w13_left_wall_slot["target_x"]) >= -768.0 + 52.0 and float(w13_left_wall_slot["target_x"]) <= 768.0 - 52.0
+		and float(w13_right_wall_slot["target_x"]) >= -768.0 + 52.0 and float(w13_right_wall_slot["target_x"]) <= 768.0 - 52.0,
+		"W13-1 CirclingRing wall-proximity flank flip: leftWall side=%d x=%.1f, rightWall side=%d x=%.1f" % [
+			int(w13_left_wall_slot["side"]), float(w13_left_wall_slot["target_x"]),
+			int(w13_right_wall_slot["side"]), float(w13_right_wall_slot["target_x"]),
+		]
+	)
+
+	# Elevated platform Z clamping vs ground depth lane staggering
+	var w13_elev_slot := CirclingRing.compute_slot(
+		101, Vector2(150.0, CombatArena.PLATFORM_Y), 0.0, Vector2(0.0, CombatArena.PLATFORM_Y), 0.0,
+		[], 768.0, true, 12, 1
+	)
+	var w13_same_flank_sibs_1: Array[Dictionary] = [
+		{"id": 102, "x": 160.0, "z": 0.0, "side": 1, "has_token": false},
+		{"id": 103, "x": -150.0, "z": 0.0, "side": -1, "has_token": false},
+	]
+	var w13_same_flank_sibs_2: Array[Dictionary] = [
+		{"id": 101, "x": 150.0, "z": 0.0, "side": 1, "has_token": false},
+		{"id": 103, "x": -150.0, "z": 0.0, "side": -1, "has_token": false},
+	]
+	var w13_z_r0 := CirclingRing.compute_slot(101, Vector2(150.0, CombatArena.FLOOR_Y), 0.0, w13_ppos, 0.0, w13_same_flank_sibs_1, 768.0, false, 12, 1)
+	var w13_z_r1 := CirclingRing.compute_slot(102, Vector2(160.0, CombatArena.FLOOR_Y), 0.0, w13_ppos, 0.0, w13_same_flank_sibs_2, 768.0, false, 12, 1)
+	_assert(
+		float(w13_elev_slot["target_z"]) >= DepthPlane.PLATFORM_Z_MIN + 6.0 - 0.01
+		and float(w13_elev_slot["target_z"]) <= DepthPlane.PLATFORM_Z_MAX - 6.0 + 0.01
+		and absf(float(w13_z_r0["target_z"]) - float(w13_z_r1["target_z"])) >= 40.0,
+		"W13-1 CirclingRing elevated Z=%.1f clamped to [%.1f, %.1f], ground same-flank Z stagger r0=%.1f r1=%.1f" % [
+			float(w13_elev_slot["target_z"]), DepthPlane.PLATFORM_Z_MIN + 6.0, DepthPlane.PLATFORM_Z_MAX - 6.0,
+			float(w13_z_r0["target_z"]), float(w13_z_r1["target_z"]),
+		]
+	)
+
+	# Live EnemyController integration: 3 grunts with max tokens occupied enter circling, hold flank separation,
+	# and step into attack once tokens release; solo grunt with free tokens does NOT passively circle.
+	_arena.reset_arena()
+	_arena._clear_enemies()
+	CombatDirector.reset_arena_state()
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	CombatDirector.request_attack_token(81391, false)
+	CombatDirector.physics_frame += CombatDirector.MIN_ATTACK_STAGGER_FRAMES
+	CombatDirector.request_attack_token(81392, false)
+	var w13_g1 := _arena._spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(130.0, CombatArena.FLOOR_Y), EnemyController.new(), {"z": 0.0})
+	var w13_g2 := _arena._spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(155.0, CombatArena.FLOOR_Y), EnemyController.new(), {"z": 0.0})
+	var w13_g3 := _arena._spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, CombatArena.FLOOR_Y), EnemyController.new(), {"z": 0.0})
+	var w13_grunts: Array[EnemyController] = [w13_g1, w13_g2, w13_g3]
+	for g: EnemyController in w13_grunts:
+		g._attack_cooldown_frames = 0
+	await _step_frames(95)
+	var w13_all_circling := true
+	var w13_left_flank := 0
+	var w13_right_flank := 0
+	var w13_min_dist := INF
+	for g: EnemyController in w13_grunts:
+		if not g.is_circling:
+			w13_all_circling = false
+		if g.global_position.x < _player.global_position.x - 40.0:
+			w13_left_flank += 1
+		elif g.global_position.x > _player.global_position.x + 40.0:
+			w13_right_flank += 1
+		w13_min_dist = minf(w13_min_dist, absf(g.global_position.x - _player.global_position.x))
+	_assert(
+		w13_all_circling and w13_left_flank >= 1 and w13_right_flank >= 1 and w13_min_dist >= 95.0,
+		"W13-1 3 grunts with occupied tokens circle on both flanks: all_circling=%s L=%d R=%d min_dx=%.1f" % [
+			str(w13_all_circling), w13_left_flank, w13_right_flank, w13_min_dist,
+		]
+	)
+	CombatDirector.release_attack_token(81391)
+	CombatDirector.release_attack_token(81392)
+	CombatDirector.physics_frame += CombatDirector.MIN_ATTACK_STAGGER_FRAMES
+	var w13_acquired_attack := false
+	for _f in range(70):
+		await _step_frames(1)
+		for g: EnemyController in w13_grunts:
+			if g.state in [EnemyController.State.ATTACK_TELEGRAPH, EnemyController.State.ATTACK_ACTIVE] and CombatDirector.has_attack_token(g.get_instance_id()) and not g.is_circling:
+				w13_acquired_attack = true
+				break
+		if w13_acquired_attack:
+			break
+	_assert(w13_acquired_attack, "W13-1 releasing tokens lets a waiting circling grunt acquire token and attack")
+
+	# Solo grunt with free tokens rushes straight in without passively circling
+	_arena.reset_arena()
+	_arena._clear_enemies()
+	CombatDirector.reset_arena_state()
+	_player.set_depth_z(0.0)
+	_player.global_position = Vector2(0.0, CombatArena.FLOOR_Y)
+	_player.velocity = Vector2.ZERO
+	_player.reset_physics_interpolation()
+	var w13_solo := _arena._spawn_enemy(EnemyController.Archetype.STRIKER_GRUNT, Vector2(180.0, CombatArena.FLOOR_Y), EnemyController.new(), {"z": 0.0})
+	w13_solo._attack_cooldown_frames = 0
+	var w13_solo_ever_circled := false
+	var w13_solo_attacked := false
+	for _f in range(60):
+		await _step_frames(1)
+		if w13_solo.is_circling:
+			w13_solo_ever_circled = true
+		if w13_solo.state in [EnemyController.State.ATTACK_TELEGRAPH, EnemyController.State.ATTACK_ACTIVE]:
+			w13_solo_attacked = true
+			break
+	_assert(
+		(not w13_solo_ever_circled) and w13_solo_attacked,
+		"W13-1 solo grunt with free tokens does not passively circle and attacks directly (circled=%s attacked=%s)" % [
+			str(w13_solo_ever_circled), str(w13_solo_attacked),
+		]
+	)
+	CombatDirector.reset_arena_state()
+
 	print("=== SUMMARY: %d passed, %d failures ===" % [_pass_count, _failures.size()])
 	get_tree().quit(0 if _failures.is_empty() else 1)

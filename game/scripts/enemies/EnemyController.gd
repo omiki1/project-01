@@ -158,6 +158,10 @@ var is_arrow_caller: bool = false
 var last_hit_move_id: StringName = &""
 var is_boss_minion: bool = false
 var sprite_folder_used: String = ""
+var is_circling: bool = false
+var _circling_side: int = 0
+var _circling_slot: Vector2 = Vector2.ZERO
+var _token_denied_frames: int = 0
 
 # Archetype tuning
 var move_speed: float = 0.0
@@ -316,6 +320,10 @@ func configure_archetype(p_type: Archetype, p_spawn: Vector2, p_force_bounty: bo
 	_state_frame = 0
 	_idle_since_hit_frames = 0
 	_attack_cooldown_frames = 25
+	_token_denied_frames = 0
+	is_circling = false
+	_circling_side = 0
+	_circling_slot = Vector2.ZERO
 	_telegraph_glint_fired = false
 	_jump_cooldown_frames = 0
 	_drop_through_frames = 0
@@ -616,6 +624,8 @@ func step_combat_tick(delta: float) -> void:
 	_idle_since_hit_frames += 1
 	if _attack_cooldown_frames > 0:
 		_attack_cooldown_frames -= 1
+	if _token_denied_frames > 0:
+		_token_denied_frames -= 1
 	if _jump_cooldown_frames > 0:
 		_jump_cooldown_frames -= 1
 	if _evade_cooldown_frames > 0:
@@ -847,37 +857,102 @@ func _tick_approach(delta: float) -> void:
 		_enter_state(State.JUMP_TELEGRAPH)
 		return
 
-	# 2.5D side-axis pursuit (stay on platform Z band while standing on an elevated eave)
-	var goal_z := target_player.depth_z
-	if on_elevated:
-		goal_z = clampf(goal_z, DepthPlane.PLATFORM_Z_MIN + 4.0, DepthPlane.PLATFORM_Z_MAX - 4.0)
-	var dz := goal_z - depth_z
-	if absf(dz) > 16.0:
-		depth_vel = move_toward(depth_vel, signf(dz) * move_speed * 0.65, 1600.0 * delta)
-	else:
-		depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
-
 	# Keep pursuing player's landing X & Z even while player is airborne (AC-07 Ninja Gaiden crowd pressure!)
 	var in_z_range := DepthPlane.within_depth(depth_z, target_player.depth_z, DepthPlane.Z_HIT_BAND * 0.90)
-	if absf(dx) > attack_range * 0.85 or not in_z_range:
-		if absf(dx) > attack_range * 0.85:
-			velocity.x = float(runtime.facing) * move_speed
+	var player_reachable_y := absf(dy) < 72.0
+	var is_circler := _is_melee_ground_circler()
+	var melee_siblings: Array[Dictionary] = _collect_melee_ground_siblings() if is_circler else []
+	var has_melee_sibling := not melee_siblings.is_empty()
+	var my_id := get_instance_id()
+	var has_token := CombatDirector.has_attack_token(my_id)
+	var in_circle_range := absf(dx) <= 320.0 and player_reachable_y
+	var want_circle := is_circler and (not has_token) and in_circle_range and (
+		(_attack_cooldown_frames > 0 and has_melee_sibling)
+		or _token_denied_frames > 0
+		or (CombatDirector.get_active_token_count() > 0 and has_melee_sibling)
+	)
+
+	# Even while circling, seize a free attack token the moment range & cooldown allow
+	if want_circle and _attack_cooldown_frames <= 0 and absf(dx) <= attack_range * 1.15 and in_z_range and player_reachable_y:
+		var is_elite_c := archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
+		if CombatDirector.request_attack_token(my_id, is_elite_c):
+			_token_denied_frames = 0
+			is_circling = false
+			_start_enemy_attack()
+			return
+		_token_denied_frames = 18
+
+	if not want_circle:
+		# 2.5D side-axis pursuit (stay on platform Z band while standing on an elevated eave)
+		var goal_z := target_player.depth_z
+		if on_elevated:
+			goal_z = clampf(goal_z, DepthPlane.PLATFORM_Z_MIN + 4.0, DepthPlane.PLATFORM_Z_MAX - 4.0)
+		var dz := goal_z - depth_z
+		if absf(dz) > 16.0:
+			depth_vel = move_toward(depth_vel, signf(dz) * move_speed * 0.65, 1600.0 * delta)
 		else:
-			velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
-		animator.play(&"Run")
-	else:
-		var player_reachable_y := absf(dy) < 72.0
-		if _attack_cooldown_frames <= 0 and player_reachable_y:
-			var is_elite := archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
-			if CombatDirector.request_attack_token(get_instance_id(), is_elite):
-				_start_enemy_attack()
-				return
-			# Denied token: stay aggressively close and press in instead of drifting back passively
-			var press_vx := float(runtime.facing) * 65.0 if absf(dx) > 68.0 else -float(runtime.facing) * 24.0
-			velocity.x = move_toward(velocity.x, press_vx, 1400.0 * delta)
+			depth_vel = move_toward(depth_vel, 0.0, 1800.0 * delta)
+
+		if absf(dx) > attack_range * 0.85 or not in_z_range:
+			is_circling = false
+			if absf(dx) > attack_range * 0.85:
+				velocity.x = float(runtime.facing) * move_speed
+			else:
+				velocity.x = move_toward(velocity.x, 0.0, 1400.0 * delta)
 			animator.play(&"Run")
 		else:
-			velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+			if _attack_cooldown_frames <= 0 and player_reachable_y:
+				var is_elite := archetype in [Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
+				if CombatDirector.request_attack_token(my_id, is_elite):
+					_token_denied_frames = 0
+					is_circling = false
+					_start_enemy_attack()
+					return
+				_token_denied_frames = 18
+				if is_circler and in_circle_range:
+					want_circle = true
+				else:
+					# Denied token: stay aggressively close and press in instead of drifting back passively
+					is_circling = false
+					var press_vx := float(runtime.facing) * 65.0 if absf(dx) > 68.0 else -float(runtime.facing) * 24.0
+					velocity.x = move_toward(velocity.x, press_vx, 1400.0 * delta)
+					animator.play(&"Run")
+			else:
+				is_circling = false
+				velocity.x = move_toward(velocity.x, 0.0, 1800.0 * delta)
+				animator.play(&"Idle")
+
+	if want_circle:
+		is_circling = true
+		var eff_bounds := _get_effective_bounds()
+		var eff_half_w := eff_bounds.half_width
+		if eff_bounds.gates_locked:
+			eff_half_w = minf(eff_half_w, minf(absf(eff_bounds.left_gate_x), absf(eff_bounds.right_gate_x)))
+		var slot := CirclingRing.compute_slot(
+			my_id,
+			global_position,
+			depth_z,
+			target_player.global_position,
+			target_player.depth_z,
+			melee_siblings,
+			eff_half_w,
+			on_elevated,
+			CombatDirector.physics_frame,
+			_circling_side
+		)
+		_circling_side = int(slot.get("side", _circling_side))
+		var target_x := float(slot.get("target_x", global_position.x))
+		var target_z := float(slot.get("target_z", depth_z))
+		_circling_slot = Vector2(target_x, target_z)
+		var slot_dx := target_x - global_position.x
+		var slot_dz := target_z - depth_z
+		var circle_vx := clampf(slot_dx * 4.5, -move_speed * 0.72, move_speed * 0.72) if absf(slot_dx) > 10.0 else 0.0
+		var circle_vz := clampf(slot_dz * 4.0, -move_speed * 0.58, move_speed * 0.58) if absf(slot_dz) > 8.0 else 0.0
+		velocity.x = move_toward(velocity.x, circle_vx, 1400.0 * delta)
+		depth_vel = move_toward(depth_vel, circle_vz, 1400.0 * delta)
+		if absf(velocity.x) > 18.0 or absf(depth_vel) > 18.0:
+			animator.play(&"Run")
+		else:
 			animator.play(&"Idle")
 
 	# 2.5D (X, Z) crowd-spacing repulsion: spread enemy packs naturally across depth lanes
@@ -889,6 +964,39 @@ func _tick_approach(delta: float) -> void:
 			depth_vel += sep.y
 
 	velocity.y = 18.0 if _grounded_25d else minf(velocity.y + GRAVITY * delta, MAX_FALL_SPEED)
+
+
+func _is_melee_ground_circler() -> bool:
+	if self is ChapterBoss:
+		return false
+	return archetype in [Archetype.STRIKER_GRUNT, Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]
+
+
+func _collect_melee_ground_siblings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var parent := get_parent()
+	if parent == null:
+		return result
+	var my_py := get_plane_y()
+	for sibling: Node in parent.get_children():
+		if sibling == self or not (sibling is EnemyController) or (sibling is ChapterBoss):
+			continue
+		var other := sibling as EnemyController
+		if other.state == State.DEAD:
+			continue
+		if other.archetype not in [Archetype.STRIKER_GRUNT, Archetype.ARMORED_GUARD, Archetype.SHADOW_RONIN]:
+			continue
+		if absf(other.get_plane_y() - my_py) > 48.0:
+			continue
+		var oid := other.get_instance_id()
+		result.append({
+			"id": oid,
+			"x": other.global_position.x,
+			"z": other.depth_z,
+			"side": other._circling_side,
+			"has_token": CombatDirector.has_attack_token(oid),
+		})
+	return result
 
 
 func _compute_sibling_repulsion_xz() -> Vector2:
@@ -1324,6 +1432,9 @@ func _tick_wakeup(delta: float) -> void:
 func _enter_state(next_state: State) -> void:
 	state = next_state
 	_state_frame = 0
+	if next_state != State.APPROACH:
+		is_circling = false
+		_token_denied_frames = 0
 	if next_state not in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
 		CombatDirector.release_attack_token(get_instance_id())
 		CombatDirector.release_ranged_token(get_instance_id())
