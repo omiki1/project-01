@@ -55,6 +55,16 @@ var _duel_boss_x: float = 0.0
 var _duel_cross_end_x: float = 0.0
 var _duel_frozen_nodes: Array[Node] = []
 var _duel_rect: ColorRect = null
+# Wave 11 / R4 演武工坊 (free-arena 木桩练习 only, wave == 1): session-owned
+# panel state. CombatHUD draws it; CombatDirector owns the slow-mo channel.
+const WORKSHOP_ROW_COUNT := 6
+var training_stats: TrainingStats = null
+var workshop_panel_open: bool = false
+var workshop_selected_row: int = 0
+var workshop_dummy_mode: int = 0 ## EnemyController.DummyMode
+var workshop_stand: int = 1 ## 0 near / 1 mid / 2 high L1 (CombatArena tiers)
+var workshop_slowmo_index: int = 0 ## index into CombatDirector.PRACTICE_SCALES
+var workshop_lock_facing: bool = true
 
 
 func _ready() -> void:
@@ -79,6 +89,9 @@ func _ready() -> void:
 	CombatDirector.blade_clashed.connect(_on_duel_blade_clashed)
 	_build_duel_overlay()
 	_ink = InkRecorder.new(arena.player)
+	training_stats = TrainingStats.new()
+	add_child(training_stats)
+	training_stats.setup(arena.player)
 	_open(Page.TITLE)
 
 
@@ -90,6 +103,8 @@ func _exit_tree() -> void:
 		_restore_trial_progression()
 	if _ink != null:
 		_ink.dispose()
+	if training_stats != null:
+		training_stats.dispose()
 	CombatDirector.reset_arena_state()
 
 
@@ -137,6 +152,17 @@ func _open(page: int, index := 0) -> void:
 		menu.trial_id_view = _trial_id
 	else:
 		menu.trial_id_view = &""
+	# Wave 11 / R4 workshop lifecycle: stats/panel/slow-mo live only inside a
+	# fighting wave-1 battle. Leaving BATTLE (pause/finish/title/...) closes the
+	# panel and deactivates the practice channel; its tier is kept so resuming
+	# the same run restores it (reset_arena_state forgets it on a fresh run).
+	if training_stats != null:
+		training_stats.active = page == Page.BATTLE and is_workshop_active()
+	if page == Page.BATTLE and is_workshop_active() and _transition <= 0.0:
+		CombatDirector.set_practice_slowmo_active(true)
+	elif page != Page.BATTLE:
+		workshop_panel_open = false
+		CombatDirector.set_practice_slowmo_active(false)
 	if arena.bgm_player != null:
 		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP, Page.SETTINGS, Page.INK_GALLERY])
 		# Only route Title BGM when returning to Main Menu (and never hijack a manually selected track,
@@ -248,6 +274,8 @@ func _swap_scene() -> void:
 			else:
 				_ink.clear()
 			arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
+		if _destination == Page.BATTLE and is_workshop_active():
+			_on_workshop_battle_start()
 		# The world stays paused until the wipe clears, including the lake's parallax.
 		if arena.player != null and arena.player.input_buffer != null:
 			arena.player.input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
@@ -267,6 +295,8 @@ func _process(delta: float) -> void:
 		if _transition == 0.0:
 			menu.wipe = 0.0
 			get_tree().paused = menu.page != Page.BATTLE
+			if menu.page == Page.BATTLE and is_workshop_active():
+				CombatDirector.set_practice_slowmo_active(true)
 		return
 
 	# Wave 11 order is fixed: duel tick -> player-death check -> victory.
@@ -308,6 +338,102 @@ func _on_dodge(who: Node, _enemy: Node) -> void:
 func _on_wave_cleared(stage: int) -> void:
 	menu.cleared = stage
 	menu.wave_time = 0.85
+
+
+## --- Wave 11 / R4 演武工坊 (wave == 1 木桩练习 only) -------------------------
+
+func is_workshop_active() -> bool:
+	return wave == 1 and not _trial_active
+
+
+func _on_workshop_battle_start() -> void:
+	workshop_panel_open = false
+	workshop_selected_row = 0
+	if training_stats != null:
+		training_stats.reset()
+	apply_workshop_config()
+	# reset_arena_state forgot the tier; restore the session choice but keep it
+	# inactive until the wipe finishes (see _process transition end).
+	CombatDirector.set_practice_slowmo(CombatDirector.PRACTICE_SCALES[workshop_slowmo_index])
+	CombatDirector.set_practice_slowmo_active(false)
+
+
+func apply_workshop_config() -> void:
+	var dummy := arena.get_training_dummy()
+	if dummy == null:
+		return
+	dummy.apply_dummy_mode(workshop_dummy_mode as EnemyController.DummyMode)
+	dummy.dummy_lock_facing = workshop_lock_facing
+
+
+func apply_workshop_stand() -> void:
+	var dummy := arena.get_training_dummy()
+	if dummy == null:
+		return
+	dummy.set_training_stand(arena.training_stand_position(workshop_stand), workshop_lock_facing)
+
+
+func workshop_select_row(row: int) -> void:
+	workshop_selected_row = posmod(row, WORKSHOP_ROW_COUNT)
+
+
+func workshop_cycle(direction: int) -> void:
+	match workshop_selected_row:
+		0:
+			workshop_dummy_mode = posmod(workshop_dummy_mode + direction, 4)
+			apply_workshop_config()
+		1:
+			workshop_stand = posmod(workshop_stand + direction, 3)
+			apply_workshop_stand()
+		2:
+			workshop_slowmo_index = posmod(workshop_slowmo_index + direction, CombatDirector.PRACTICE_SCALES.size())
+			CombatDirector.set_practice_slowmo(CombatDirector.PRACTICE_SCALES[workshop_slowmo_index])
+		3:
+			workshop_lock_facing = not workshop_lock_facing
+			var dummy := arena.get_training_dummy()
+			if dummy != null:
+				dummy.dummy_lock_facing = workshop_lock_facing
+		_:
+			workshop_activate_row(workshop_selected_row)
+
+
+func workshop_activate_row(row: int) -> void:
+	match row:
+		4:
+			arena.reset_training_dummy()
+			if training_stats != null:
+				training_stats.reset()
+		5:
+			if training_stats != null:
+				training_stats.reset()
+
+
+## Returns true when the key was consumed by the workshop panel. G toggles the
+## panel (unless the player rebound a combat action onto G); while open, arrows
+## and PgUp/PgDn navigate, Left/Right and ,/. cycle values, Enter runs actions.
+## WASD/J/K/Space and every other combat key fall through untouched.
+func _handle_workshop_battle_key(key: Key) -> bool:
+	if key == KEY_G:
+		if SettingsManager.find_action_for_key(KEY_G) != &"":
+			return false
+		workshop_panel_open = not workshop_panel_open
+		return true
+	if not workshop_panel_open:
+		return false
+	match key:
+		KEY_UP, KEY_PAGEUP:
+			workshop_select_row(workshop_selected_row - 1)
+		KEY_DOWN, KEY_PAGEDOWN:
+			workshop_select_row(workshop_selected_row + 1)
+		KEY_LEFT, KEY_COMMA:
+			workshop_cycle(-1)
+		KEY_RIGHT, KEY_PERIOD:
+			workshop_cycle(1)
+		KEY_ENTER, KEY_KP_ENTER:
+			workshop_activate_row(workshop_selected_row)
+		_:
+			return false
+	return true
 
 
 func _on_chapter_room_entered(room: CombatRoomData) -> void:
@@ -1108,6 +1234,7 @@ func _input(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_RIGHT: key = KEY_RIGHT
 			JOY_BUTTON_LEFT_SHOULDER: key = KEY_PAGEUP
 			JOY_BUTTON_RIGHT_SHOULDER: key = KEY_PAGEDOWN
+			JOY_BUTTON_Y: key = KEY_G # Wave 11 workshop toggle (wave-1 battle only; elsewhere a no-op)
 	elif event is InputEventJoypadMotion and event.axis == (JOY_AXIS_LEFT_X if menu.page == Page.RESULT else JOY_AXIS_LEFT_Y):
 		if absf(event.axis_value) < 0.35:
 			_stick_held = false
@@ -1116,6 +1243,18 @@ func _input(event: InputEvent) -> void:
 			key = KEY_UP if event.axis_value < 0 else KEY_DOWN
 	elif event is InputEventMouseMotion and not is_fighting():
 		menu.hover(event.position)
+		return
+	elif event is InputEventMouseButton and is_fighting() and workshop_panel_open and is_workshop_active() \
+			and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if arena.combat_hud != null:
+			arena.combat_hud.workshop_click(event.position, false)
+		get_viewport().set_input_as_handled()
+		return
+	elif event is InputEventMouseButton and is_fighting() and workshop_panel_open and is_workshop_active() \
+			and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		if arena.combat_hud != null:
+			arena.combat_hud.workshop_click(event.position, true)
+		get_viewport().set_input_as_handled()
 		return
 	elif event is InputEventMouseButton and not is_fighting():
 		if menu.page == Page.WORKSHOP:
@@ -1185,6 +1324,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if key == KEY_P and menu.page in [Page.RESULT, Page.INK_GALLERY]:
 		_export_ink_scroll()
+		return
+	# Wave 11 workshop: ahead of the combat-bound early return so Up/Down (aim
+	# keys) can navigate while the panel is open; G/arrows are only consumed in
+	# a fighting wave-1 battle, everything else falls through to combat input.
+	if is_workshop_active() and is_fighting() and _handle_workshop_battle_key(key):
+		get_viewport().set_input_as_handled()
 		return
 	var combat_bound := is_fighting() and SettingsManager.find_action_for_key(key) != &""
 	if key == KEY_M and menu.page in [Page.TITLE, Page.PAUSE]:

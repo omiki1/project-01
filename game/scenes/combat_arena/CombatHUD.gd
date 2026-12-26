@@ -125,6 +125,7 @@ func _draw() -> void:
 	_draw_controls(pad)
 	if CombatDirector.show_combo_guide:
 		_draw_guide(pad)
+	_draw_workshop()
 	if player.state == PlayerController.State.DEAD:
 		_draw_defeat_icon_overlay()
 
@@ -627,6 +628,116 @@ func _draw_defeat_icon_overlay() -> void:
 	var rr := Rect2(rc.x - 20.0, rc.y - 20.0, 40.0, 40.0)
 	UiAssets.draw_frame_tex(self, &"button_key", rr, Color(0.32, 0.36, 0.48, 0.96))
 	UiAssets.draw_icon(self, &"reset", rc, 24.0, GOLD)
+
+
+## --- Wave 11 / R4 演武工坊 panel (drawn only in a fighting wave-1 battle) --
+
+const WORKSHOP_MODE_LABELS: Array[String] = ["不死", "无限韧性", "固定韧性 80", "破韧回满"]
+const WORKSHOP_STAND_LABELS: Array[String] = ["近 96px", "中 192px", "高台 L1"]
+const WORKSHOP_ROW_H := 27.0
+
+
+func workshop_panel_rect() -> Rect2:
+	return Rect2(26.0, 118.0, 360.0, 472.0)
+
+
+func _workshop_rows_top() -> float:
+	return workshop_panel_rect().position.y + 256.0
+
+
+func workshop_row_rect(row: int) -> Rect2:
+	var panel := workshop_panel_rect()
+	return Rect2(panel.position.x + 10.0, _workshop_rows_top() + float(row) * WORKSHOP_ROW_H, panel.size.x - 20.0, WORKSHOP_ROW_H - 2.0)
+
+
+func workshop_click(pos: Vector2, is_right: bool) -> void:
+	if arena_ref == null or arena_ref.session == null or not arena_ref.session.workshop_panel_open:
+		return
+	var ses := arena_ref.session
+	var row := -1
+	for r in range(ArenaSession.WORKSHOP_ROW_COUNT):
+		if workshop_row_rect(r).has_point(pos):
+			row = r
+			break
+	if row < 0:
+		return
+	if ses.workshop_selected_row != row:
+		ses.workshop_select_row(row)
+	elif row >= 4:
+		ses.workshop_activate_row(row)
+	elif is_right:
+		ses.workshop_cycle(-1)
+	else:
+		ses.workshop_cycle(1)
+
+
+func _draw_workshop() -> void:
+	if arena_ref == null or arena_ref.session == null:
+		return
+	var ses := arena_ref.session
+	if not ses.workshop_panel_open or ses.training_stats == null:
+		return
+	var stats := ses.training_stats
+	var panel := workshop_panel_rect()
+	UiAssets.draw_nine_slice(self, &"panel_dark", panel, 7.0, Color(0.92, 0.94, 1.0, 0.96))
+	UiAssets.draw_frame_tex(self, &"banner_flat", Rect2(panel.position.x + 10.0, panel.position.y + 6.0, panel.size.x - 20.0, 28.0), Color(0.30, 0.36, 0.24, 0.95))
+	UiAssets.draw_icon(self, &"guide", Vector2(panel.position.x + 28.0, panel.position.y + 20.0), 20.0, Color.WHITE)
+	_glyph(Vector2(panel.position.x + 48.0, panel.position.y + 25.0), "演武工坊 · 木桩练习", 16, PAPER, HORIZONTAL_ALIGNMENT_LEFT, _title)
+	var x := panel.position.x + 18.0
+	var y := panel.position.y + 52.0
+	var now_frame: int = CombatDirector.physics_frame
+	_glyph(Vector2(x, y), "近10秒 DPS %d" % stats.recent_dps(now_frame), 15, AMBER, HORIZONTAL_ALIGNMENT_LEFT, _numbers)
+	_glyph(Vector2(x + 170.0, y), "整局 %d" % stats.session_dps(ses.menu.elapsed), 12, MUTED, HORIZONTAL_ALIGNMENT_LEFT, _numbers)
+	y += 20.0
+	_glyph(Vector2(x, y), "最高连段 %d · 总命中 %d · 总伤 %d" % [stats.max_combo, stats.total_hits, stats.total_damage], 13, PAPER, HORIZONTAL_ALIGNMENT_LEFT, _body)
+	y += 20.0
+	var break_text: String = ""
+	if ses.workshop_dummy_mode == 0:
+		break_text = "破韧：不死模式（无韧性条）"
+	elif stats.poise_break_count <= 0:
+		break_text = "破韧：暂无记录"
+	else:
+		break_text = "破韧：最近 %df · 最佳 %df · 共 %d 次" % [stats.last_break_frames, stats.best_break_frames, stats.poise_break_count]
+	_glyph(Vector2(x, y), break_text, 13, CYAN, HORIZONTAL_ALIGNMENT_LEFT, _body)
+	y += 24.0
+	_glyph(Vector2(x, y), "每招命中（Top 5）", 13, JADE, HORIZONTAL_ALIGNMENT_LEFT, _body)
+	y += 19.0
+	var rows: Array = stats.top_moves(5)
+	if rows.is_empty():
+		_glyph(Vector2(x, y), "（暂无命中）", 12, MUTED, HORIZONTAL_ALIGNMENT_LEFT, _body)
+		y += 18.0
+	else:
+		for row_raw: Variant in rows:
+			var row: Array = row_raw
+			var line: String = "%s ×%d · %d伤" % [String(row[0]), int(row[1]), int(row[2])]
+			_glyph(Vector2(x, y), line, 12, PAPER, HORIZONTAL_ALIGNMENT_LEFT, _body)
+			y += 18.0
+	while y < panel.position.y + 236.0:
+		y += 18.0
+	_glyph(Vector2(x, y), "最近输入", 13, JADE, HORIZONTAL_ALIGNMENT_LEFT, _body)
+	y += 18.0
+	_glyph(Vector2(x, y), stats.recent_inputs_text(), 12, Color("ffd9a0"), HORIZONTAL_ALIGNMENT_LEFT, _body)
+	var slowmo_tier: float = CombatDirector.PRACTICE_SCALES[clampi(ses.workshop_slowmo_index, 0, CombatDirector.PRACTICE_SCALES.size() - 1)]
+	var slowmo_text: String = "%.2f×" % slowmo_tier
+	if CombatDirector.is_practice_slowmo_active():
+		slowmo_text += " 生效"
+	var row_labels: Array[String] = [
+		"韧性模式  ‹ %s ›" % WORKSHOP_MODE_LABELS[clampi(ses.workshop_dummy_mode, 0, 3)],
+		"假人站位  ‹ %s ›" % WORKSHOP_STAND_LABELS[clampi(ses.workshop_stand, 0, 2)],
+		"慢放节奏  ‹ %s ›" % slowmo_text,
+		"锁定朝向  ‹ %s ›" % ("开" if ses.workshop_lock_facing else "关"),
+		"[重置假人]  Enter",
+		"[清空统计]  Enter",
+	]
+	for r in range(row_labels.size()):
+		var rect := workshop_row_rect(r)
+		if r == ses.workshop_selected_row:
+			UiAssets.draw_frame_tex(self, &"bar_fill_white", rect, Color(0.18, 0.56, 0.68, 0.55))
+			UiAssets.draw_frame_tex(self, &"select_bracket", rect.grow(1.0), Color(0.88, 0.94, 1.0, 0.9))
+		var col: Color = CYAN if r == ses.workshop_selected_row else PAPER
+		_glyph(Vector2(rect.position.x + 10.0, rect.get_center().y + 5.0), row_labels[r], 14, col, HORIZONTAL_ALIGNMENT_LEFT, _body)
+	var foot_y := panel.position.y + panel.size.y - 14.0
+	_glyph(Vector2(panel.position.x + 18.0, foot_y), "↑↓ 选择 · ←→ 切换 · Enter 执行 · G 关闭", 11, MUTED, HORIZONTAL_ALIGNMENT_LEFT, _body)
 
 
 func _guide_kb_text(template: String) -> String:
