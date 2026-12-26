@@ -73,7 +73,12 @@ func set_view(view_x: float, view_y: float) -> void:
 	_view_y = view_y
 
 
+func _flash_gate() -> float:
+	return SettingsManager.effective_flash_scale()
+
+
 func configure(new_map_id: StringName, sky_rect: TextureRect = null, sky_material: ShaderMaterial = null) -> void:
+	SettingsManager.ensure_loaded()
 	map_id = new_map_id
 	_def = ArenaMapLibrary.get_map(map_id)
 	if sky_material != null:
@@ -88,6 +93,7 @@ func configure(new_map_id: StringName, sky_rect: TextureRect = null, sky_materia
 			sky_material.set_shader_parameter("weather_mode", 0)
 			sky_material.set_shader_parameter("anim_time", 0.0)
 			sky_material.set_shader_parameter("lightning_flash", 0.0)
+			sky_material.set_shader_parameter("flash_scale", _flash_gate())
 		_flash = 0.0
 		queue_redraw()
 		return
@@ -103,6 +109,7 @@ func configure(new_map_id: StringName, sky_rect: TextureRect = null, sky_materia
 		sky_material.set_shader_parameter("weather_mode", int(_def.get("weather_mode", 1)))
 		sky_material.set_shader_parameter("anim_time", 0.0)
 		sky_material.set_shader_parameter("lightning_flash", 0.0)
+		sky_material.set_shader_parameter("flash_scale", _flash_gate())
 	_time = 0.0
 	_flash = 0.0
 	_bolt_age = 99.0
@@ -122,7 +129,7 @@ func _load_tex(path: String) -> Texture2D:
 
 
 func get_lightning_flash() -> float:
-	return _flash if theme_id == &"stormspire" else 0.0
+	return _flash * _flash_gate() if theme_id == &"stormspire" else 0.0
 
 
 func _wrap(value: float, lo: float, hi: float) -> float:
@@ -191,7 +198,9 @@ func _init_weather() -> void:
 func _process(delta: float) -> void:
 	if not visible or theme_id == &"":
 		return
-	_time += delta
+	# reduce_motion slows sway/pulse phases (_time) but particle ticks below
+	# keep the full delta so rain/embers still fall at normal speed.
+	_time += delta * SettingsManager.motion_scale()
 	match theme_id:
 		&"mistveil":
 			_tick_mist(delta)
@@ -202,6 +211,7 @@ func _process(delta: float) -> void:
 	if _sky_material != null:
 		_sky_material.set_shader_parameter("anim_time", _time)
 		_sky_material.set_shader_parameter("lightning_flash", _flash)
+		_sky_material.set_shader_parameter("flash_scale", _flash_gate())
 	queue_redraw()
 
 
@@ -399,7 +409,7 @@ func _draw_depth_deck_framing(x_min: float, x_max: float) -> void:
 	var front_y := FLOOR_Y + DepthPlane.MAX_Z + 4.0
 	var shadow_col: Color = _style.get("base", Color("05091a"))
 	var rim_col: Color = _style.get("edge", Color("bfddff"))
-	var flash_boost := _flash * 0.12 if theme_id == &"stormspire" else 0.0
+	var flash_boost := _flash * _flash_gate() * 0.12 if theme_id == &"stormspire" else 0.0
 	# Back edge curb: subtle dark shadow edge + faint themed highlight
 	draw_rect(Rect2(x_min, back_y - 1.0, w, 3.0), Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.76))
 	draw_rect(Rect2(x_min, back_y + 2.0, w, 1.5), Color(rim_col.r, rim_col.g, rim_col.b, 0.22 + flash_boost))
@@ -606,7 +616,7 @@ func _draw_rain(canvas: CanvasItem, view_rect: Rect2, front: bool) -> void:
 		var length: float = float(d["length"])
 		var vector := Vector2(-length * RAIN_SLANT, length)
 		var alpha: float = float(d["alpha"])
-		var col := Color(0.68, 0.84, 0.97, alpha * (0.74 + 0.32 * _flash))
+		var col := Color(0.68, 0.84, 0.97, alpha * (0.74 + 0.32 * _flash * _flash_gate()))
 		canvas.draw_line(from, from + vector, col, float(d["width"]), true)
 
 
@@ -614,6 +624,7 @@ func _draw_lightning(view_rect: Rect2) -> void:
 	if _bolt_age > 0.30 or _bolts.is_empty():
 		return
 	var fade := clampf(1.0 - _bolt_age / 0.30, 0.0, 1.0)
+	var gate := _flash_gate()
 	# Visible afterglow flicker as the ionised channel clears.
 	fade *= 0.80 + 0.20 * sin(_bolt_age * 93.0 + 0.4)
 	var rect := view_rect.grow(40.0)
@@ -630,8 +641,10 @@ func _draw_lightning(view_rect: Rect2) -> void:
 		draw_polyline(pts, Color(0.92, 0.98, 1.0, fade * 0.98), core_w, true)
 		if not is_branch:
 			var glow_center := _norm_to_world(view_rect, float(bolt["glow_x"]), float(bolt["glow_y"]))
-			draw_texture_rect(GLOW, Rect2(glow_center.x - 220.0, glow_center.y - 155.0, 440.0, 310.0), false, Color(0.46, 0.70, 1.0, fade * 0.48))
-	draw_rect(rect, Color(0.50, 0.74, 1.0, fade * 0.045))
+			draw_texture_rect(GLOW, Rect2(glow_center.x - 220.0, glow_center.y - 155.0, 440.0, 310.0), false, Color(0.46, 0.70, 1.0, fade * 0.48 * (0.35 + 0.65 * gate)))
+	# Whole-screen wash is fully gated by flash_scale; at the 0% preset only
+	# the bolt channel and its local glow above remain.
+	draw_rect(rect, Color(0.50, 0.74, 1.0, fade * 0.045 * gate))
 
 
 func _draw_surface_finish(view_rect: Rect2) -> void:
@@ -674,6 +687,7 @@ func _draw_surface_finish(view_rect: Rect2) -> void:
 				var gh := lerpf(24.0, 34.0, depth_t)
 				draw_texture_rect(GLOW, Rect2(lx - gw * 0.5, ly - gh * 0.5, gw, gh), false, Color(1.0, 0.58, 0.19, 0.075 + 0.08 * pulse))
 		&"stormspire":
+			var eflash := _flash * _flash_gate()
 			# Rain impacts: expanding elliptical rings and tiny crowns scattered across the full depth belt.
 			for i in range(26):
 				var seed_hash := fposmod(float(i) * 0.6180339 + 0.127, 1.0)
@@ -687,7 +701,7 @@ func _draw_surface_finish(view_rect: Rect2) -> void:
 				center.y = belt_top + depth_t * belt_span
 				var persp := lerpf(0.82, 1.16, depth_t)
 				var radius := (3.0 + phase * (10.0 + 10.0 * seed_hash)) * persp
-				var alpha := (1.0 - phase) * (1.0 - phase) * (0.22 + 0.18 * _flash)
+				var alpha := (1.0 - phase) * (1.0 - phase) * (0.22 + 0.18 * eflash)
 				draw_set_transform(center, 0.0, Vector2(1.0, 0.34))
 				draw_arc(Vector2.ZERO, radius, 0.0, TAU, 18, Color(0.64, 0.84, 1.0, alpha), 1.2, true)
 				draw_set_transform(Vector2.ZERO)
@@ -697,10 +711,10 @@ func _draw_surface_finish(view_rect: Rect2) -> void:
 					draw_line(Vector2(px - 2.0, center.y - 1.0), Vector2(px - 4.5, center.y - 5.0 - 4.0 * crown), Color(0.74, 0.90, 1.0, 0.25 * crown), 1.1, true)
 					draw_line(Vector2(px + 1.7, center.y - 1.0), Vector2(px + 4.2, center.y - 4.0 - 3.5 * crown), Color(0.74, 0.90, 1.0, 0.23 * crown), 1.1, true)
 			# Lightning sheen rolling across the wet depth belt.
-			if _flash > 0.01:
-				draw_texture_rect(GLOW, Rect2(view_rect.position.x - 150.0, belt_top - 18.0, view_rect.size.x + 300.0, belt_span + 46.0), false, Color(0.52, 0.73, 1.0, 0.19 * _flash))
-				draw_rect(Rect2(view_rect.position.x, FLOOR_Y + DepthPlane.MIN_Z + 2.0, view_rect.size.x, 1.8), Color(0.70, 0.86, 1.0, 0.14 * _flash))
-				draw_rect(Rect2(view_rect.position.x, FLOOR_Y + DepthPlane.MAX_Z + 2.0, view_rect.size.x, 2.0), Color(0.70, 0.86, 1.0, 0.16 * _flash))
+			if eflash > 0.01:
+				draw_texture_rect(GLOW, Rect2(view_rect.position.x - 150.0, belt_top - 18.0, view_rect.size.x + 300.0, belt_span + 46.0), false, Color(0.52, 0.73, 1.0, 0.19 * eflash))
+				draw_rect(Rect2(view_rect.position.x, FLOOR_Y + DepthPlane.MIN_Z + 2.0, view_rect.size.x, 1.8), Color(0.70, 0.86, 1.0, 0.14 * eflash))
+				draw_rect(Rect2(view_rect.position.x, FLOOR_Y + DepthPlane.MAX_Z + 2.0, view_rect.size.x, 2.0), Color(0.70, 0.86, 1.0, 0.16 * eflash))
 
 
 func _draw_actor_shadows(canvas: CanvasItem, only_platform_top: bool) -> void:
@@ -838,8 +852,9 @@ func _draw_leaf(canvas: CanvasItem, origin: Vector2, length: float, angle: float
 
 func _draw_ember_foreground(canvas: CanvasItem, view_rect: Rect2) -> void:
 	# A handful of larger red maple leaves spin through the foreground margins.
+	# reduce_motion drops the spinning near-camera leaves entirely.
 	for leaf: Dictionary in _leaves:
-		if not bool(leaf["front"]):
+		if SettingsManager.reduce_motion or not bool(leaf["front"]):
 			continue
 		var pos := _norm_to_world(view_rect, float(leaf["x"]), float(leaf["y"]))
 		# Avoid the dead-centre combat corridor for most of each leaf's fall.
@@ -884,12 +899,14 @@ func _draw_maple_leaf(canvas: CanvasItem, pos: Vector2, size: float, rot: float,
 
 
 func _draw_storm_foreground(canvas: CanvasItem, view_rect: Rect2) -> void:
-	_draw_rain(canvas, view_rect, true)
+	if not SettingsManager.reduce_motion:
+		_draw_rain(canvas, view_rect, true)
 	# Lightning turns near raindrops silver and briefly rim-lights the frame corners.
+	var gate := _flash_gate()
 	if _flash > 0.015:
-		canvas.draw_rect(view_rect, Color(0.50, 0.72, 1.0, 0.055 * _flash))
-		canvas.draw_texture_rect(GLOW, Rect2(view_rect.position.x - 210.0, view_rect.position.y - 190.0, 560.0, 460.0), false, Color(0.53, 0.78, 1.0, 0.20 * _flash))
-		canvas.draw_texture_rect(GLOW, Rect2(view_rect.end.x - 350.0, view_rect.position.y - 210.0, 580.0, 480.0), false, Color(0.53, 0.78, 1.0, 0.16 * _flash))
+		canvas.draw_rect(view_rect, Color(0.50, 0.72, 1.0, 0.055 * _flash * gate))
+		canvas.draw_texture_rect(GLOW, Rect2(view_rect.position.x - 210.0, view_rect.position.y - 190.0, 560.0, 460.0), false, Color(0.53, 0.78, 1.0, 0.20 * _flash * (0.35 + 0.65 * gate)))
+		canvas.draw_texture_rect(GLOW, Rect2(view_rect.end.x - 350.0, view_rect.position.y - 210.0, 580.0, 480.0), false, Color(0.53, 0.78, 1.0, 0.16 * _flash * (0.35 + 0.65 * gate)))
 	else:
 		# Rolling low rain bloom, just enough to add foreground depth.
 		var drift := 0.5 + 0.5 * sin(_time * 0.42)

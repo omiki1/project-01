@@ -8,6 +8,9 @@ render_mode unshaded;
 uniform int weather_mode : hint_range(0, 3) = 1;
 uniform float anim_time = 0.0;
 uniform float lightning_flash : hint_range(0.0, 1.0) = 0.0;
+// Photosensitivity gate (SettingsManager.flash_scale): scales the whole-sky
+// lightning wash only; the bolt channel itself is drawn by ArenaMapBackdrop.
+uniform float flash_scale : hint_range(0.0, 1.0) = 1.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -102,7 +105,7 @@ void fragment() {
 		col *= 1.0 - 0.10 * smoothstep(0.37, 0.74, curtain);
 
 		// Lightnings brighten the cloud deck unevenly, then the whole sky.
-		float flick = lightning_flash;
+		float flick = lightning_flash * flash_scale;
 		float sheet = smoothstep(0.36, 0.77, fbm3(vec2(p.x * 2.2 + 3.1, p.y * 1.45 - 1.7 + t * 0.022)));
 		col += vec3(0.34, 0.63, 0.97) * flick * (0.25 + sheet * 0.58);
 		col += vec3(0.72, 0.87, 1.0) * flick * flick * 0.14;
