@@ -96,6 +96,20 @@ var _moon_eclipse_done: bool = false
 var _moon_eclipse_active: bool = false
 var _moon_boss: ChapterBoss = null
 
+# 「拆招谱」single-move training state (parallel to trial; never settles XP,
+# unlocks, seals or moon/borrow rewards). Progress lives only in memory.
+var training_active: bool = false
+var current_training_id: StringName = &""
+var _training_boss: ChapterBoss = null
+var _training_kind: int = -1
+var _training_move_idx: int = -1
+var _training_hits: Dictionary = {}
+var _training_round_active: bool = false
+var _training_round_damaged: bool = false
+var _training_round_tags: Dictionary = {}
+var _training_round_prev_sign: float = 0.0
+var _training_prev_boss_state: int = -1
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -238,6 +252,8 @@ func _ready() -> void:
 	CombatDirector.borrow_moment_triggered.connect(_on_borrow_moment_triggered)
 	CombatDirector.hit_resolved.connect(_on_hit_resolved)
 	CombatDirector.item_used.connect(_on_item_used)
+	CombatDirector.perfect_dodge_triggered.connect(_on_training_perfect_dodge)
+	CombatDirector.projectile_deflected.connect(_on_training_projectile_deflected)
 
 	if get_tree().current_scene == self:
 		spawn_wave(1, false)
@@ -476,6 +492,7 @@ func _physics_process(delta: float) -> void:
 		call_deferred("_clear_step_flag")
 
 	_tick_moon_eclipse(delta)
+	_tick_training(delta)
 
 	if boss_rush_active and boss_rush_transition_frames > 0:
 		boss_rush_transition_frames -= 1
@@ -652,6 +669,8 @@ func _on_boss_ult_hazard_requested(world_pos: Vector2, facing: int, kind: String
 
 
 func _on_boss_summon_requested(boss: Node, specs: Array) -> void:
+	if training_active:
+		return
 	if not (boss is ChapterBoss) or boss.get_parent() != enemy_container:
 		return
 	var b := boss as ChapterBoss
@@ -759,6 +778,8 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 ## Wave 5「引锤」prop check for a HAMMER active-frame-1 strike. Returns true when
 ## at least one brazier/lantern shattered as borrow fire (enemy scorch suppressed).
 func _try_hammer_ignite(boss: ChapterBoss) -> bool:
+	if training_active:
+		return false
 	if boss.state == EnemyController.State.DEAD or boss.move != ChapterBoss.Move.HAMMER:
 		return false
 	var hammer_rect := boss.get_upcoming_attack_rect()
@@ -790,6 +811,8 @@ func _try_hammer_ignite(boss: ChapterBoss) -> bool:
 ## Wave 5「踏羽」spawner (called by Projectile via the feather_step_spawner group).
 ## Caps living perches at 6 with FIFO eviction of the oldest.
 func _spawn_feather_step_at(world_pos: Vector2, step_z: float, source_boss: Node) -> void:
+	if training_active:
+		return
 	if feather_step_container == null:
 		return
 	_prune_feather_steps()
@@ -823,6 +846,7 @@ func _clear_borrow_state() -> void:
 	_moon_eclipse_done = false
 	_moon_eclipse_active = false
 	_moon_boss = null
+	_training_reset_round()
 	if arena_grid != null:
 		arena_grid.moon_eclipse_amount = 0.0
 
@@ -830,6 +854,8 @@ func _clear_borrow_state() -> void:
 ## Wave 5「描月」: retry a pending eclipse each physics frame until it can land
 ## (boss alive, in-container, not invulnerable), then drive the overlay moon.
 func _tick_moon_eclipse(_delta: float) -> void:
+	if training_active:
+		return
 	if _moon_eclipse_pending:
 		_try_settle_moon_eclipse()
 	var target := 0.0
@@ -868,6 +894,8 @@ func _try_settle_moon_eclipse() -> void:
 
 
 func _on_borrow_moment_triggered(_player: Node, _boss: Node, borrow_kind: StringName, world_pos: Vector2) -> void:
+	if training_active:
+		return
 	if borrow_kind != &"feather_step":
 		return
 	if floating_text != null:
@@ -911,7 +939,7 @@ func _xp_for_enemy(enemy: Node) -> int:
 
 
 func _grant_chapter_xp(amount: int) -> void:
-	if not chapter_active or trial_active or amount <= 0:
+	if not chapter_active or trial_active or training_active or amount <= 0:
 		return
 	var res := ProgressionManager.grant_xp(amount)
 	if bool(res.get("leveled_up", false)):
@@ -919,6 +947,12 @@ func _grant_chapter_xp(amount: int) -> void:
 
 
 func _on_enemy_defeated(enemy: Node, pos: Vector2) -> void:
+	if training_active:
+		# 拆招谱 never settles: a slain training boss is restored to full HP
+		# instead of granting XP, ultimates, rush progression or victory.
+		if enemy == _training_boss:
+			_on_training_boss_defeated()
+		return
 	if enemy.get_parent() != enemy_container:
 		return
 	if enemy is ChapterBoss:
@@ -1084,9 +1118,304 @@ func stop_trial() -> void:
 		arrow_rain.clear_all()
 
 
+## 「拆招谱」training lifecycle. Progress (_training_hits) is memory-only and
+## is cleared by stop_training / a fresh (non-preserved) start_training_boss.
+func _clear_training_state(clear_progress: bool = true) -> void:
+	training_active = false
+	current_training_id = &""
+	_training_boss = null
+	_training_kind = -1
+	_training_move_idx = -1
+	if clear_progress:
+		_training_hits.clear()
+	_training_reset_round()
+	_training_prev_boss_state = -1
+	if combat_hud != null:
+		combat_hud.boss = null
+	if camera_rig != null:
+		camera_rig.duel_target = null
+
+
+func _training_reset_round() -> void:
+	_training_round_active = false
+	_training_round_damaged = false
+	_training_round_tags.clear()
+	_training_round_prev_sign = 0.0
+
+
+func stop_training() -> void:
+	_clear_training_state(true)
+
+
+func get_training_hits(move_id: StringName) -> int:
+	return int(_training_hits.get(move_id, 0))
+
+
+func is_training_mastered(move_id: StringName) -> bool:
+	var def: Dictionary = TrainingLibrary.by_id(move_id)
+	if def.is_empty():
+		return false
+	return get_training_hits(move_id) >= int(def.get("cycles_to_master", 3))
+
+
+func get_training_progress_snapshot() -> Dictionary:
+	return _training_hits.duplicate()
+
+
+func start_training_boss(p_kind: int, p_move_idx: int, preserve_progress: bool = false) -> bool:
+	var def: Dictionary = TrainingLibrary.entry_for(p_kind, p_move_idx)
+	if def.is_empty():
+		return false
+	var saved_hits: Dictionary = _training_hits.duplicate() if preserve_progress else {}
+	chapter_active = false
+	trial_active = false
+	current_trial_id = &""
+	boss_rush_active = false
+	boss_rush_queue.clear()
+	boss_rush_index = 0
+	boss_rush_defeated = 0
+	boss_rush_transition_frames = 0
+	_gauntlet_active = false
+	_gauntlet_transition_sec = 0.0
+	_current_wave = 0
+	_clear_training_state(false)
+	_clear_moon_state()
+	_ensure_default_arena_layout()
+	_training_hits = saved_hits
+	CombatDirector.reset_arena_state()
+	if slash_vfx != null:
+		slash_vfx.clear_all()
+	if afterimage_pool != null:
+		afterimage_pool.clear_all()
+	if weapon_trail != null:
+		weapon_trail.clear_all()
+	if floating_text != null:
+		floating_text.clear_all()
+	if impact_overlay != null:
+		impact_overlay.clear_all()
+	_clear_enemies()
+	_clear_container(hazard_container)
+	_clear_container(projectile_container)
+	_clear_borrow_state()
+	_build_room_props(_boss_rush_props(p_kind as ChapterBoss.Kind))
+	training_active = true
+	_training_kind = p_kind
+	_training_move_idx = p_move_idx
+	current_training_id = StringName(def.get("id", &""))
+	player.reset_to_spawn(PLAYER_SPAWN)
+	player.runtime.hp = player.runtime.max_hp
+	player.ultimate_gauge = 100.0
+	player.dodge_charges = PlayerController.MAX_DODGE_CHARGES
+	if not _spawn_training_boss():
+		_clear_training_state()
+		return false
+	_training_reset_round()
+	_training_prev_boss_state = -1
+	camera_rig.snap_to_target()
+	var tag_text := ""
+	var acceptable: Array = def.get("acceptable", [])
+	for raw_tag: Variant in acceptable:
+		var tag_name: StringName = StringName(String(raw_tag))
+		if not tag_text.is_empty():
+			tag_text += " / "
+		tag_text += TrainingLibrary.tag_label(tag_name)
+	var need: int = int(def.get("cycles_to_master", 3))
+	var have: int = get_training_hits(current_training_id)
+	CombatDirector.wave_status_changed.emit(
+		"拆招谱 · %s" % String(def.get("title", "")),
+		"%s · 无伤达成 %s 计页 %d/%d" % [String(def.get("prompt", "")), tag_text, have, need],
+		ChapterBoss.COLORS[p_kind]
+	)
+	return true
+
+
+func _training_spawn_pos() -> Vector2:
+	var x: float = clampf(player.position.x + (390.0 if player.position.x <= 0.0 else -390.0), -440.0, 440.0)
+	return Vector2(x, FLOOR_Y - (190.0 if _training_kind == int(ChapterBoss.Kind.KITE) else 0.0))
+
+
+func _spawn_training_boss() -> bool:
+	if player == null:
+		return false
+	var boss_type: EnemyController.Archetype = EnemyController.Archetype.SHADOW_RONIN if _training_kind == int(ChapterBoss.Kind.SWORDMASTER) else EnemyController.Archetype.ARMORED_GUARD
+	var boss := ChapterBoss.new()
+	_spawn_enemy(boss_type, _training_spawn_pos(), boss)
+	boss.configure_duel(_training_kind as ChapterBoss.Kind, -1)
+	boss.forced_move = _training_move_idx
+	boss.summons_enabled = false
+	boss.crimson_phase_started.connect(_on_crimson_phase)
+	_training_boss = boss
+	# combat_hud.boss deliberately stays null: the boss HP bar is hidden in
+	# training (only the per-move judgement feedback is shown).
+	camera_rig.duel_target = boss
+	return true
+
+
+func _reset_training_duo() -> void:
+	_clear_container(projectile_container)
+	_clear_container(hazard_container)
+	player.reset_to_spawn(PLAYER_SPAWN)
+	player.runtime.hp = player.runtime.max_hp
+	player.ultimate_gauge = 100.0
+	player.reset_physics_interpolation()
+	if _training_boss != null and is_instance_valid(_training_boss):
+		var boss: ChapterBoss = _training_boss
+		boss.set_depth_z(0.0)
+		boss.global_position = _training_spawn_pos()
+		boss.velocity = Vector2.ZERO
+		boss.depth_vel = 0.0
+		boss.configure_duel(_training_kind as ChapterBoss.Kind, -1)
+		boss.forced_move = _training_move_idx
+		boss.summons_enabled = false
+		boss._dead_cleanup_frames = 0
+		boss._enter_state(EnemyController.State.IDLE)
+		boss.set_physics_process(true)
+		if boss.hurtbox != null:
+			boss.hurtbox.set_vulnerable(true)
+		if boss.animator != null and boss.animator.sprite != null:
+			boss.animator.sprite.modulate.a = 1.0
+		boss.reset_physics_interpolation()
+	_training_reset_round()
+	_training_prev_boss_state = -1
+	if camera_rig != null:
+		camera_rig.snap_to_target()
+
+
+func _on_training_boss_defeated() -> void:
+	_clear_container(projectile_container)
+	_clear_container(hazard_container)
+	_reset_training_duo()
+	var def: Dictionary = TrainingLibrary.by_id(current_training_id)
+	CombatDirector.wave_status_changed.emit(
+		"拆招谱 · 首领不倒",
+		"%s · 已回满血，继续无伤拆招" % String(def.get("title", "单招")),
+		Color(1.0, 0.84, 0.36)
+	)
+
+
+func _training_note_tag(tag: StringName) -> void:
+	if training_active and _training_round_active:
+		_training_round_tags[tag] = true
+
+
+func _training_note_damaged(who: Node) -> void:
+	if training_active and _training_round_active and who == player:
+		_training_round_damaged = true
+
+
+func _on_training_perfect_dodge(who: Node, enemy: Node) -> void:
+	if who == player and enemy == _training_boss:
+		_training_note_tag(TrainingLibrary.TAG_PERFECT_DODGE)
+
+
+func _on_training_projectile_deflected(who: Node, _projectile: Node, _world_pos: Vector2) -> void:
+	if who == player:
+		_training_note_tag(TrainingLibrary.TAG_DEFLECT)
+
+
+func _tick_training(_delta: float) -> void:
+	if not training_active:
+		return
+	if _training_boss == null or not is_instance_valid(_training_boss) or _training_boss.get_parent() != enemy_container:
+		_training_boss = null
+		if _spawn_training_boss():
+			_training_reset_round()
+			_training_prev_boss_state = -1
+		return
+	if player != null and player.state == PlayerController.State.DEAD:
+		_reset_training_duo()
+		var dead_def: Dictionary = TrainingLibrary.by_id(current_training_id)
+		CombatDirector.wave_status_changed.emit(
+			"拆招谱 · 力竭重来",
+			"%s · 双方已重置，本轮重新计数" % String(dead_def.get("title", "单招")),
+			Color(1.0, 0.55, 0.45)
+		)
+		return
+	var boss: ChapterBoss = _training_boss
+	if _training_round_active:
+		_training_sample_round(boss)
+	var boss_state: int = int(boss.state)
+	if boss_state == int(EnemyController.State.ATTACK_TELEGRAPH) and _training_prev_boss_state != int(EnemyController.State.ATTACK_TELEGRAPH) and int(boss.move) == _training_move_idx:
+		if _training_round_active:
+			_training_evaluate_round()
+		_training_begin_round()
+	elif _training_round_active and _training_round_damaged:
+		_training_void_round()
+	_training_prev_boss_state = boss_state
+
+
+func _training_begin_round() -> void:
+	_training_round_tags.clear()
+	_training_round_damaged = false
+	_training_round_active = true
+	if _training_boss != null and is_instance_valid(_training_boss) and player != null:
+		_training_round_prev_sign = signf(player.global_position.x - _training_boss.global_position.x)
+		_training_sample_round(_training_boss)
+
+
+func _training_sample_round(boss: ChapterBoss) -> void:
+	if player == null or boss == null:
+		return
+	if not _training_round_damaged:
+		var cur_sign: float = signf(player.global_position.x - boss.global_position.x)
+		if cur_sign != 0.0:
+			if _training_round_prev_sign != 0.0 and cur_sign != _training_round_prev_sign:
+				_training_note_tag(TrainingLibrary.TAG_BACK_STEP)
+			_training_round_prev_sign = cur_sign
+	if player.state == PlayerController.State.DASH:
+		_training_note_tag(TrainingLibrary.TAG_DASH_THROUGH)
+	if boss.state == EnemyController.State.ATTACK_ACTIVE and player.get_plane_y() <= boss.get_plane_y() - 80.0:
+		_training_note_tag(TrainingLibrary.TAG_JUMP_OVER)
+
+
+func _training_void_round() -> void:
+	_training_reset_round()
+	if floating_text != null and player != null:
+		floating_text.spawn_text("受击 · 本轮作废", player.global_position + Vector2(0.0, -110.0), Vector2(0.0, -40.0), Color(1.0, 0.45, 0.38), 17, 0.8, true)
+
+
+func _training_evaluate_round() -> void:
+	var was_damaged: bool = _training_round_damaged
+	var tags_snapshot: Dictionary = _training_round_tags.duplicate()
+	_training_reset_round()
+	if was_damaged:
+		return
+	var def: Dictionary = TrainingLibrary.by_id(current_training_id)
+	if def.is_empty():
+		return
+	var acceptable: Array = def.get("acceptable", [])
+	var matched_tag: StringName = &""
+	for raw_tag: Variant in acceptable:
+		var tag_name: StringName = StringName(String(raw_tag))
+		if bool(tags_snapshot.get(tag_name, false)):
+			matched_tag = tag_name
+			break
+	if matched_tag == &"":
+		return
+	var need: int = int(def.get("cycles_to_master", 3))
+	var now: int = mini(need, get_training_hits(current_training_id) + 1)
+	_training_hits[current_training_id] = now
+	var mastered: bool = now >= need
+	var title_text: String = String(def.get("title", "单招"))
+	var accent: Color = ChapterBoss.COLORS[_training_kind] if _training_kind >= 0 and _training_kind < ChapterBoss.COLORS.size() else Color(1.0, 0.84, 0.36)
+	if floating_text != null and player != null:
+		var msg: String = "已悟 · %s" % title_text if mastered else "命中 %d/%d · %s" % [now, need, TrainingLibrary.tag_label(matched_tag)]
+		floating_text.spawn_text(msg, player.global_position + Vector2(0.0, -130.0), Vector2(0.0, -46.0), accent.lightened(0.25), 19, 1.0, true)
+	if slash_vfx != null and player != null:
+		slash_vfx.spawn_glint_star(player.global_position + Vector2(0.0, -56.0), Color.WHITE, Color("ffcf78"), 48, 0.22)
+	if combat_audio != null:
+		combat_audio.play_clip(&"sword_draw", -9.0, 0.78)
+	CombatDirector.wave_status_changed.emit(
+		"拆招谱 · %s %s %d/%d" % [title_text, "已悟" if mastered else "命中页", now, need],
+		"%s · %s" % [String(def.get("prompt", "")), TrainingLibrary.tag_label(matched_tag)],
+		accent
+	)
+
+
 func load_chapter_room(room_idx: int, preserve_hp: bool = true, room_override: CombatRoomData = null) -> void:
 	CombatDirector.end_slowmo()
 	var clamped_idx := clampi(room_idx, 0, maxi(0, chapter_rooms.size() - 1))
+	_clear_training_state()
 	_clear_moon_state()
 	boss_rush_active = false
 	boss_rush_transition_frames = 0
@@ -1190,6 +1519,7 @@ func _ensure_default_arena_layout() -> void:
 	boss_rush_queue.clear()
 	boss_rush_index = 0
 	boss_rush_defeated = 0
+	_clear_training_state()
 	ProgressionManager.enforce_skill_tree = false
 	ProgressionManager.refill_items(99)
 	if arrow_rain != null:
@@ -1282,6 +1612,7 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 		start_boss_rush(wave_id)
 		return
 	_gauntlet_active = false
+	_clear_training_state()
 	_clear_moon_state()
 	if chapter_active or boss_rush_active or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9, 10, 11, 12, 13]:
 		_ensure_default_arena_layout()
@@ -1354,6 +1685,7 @@ func _boss_rush_queue_for_mode(mode: int) -> Array[int]:
 func _clear_moon_state() -> void:
 	moon_rule = {}
 	_moon_rule_active = {}
+	_training_reset_round()
 
 
 func active_moon_id() -> StringName:
@@ -1470,6 +1802,7 @@ func _boss_rush_props(id: ChapterBoss.Kind) -> Array[Dictionary]:
 
 
 func _start_duel(id: ChapterBoss.Kind) -> void:
+	_clear_training_state()
 	CombatDirector.end_slowmo()
 	_clear_container(hazard_container)
 	_clear_borrow_state()
@@ -1533,6 +1866,8 @@ func _on_crimson_phase() -> void:
 	_moon_clash_count = 0
 	_moon_eclipse_pending = false
 	_moon_eclipse_done = false
+	if training_active:
+		return
 	for prop: BreakableProp in prop_container.get_children():
 		if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR:
 			prop.take_hit(prop.hp, -1 if prop.position.x > 0 else 1)
@@ -1644,6 +1979,9 @@ func _on_player_projectile_hit(projectile: Node, target: Node, _world_pos: Vecto
 
 
 func _on_player_burn_damaged(_who: Node, _damage: int, source_allegiance: int) -> void:
+	if training_active:
+		_training_note_damaged(_who)
+		return
 	if not (chapter_active or trial_active):
 		return
 	if source_allegiance == HazardZone.Allegiance.NEUTRAL:
@@ -1651,6 +1989,10 @@ func _on_player_burn_damaged(_who: Node, _damage: int, source_allegiance: int) -
 
 
 func _on_player_damaged(_who: Node, damage: int) -> void:
+	if training_active:
+		if damage > 0:
+			_training_note_damaged(_who)
+		return
 	if chapter_active or trial_active:
 		_current_wave_player_damage += maxi(0, damage)
 		_room_damage_events += 1
@@ -1662,6 +2004,11 @@ func _on_item_used(_actor: Node, _item_id: StringName, _remaining: int) -> void:
 
 
 func _on_blade_clashed(_who: Node, enemy: Node, _world_pos: Vector2) -> void:
+	if training_active:
+		# Sampled for 拆招谱 only; 描月 counting stays out of training.
+		if enemy == _training_boss:
+			_training_note_tag(TrainingLibrary.TAG_CLASH)
+		return
 	if chapter_active or trial_active:
 		_seal_bump(&"blade_clash", 1)
 	# Wave 5「描月」: count only deduplicated clashes vs a living Swordmaster boss
@@ -1757,6 +2104,7 @@ func _spawn_enemy(kind: EnemyController.Archetype, pos: Vector2, enemy := EnemyC
 
 
 func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
+	_clear_training_state()
 	if wave_id >= 1 and wave_id <= BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1:
 		_current_wave = wave_id
 	CombatDirector.reset_arena_state()

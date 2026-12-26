@@ -34,6 +34,14 @@ var _pending_trial_id: StringName = &""
 var _trial_boot_pending: bool = false
 var _trial_snapshot: Dictionary = {}
 var _trial_select_last_index: int = 0
+# 「拆招谱」training (parallel to trial; own snapshot/flags, never reuses
+# _trial_active, so trial seals and loadouts stay untouched).
+var _training_active: bool = false
+var _training_id: StringName = &""
+var _pending_training_id: StringName = &""
+var _training_boot_pending: bool = false
+var _training_snapshot: Dictionary = {}
+var _training_select_last_index: int = 0
 var _ink_gallery_last_bucket: int = 0
 # Moon-edict selection (Wave 7): _moon_id is the menu selection (&"" = none,
 # MoonLibrary.DAILY_ID = daily auto, otherwise a concrete edict id);
@@ -68,6 +76,8 @@ func _exit_tree() -> void:
 	get_tree().paused = false
 	if _trial_active:
 		_restore_trial_progression()
+	if _training_active:
+		_restore_training_progression()
 	if _ink != null:
 		_ink.dispose()
 	CombatDirector.reset_arena_state()
@@ -104,7 +114,16 @@ func _open(page: int, index := 0) -> void:
 		arena.player.sync_keystone_resources()
 	arena.get_node("HUDLayer").visible = page == Page.BATTLE
 	menu.moon_selection = _moon_id
+	if page == Page.TRAINING_SELECT and arena != null:
+		menu.training_progress = arena.get_training_progress_snapshot()
 	menu.open(page, index, wave)
+	if _training_active:
+		menu.training_id_view = _training_id
+		if page == Page.PAUSE:
+			menu.options = [["继续战斗", "resume"], ["返回选招", "training_exit"], ["返回主菜单", "title"]]
+			menu.selected = clampi(index, 0, menu.options.size() - 1)
+	else:
+		menu.training_id_view = &""
 	if _trial_active:
 		if page == Page.PAUSE:
 			for opt in menu.options:
@@ -142,6 +161,8 @@ func _swap_scene() -> void:
 		_seal_scroll()
 	if _destination == Page.TITLE and _trial_active:
 		_restore_trial_progression()
+	if _destination == Page.TITLE and _training_active:
+		_restore_training_progression()
 	if _destination == Page.BATTLE and _trial_boot_pending:
 		_trial_boot_pending = false
 		_sword.hide()
@@ -160,6 +181,38 @@ func _swap_scene() -> void:
 			_checkpoint = {}
 			_boss_rush_checkpoint = {}
 		arena.start_trial(_trial_id)
+		_ink.begin_new_run()
+		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default
+		CombatDirector.show_debug_hud = false
+		CombatDirector.show_hitboxes = SettingsManager.show_hitboxes_default
+		if arena.player != null and arena.player.input_buffer != null:
+			arena.player.input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
+		arena.camera_rig.force_update_scroll()
+		arena.arena_grid.sync_camera()
+		_open(Page.BATTLE)
+		return
+	if _destination == Page.BATTLE and _training_boot_pending:
+		var was_training_active: bool = _training_active
+		var boot_training_id: StringName = _pending_training_id if not _pending_training_id.is_empty() else _training_id
+		_training_boot_pending = false
+		_sword.hide()
+		_victory_pending = false
+		_sealed_scroll = null
+		menu.reset_record()
+		if not was_training_active:
+			ProgressionManager.ensure_loaded()
+			_training_snapshot = ProgressionManager.snapshot_full_state()
+			ProgressionManager.set_persistence_suspended(true)
+			_training_active = true
+			_retry_checkpoint = false
+			_retry_boss_rush = false
+			_checkpoint = {}
+			_boss_rush_checkpoint = {}
+		_training_id = boot_training_id
+		_pending_training_id = boot_training_id
+		_run_moon_id = &""
+		var training_def: Dictionary = TrainingLibrary.by_id(_training_id)
+		arena.start_training_boss(int(training_def.get("boss_kind", 0)), int(training_def.get("move", 0)), was_training_active)
 		_ink.begin_new_run()
 		CombatDirector.show_combo_guide = SettingsManager.show_combo_guide_default
 		CombatDirector.show_debug_hud = false
@@ -242,7 +295,11 @@ func _process(delta: float) -> void:
 		return
 
 	if menu.page == Page.BATTLE:
-		if arena.player.state == PlayerController.State.DEAD:
+		if _training_active or (arena != null and arena.training_active):
+			# 拆招谱: player death only resets the duo (CombatArena._tick_training).
+			if not CombatDirector.is_paused_for_step():
+				menu.elapsed += dt
+		elif arena.player.state == PlayerController.State.DEAD:
 			_finish(false)
 		elif _victory_pending:
 			_finish(true)
@@ -258,6 +315,8 @@ func _on_combo(count: int, _label: String) -> void:
 
 
 func _on_kill(enemy: Node, _pos: Vector2) -> void:
+	if _training_active or (arena != null and arena.training_active):
+		return
 	if is_fighting() and enemy.get_parent() == arena.enemy_container:
 		menu.kills += 1
 		if enemy is ChapterBoss:
@@ -314,6 +373,8 @@ func _on_chapter_room_transition(next_room_idx: int) -> void:
 
 
 func _on_victory(at: Vector2) -> void:
+	if _training_active or (arena != null and arena.training_active):
+		return
 	if not is_fighting() or wave == 1:
 		return
 	# enemy_defeated precedes the killing hit's combo_changed. Commit the result
@@ -392,6 +453,51 @@ func _leave_trial_to_select() -> void:
 		_restore_trial_progression()
 		_ink.clear()
 	_open(Page.TRIAL_SELECT, _trial_select_last_index)
+
+
+func _restore_training_progression() -> void:
+	if not _training_active:
+		return
+	ProgressionManager.set_persistence_suspended(false)
+	if not _training_snapshot.is_empty():
+		ProgressionManager.restore_full_state(_training_snapshot)
+	_training_snapshot = {}
+	_training_active = false
+	_training_id = &""
+	_training_boot_pending = false
+	_pending_training_id = &""
+	_run_moon_id = &""
+	arena.stop_training()
+	menu.training_id_view = &""
+
+
+func _request_training_start(index: int) -> void:
+	var tid := TrainingLibrary.training_id_at(index)
+	if tid == &"":
+		return
+	var tdef: Dictionary = TrainingLibrary.by_id(tid)
+	if not TrainingLibrary.is_boss_unlocked(int(tdef.get("boss_kind", -1))):
+		return
+	_training_select_last_index = index
+	_pending_training_id = tid
+	_training_boot_pending = true
+	wave = 0
+	_change(Page.BATTLE)
+
+
+func _retry_current_training() -> void:
+	if not _training_active:
+		return
+	_training_boot_pending = true
+	wave = 0
+	_change(Page.BATTLE)
+
+
+func _leave_training_to_select() -> void:
+	if _training_active:
+		_restore_training_progression()
+		_ink.clear()
+	_open(Page.TRAINING_SELECT, _training_select_last_index)
 
 
 func _scroll_context_for_result() -> Dictionary:
@@ -490,6 +596,8 @@ func _export_ink_scroll(explicit_doc: InkScrollDoc = null) -> void:
 
 
 func _finish(won: bool) -> void:
+	if _training_active or (arena != null and arena.training_active):
+		return
 	_victory_pending = false
 	menu.outcome = "胜利" if won else "败北"
 	if won and wave == 5:
@@ -544,7 +652,7 @@ func _scroll() -> void:
 
 
 func _workshop() -> void:
-	if _trial_active:
+	if _trial_active or _training_active:
 		return
 	if menu.page == Page.WORKSHOP:
 		_back()
@@ -690,6 +798,8 @@ func _back() -> void:
 			_open(Page.TITLE, 1)
 		Page.BOSS_RUSH:
 			_open(Page.TITLE, 3)
+		Page.TRAINING_SELECT:
+			_open(Page.BOSS_RUSH, 5)
 		Page.TRIAL_SELECT:
 			_open(Page.TITLE, 4)
 		Page.INK_GALLERY:
@@ -710,6 +820,9 @@ func _accept() -> void:
 	if menu.page == Page.TRIAL_SELECT:
 		_request_trial_start(menu.selected)
 		return
+	if menu.page == Page.TRAINING_SELECT:
+		_request_training_start(menu.selected)
+		return
 	if menu.options.is_empty():
 		return
 	var action: String = menu.options[menu.selected][1]
@@ -722,6 +835,12 @@ func _accept() -> void:
 			_change(Page.BATTLE, 9)
 		"boss_select":
 			_open(Page.BOSS_RUSH)
+		"training_select":
+			_open(Page.TRAINING_SELECT, _training_select_last_index)
+		"training_exit":
+			_leave_training_to_select()
+		"training_locked":
+			pass
 		"map_select":
 			_open_map_select()
 		"trial_select":
@@ -762,7 +881,9 @@ func _accept() -> void:
 			menu.gallery_bucket = _ink_gallery_last_bucket
 			_open(Page.INK_GALLERY)
 		"retry":
-			if _trial_active:
+			if _training_active:
+				_retry_current_training()
+			elif _trial_active:
 				_retry_current_trial()
 			else:
 				_change(Page.BATTLE)
@@ -965,7 +1086,9 @@ func _input(event: InputEvent) -> void:
 	elif key >= KEY_1 and key <= KEY_9 and not _trial_active and menu.page in [Page.TITLE, Page.MODES]:
 		_change(Page.BATTLE, key - KEY_1 + 1)
 	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:
-		if _trial_active:
+		if _training_active:
+			_retry_current_training()
+		elif _trial_active:
 			_retry_current_trial()
 		else:
 			_change(Page.BATTLE)

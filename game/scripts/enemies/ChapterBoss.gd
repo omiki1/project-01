@@ -133,6 +133,11 @@ var moon_rule: Dictionary = {}
 var _moon_tempo_mult: float = 1.0
 var _moon_telegraph_mult: float = 1.0
 var _moon_summons_enabled: bool = true
+# Generic training hooks (拆招谱): forced_move >= 0 pins every attack to that
+# ChapterBoss.Move with no follow-ups; summons_enabled=false suppresses minion
+# summons. Neither field branches on any mode/id inside the boss.
+var forced_move: int = -1
+var summons_enabled: bool = true
 
 
 static func get_rush_hp(id: int, tier: int) -> int:
@@ -158,6 +163,8 @@ func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	_moon_tempo_mult = 1.0
 	_moon_telegraph_mult = 1.0
 	_moon_summons_enabled = true
+	forced_move = -1
+	summons_enabled = true
 	show_overhead_health = false
 	var hp: int = get_rush_hp(int(id), rush_tier)
 	var poise: int = get_rush_poise(int(id), rush_tier)
@@ -210,10 +217,12 @@ func configure_moon(rule: Dictionary) -> void:
 		_moon_tempo_mult = 1.0
 		_moon_telegraph_mult = 1.0
 		_moon_summons_enabled = true
+		summons_enabled = true
 		return
 	_moon_tempo_mult = maxf(0.01, float(rule.get("tempo_mult", 1.0)))
 	_moon_telegraph_mult = maxf(1.0, float(rule.get("telegraph_mult", 1.0)))
 	_moon_summons_enabled = bool(rule.get("summons_enabled", true))
+	summons_enabled = _moon_summons_enabled
 
 
 func get_hazard_zone_depth_z() -> float:
@@ -270,7 +279,7 @@ func step_combat_tick(delta: float) -> void:
 		_duel_ticks += 1
 		if _summon_cooldown_frames > 0:
 			_summon_cooldown_frames -= 1
-		var can_summon_now := _moon_summons_enabled and state in [State.IDLE, State.APPROACH, State.ATTACK_RECOVERY] and runtime.invuln_frames <= 0
+		var can_summon_now := summons_enabled and _moon_summons_enabled and state in [State.IDLE, State.APPROACH, State.ATTACK_RECOVERY] and runtime.invuln_frames <= 0
 		if can_summon_now:
 			if not _enrage_summon_done and is_enraged() and _duel_ticks >= 95 and _count_alive_boss_minions() < 2:
 				_enrage_summon_done = true
@@ -294,7 +303,7 @@ func _count_alive_boss_minions() -> int:
 
 
 func trigger_boss_summon(is_enrage_wave: bool = false) -> void:
-	if state == State.DEAD or not _moon_summons_enabled:
+	if state == State.DEAD or not summons_enabled or not _moon_summons_enabled:
 		return
 	var anchor_x := target_player.global_position.x if target_player != null else global_position.x
 	var left_x := clampf(anchor_x - 270.0, -arena_half_width + 78.0, arena_half_width - 78.0)
@@ -436,6 +445,13 @@ func _tick_approach(delta: float) -> void:
 
 func _start_enemy_attack() -> void:
 	if target_player == null:
+		return
+	if forced_move >= 0:
+		move = forced_move as Move
+		_followups = 0
+		_followup_move = -1
+		_sequence += 1
+		_prepare_strike(false)
 		return
 	var gap_x := target_player.global_position.x - global_position.x
 	var gap_y := target_player.get_plane_y() - get_plane_y()
