@@ -10,6 +10,7 @@ const DEFAULT_MAP_ID: StringName = &"moonlake"
 const CONFIG_PATH := "user://battlefield_map.cfg"
 const CONFIG_SECTION := "battlefield"
 const CONFIG_KEY := "selected_map"
+const SaveFileHelper := preload("res://scripts/core/SaveFile.gd")
 const FAIR_NOTE := "仅改变战场风貌与天候动态；招式判定、敌人数值、掉落与结算规则保持公平一致。"
 
 const MAP_ORDER: Array[StringName] = [&"moonlake", &"mistveil", &"emberfall", &"stormspire"]
@@ -52,6 +53,19 @@ const MAPS: Dictionary = {
 static var selected_id: StringName = DEFAULT_MAP_ID
 static var _loaded: bool = false
 static var _persistence_enabled: bool = true
+static var _test_isolated: bool = false
+
+
+## Mirrors the headless guards in ProgressionManager/SettingsManager: plain
+## headless runs never read or write the real user://battlefield_map.cfg. A
+## test that called reset_for_tests() and then explicitly re-enables
+## _persistence_enabled opts back in (same pattern as ChallengeLedger).
+static func _files_enabled() -> bool:
+	if not _persistence_enabled:
+		return false
+	if DisplayServer.get_name() == "headless" and not _test_isolated:
+		return false
+	return true
 
 
 static func ensure_loaded() -> void:
@@ -59,10 +73,13 @@ static func ensure_loaded() -> void:
 		return
 	_loaded = true
 	selected_id = DEFAULT_MAP_ID
-	if not _persistence_enabled:
+	if not _files_enabled():
 		return
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG_PATH) != OK:
+		if FileAccess.file_exists(CONFIG_PATH):
+			push_warning("ArenaMapLibrary: unreadable config %s; starting with default map" % CONFIG_PATH)
+			SaveFileHelper.isolate_corrupt(CONFIG_PATH)
 		return
 	var saved := StringName(String(cfg.get_value(CONFIG_SECTION, CONFIG_KEY, String(DEFAULT_MAP_ID))))
 	if MAPS.has(saved):
@@ -109,11 +126,18 @@ static func select_map(map_id: StringName) -> bool:
 
 
 static func _save_selection() -> void:
-	if not _persistence_enabled:
+	if not _files_enabled():
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value(CONFIG_SECTION, CONFIG_KEY, String(selected_id))
-	cfg.save(CONFIG_PATH)
+	var tmp_path := CONFIG_PATH + ".tmp"
+	var save_err := cfg.save(tmp_path)
+	if save_err != OK:
+		push_warning("ArenaMapLibrary: failed to write %s (%s)" % [tmp_path, error_string(save_err)])
+		return
+	var err := SaveFileHelper.replace_file(tmp_path, CONFIG_PATH)
+	if err != OK:
+		push_warning("ArenaMapLibrary: failed to save %s (%s)" % [CONFIG_PATH, error_string(err)])
 
 
 static func cycle_map(delta: int) -> StringName:
@@ -131,6 +155,7 @@ static func theme_asset(theme: StringName, file_name: String) -> String:
 
 
 static func reset_for_tests(restore_default: bool = true) -> void:
+	_test_isolated = true
 	_persistence_enabled = false
 	_loaded = true
 	if restore_default:

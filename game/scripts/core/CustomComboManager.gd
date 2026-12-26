@@ -7,9 +7,11 @@ extends RefCounted
 ## - 3 Editable 1..6-step custom chains (Ground J-Start, Ground K-Start, Air J-Start)
 ## - Step-indexed resolution so players can place ANY move in ANY order (even repeating moves!)
 ## - 2 Switchable Hero Action Packs ("狂刀浪客 · MH3 三段高帧" / "鬼面影忍 · MH2 经典")
-## - Automatic JSON persistence to user://custom_combos.json (disabled in headless test_mode)
+## - Automatic JSON persistence to user://custom_combos.json (disabled in headless/test mode
+##   and while ProgressionManager persistence is suspended, e.g. during 临帖 trials)
 
 const SAVE_PATH := "user://custom_combos.json"
+const SaveFileHelper := preload("res://scripts/core/SaveFile.gd")
 const MAX_CHAIN_STEPS := 6
 
 const PRESET_ORDER: Array[StringName] = [&"default", &"sky_dancer", &"armor_crusher", &"custom"]
@@ -502,7 +504,7 @@ static func compute_chain_stats(chain: Array, moves: Dictionary) -> Dictionary:
 
 
 static func save_to_disk() -> void:
-	if _test_mode or DisplayServer.get_name() == "headless":
+	if _test_mode or ProgressionManager.is_persistence_suspended() or DisplayServer.get_name() == "headless":
 		return
 	var payload := {
 		"preset_id": String(preset_id),
@@ -516,21 +518,16 @@ static func save_to_disk() -> void:
 		for s: Dictionary in custom_chains.get(cid, []):
 			arr.append({"move_id": String(s["move_id"]), "input": String(s["input"])})
 		payload["custom_chains"][String(cid)] = arr
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(payload, "  "))
-		f.close()
+	var err := SaveFileHelper.write_text_atomic(SAVE_PATH, JSON.stringify(payload, "  "))
+	if err != OK:
+		push_warning("CustomComboManager: failed to save %s (%s)" % [SAVE_PATH, error_string(err)])
 
 
 static func load_from_disk() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
-	if not (parsed is Dictionary):
+	var parsed := SaveFileHelper.load_json_dict(SAVE_PATH)
+	if parsed.is_empty():
 		return
 	var pid := StringName(parsed.get("preset_id", "default"))
 	if pid in PRESET_ORDER:

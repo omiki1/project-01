@@ -212,7 +212,28 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
+## Wave 5「踏羽」: a deflected Kite feather dart that ends its flight in-bounds
+## leaves a one-shot FeatherStep perch for the player via the arena spawner group.
+func _maybe_leave_feather_step() -> void:
+	if kind != Kind.FEATHER_DART or not reflected_by_player:
+		return
+	if not is_instance_valid(owner_enemy) or not (owner_enemy is ChapterBoss):
+		return
+	if (owner_enemy as ChapterBoss).kind != ChapterBoss.Kind.KITE:
+		return
+	var plane_y := global_position.y - depth_z
+	if plane_y > CombatArena.FLOOR_Y - 40.0:
+		return
+	if absf(global_position.x) > arena_half_width - 64.0:
+		return
+	for spawner: Node in get_tree().get_nodes_in_group("feather_step_spawner"):
+		if spawner != null and spawner.has_method("_spawn_feather_step_at"):
+			spawner.call("_spawn_feather_step_at", global_position, depth_z, owner_enemy)
+			break
+
+
 func _impact_and_free(spawn_sparks: bool) -> void:
+	_maybe_leave_feather_step()
 	if spawn_sparks and slash_vfx != null:
 		if reflected_by_player:
 			slash_vfx.spawn_sprite_fx(&"hit_burst_ring", global_position, 1, Vector2(1.4, 1.4), 0.0, 0.24, Color(0.45, 0.98, 1.0))

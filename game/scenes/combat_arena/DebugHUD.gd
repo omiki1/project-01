@@ -58,15 +58,15 @@ func _ready() -> void:
 	var buf_row := HBoxContainer.new()
 	vbox.add_child(buf_row)
 	_buffer_label = Label.new()
-	_buffer_label.text = "Input Buffer: 8f"
+	_buffer_label.text = "Input Buffer: %df" % SettingsManager.input_buffer_frames
 	_buffer_label.add_theme_font_size_override("font_size", 11)
 	buf_row.add_child(_buffer_label)
 
 	_buffer_slider = HSlider.new()
-	_buffer_slider.min_value = 4
-	_buffer_slider.max_value = 8
-	_buffer_slider.step = 1
-	_buffer_slider.value = 8
+	_buffer_slider.min_value = float(SettingsManager.INPUT_BUFFER_PRESETS.min())
+	_buffer_slider.max_value = float(SettingsManager.INPUT_BUFFER_PRESETS.max())
+	_buffer_slider.step = float(SettingsManager.INPUT_BUFFER_PRESETS[1] - SettingsManager.INPUT_BUFFER_PRESETS[0]) if SettingsManager.INPUT_BUFFER_PRESETS.size() > 1 else 1.0
+	_buffer_slider.value = SettingsManager.input_buffer_frames
 	_buffer_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_buffer_slider.value_changed.connect(_on_buffer_changed)
 	buf_row.add_child(_buffer_slider)
@@ -85,13 +85,35 @@ func _ready() -> void:
 func _sync_visibility() -> void:
 	if _panel != null:
 		_panel.visible = CombatDirector.show_debug_hud
+		if _panel.visible and _buffer_slider != null:
+			_buffer_slider.set_value_no_signal(SettingsManager.input_buffer_frames)
+			_buffer_label.text = "Input Buffer: %df" % SettingsManager.input_buffer_frames
 
 
 func _on_buffer_changed(val: float) -> void:
 	var frames := int(val)
-	_buffer_label.text = "Input Buffer: %df" % frames
+	SettingsManager.set_input_buffer_frames(frames)
+	_buffer_label.text = "Input Buffer: %df" % SettingsManager.input_buffer_frames
 	if player != null and player.input_buffer != null:
-		player.input_buffer.default_ttl_frames = frames
+		player.input_buffer.default_ttl_frames = SettingsManager.input_buffer_frames
+
+
+func _nearest_enemy() -> EnemyController:
+	if enemy_container == null or player == null:
+		return null
+	var best: EnemyController = null
+	var best_dist_sq := INF
+	for child: Node in enemy_container.get_children():
+		if not (child is EnemyController):
+			continue
+		var e := child as EnemyController
+		if e.state == EnemyController.State.DEAD:
+			continue
+		var d := player.global_position.distance_squared_to(e.global_position)
+		if d < best_dist_sq:
+			best_dist_sq = d
+			best = e
+	return best
 
 
 func _process(_delta: float) -> void:
@@ -103,27 +125,26 @@ func _process(_delta: float) -> void:
 		move_txt = "%s (%d/%df)" % [String(player.current_move.move_id), player.move_frame, player.current_move.total_frames()]
 
 	var target_txt := "无敌人"
-	if enemy_container != null and enemy_container.get_child_count() > 0:
-		var e := enemy_container.get_child(0) as EnemyController
-		if e != null:
-			var h_m := maxf(0.0, (DepthPlane.FLOOR_Y - DepthPlane.get_plane_y(e)) / ArenaGridOverlay.PIXELS_PER_METER)
-			target_txt = "%s | %s | HP:%d Poise:%d/%d\nJuggle:%d (%.2fx g) | Height:%.2fm | Z:%.0f" % [
-				e.get_archetype_label(),
-				e.get_state_name(),
-				e.runtime.hp,
-				e.runtime.poise,
-				e.runtime.max_poise,
-				e.runtime.juggle_points,
-				e.runtime.juggle_gravity_scale(),
-				h_m,
-				e.depth_z,
-			]
+	var e := _nearest_enemy()
+	if e != null:
+		var h_m := maxf(0.0, (DepthPlane.FLOOR_Y - DepthPlane.get_plane_y(e)) / ArenaGridOverlay.PIXELS_PER_METER)
+		target_txt = "%s | %s | HP:%d Poise:%d/%d\nJuggle:%d (%.2fx g) | Height:%.2fm | Z:%.0f" % [
+			e.get_archetype_label(),
+			e.get_state_name(),
+			e.runtime.hp,
+			e.runtime.poise,
+			e.runtime.max_poise,
+			e.runtime.juggle_points,
+			e.runtime.juggle_gravity_scale(),
+			h_m,
+			e.depth_z,
+		]
 
 	_telemetry_label.text = (
 		"Tick: #%d | Speed: %s | Hitbox(F1): %s\n"
 		+ "Player: %s | Ground:%s | Z:%.0f | AirDash:%d | Hitstop:%df\n"
 		+ "Move: %s | Buffer: %s\n"
-		+ "Target[0]: %s"
+		+ "Target(nearest): %s"
 	) % [
 		CombatDirector.physics_frame,
 		CombatDirector.current_debug_time_scale_label(),

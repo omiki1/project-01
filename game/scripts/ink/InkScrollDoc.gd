@@ -57,6 +57,11 @@ static func from_dict(data: Dictionary) -> InkScrollDoc:
 	var doc := InkScrollDoc.new()
 	if data.is_empty():
 		return doc
+	if data.has("schema_version"):
+		var raw_version: Variant = data["schema_version"]
+		if not (raw_version is int or raw_version is float) or int(raw_version) != SCHEMA_VERSION:
+			push_warning("InkScrollDoc: unsupported schema_version %s (expected %d); returning a fresh doc" % [str(raw_version), SCHEMA_VERSION])
+			return doc
 	doc.schema_version = int(data.get("schema_version", SCHEMA_VERSION))
 	doc.doc_id = String(data.get("doc_id", ""))
 	doc.seed = int(data.get("seed", 0))
@@ -66,7 +71,7 @@ static func from_dict(data: Dictionary) -> InkScrollDoc:
 	doc.victory = bool(data.get("victory", false))
 	doc.mode_id = int(data.get("mode_id", 0))
 	doc.gallery_key = String(data.get("gallery_key", ""))
-	doc.score = int(data.get("score", 0))
+	doc.score = clampi(int(data.get("score", 0)), 0, 100)
 	doc.grade = clampi(int(data.get("grade", 0)), 0, Grade.size() - 1) as Grade
 	doc.elapsed = float(data.get("elapsed", 0.0))
 	var raw_tally: Variant = data.get("tally", {})
@@ -77,5 +82,5 @@ static func from_dict(data: Dictionary) -> InkScrollDoc:
 		for raw_motif: Variant in raw_motifs:
 			if raw_motif is Dictionary:
 				doc.motifs.append(InkMotif.from_dict(raw_motif))
-	doc.gallery_rank = int(data.get("gallery_rank", 0))
+	doc.gallery_rank = maxi(0, int(data.get("gallery_rank", 0)))
 	return doc

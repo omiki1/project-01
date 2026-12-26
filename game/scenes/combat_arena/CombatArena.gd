@@ -36,6 +36,7 @@ var arena_grid: ArenaGridOverlay
 var world_bounds: Node2D
 var prop_container: Node2D
 var hazard_container: Node2D
+var feather_step_container: Node2D
 var projectile_container: Node2D
 var gate_container: Node2D
 var enemy_container: Node2D
@@ -79,6 +80,21 @@ var boss_rush_queue: Array[int] = []
 var boss_rush_index: int = 0
 var boss_rush_defeated: int = 0
 var boss_rush_transition_frames: int = 0
+# Moon-edict (Wave 7): `moon_rule` is the pending selection injected by
+# ArenaSession before a fresh boss rush; `_moon_rule_active` is the rule
+# captured for the current rush (kept across boss transitions and retries).
+var moon_rule: Dictionary = {}
+var _moon_rule_active: Dictionary = {}
+
+# Wave 5 三圣借势 (F2) state: feather-step perches, hammer-ignite settlement, moon eclipse.
+var _feather_steps: Array[FeatherStep] = []
+var _hammer_pending: Dictionary = {}
+var _hammer_settled: Dictionary = {}
+var _moon_clash_count: int = 0
+var _moon_eclipse_pending: bool = false
+var _moon_eclipse_done: bool = false
+var _moon_eclipse_active: bool = false
+var _moon_boss: ChapterBoss = null
 
 
 func _ready() -> void:
@@ -115,6 +131,11 @@ func _ready() -> void:
 	hazard_container.name = "HazardContainer"
 	add_child(hazard_container)
 
+	feather_step_container = Node2D.new()
+	feather_step_container.name = "FeatherStepContainer"
+	add_child(feather_step_container)
+	add_to_group("feather_step_spawner")
+
 	prop_container = Node2D.new()
 	prop_container.name = "PropContainer"
 	add_child(prop_container)
@@ -145,6 +166,7 @@ func _ready() -> void:
 	projectile_container.name = "ProjectileContainer"
 	add_child(projectile_container)
 	player.projectile_container = projectile_container
+	player.feather_step_container = feather_step_container
 	player.reset_to_spawn(PLAYER_SPAWN)
 
 	arrow_rain = ArrowRainController.new()
@@ -213,6 +235,7 @@ func _ready() -> void:
 	CombatDirector.player_burn_damaged.connect(_on_player_burn_damaged)
 	CombatDirector.player_damaged.connect(_on_player_damaged)
 	CombatDirector.blade_clashed.connect(_on_blade_clashed)
+	CombatDirector.borrow_moment_triggered.connect(_on_borrow_moment_triggered)
 	CombatDirector.hit_resolved.connect(_on_hit_resolved)
 	CombatDirector.item_used.connect(_on_item_used)
 
@@ -398,6 +421,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	var ke := event as InputEventKey
 	if not ke.pressed or ke.echo:
 		return
+	var debug_key := ke.keycode in [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5] or (ke.keycode >= KEY_1 and ke.keycode <= KEY_9)
+	if debug_key and not OS.is_debug_build():
+		return
 	match ke.keycode:
 		KEY_TAB, KEY_H:
 			CombatDirector.toggle_combo_guide()
@@ -409,7 +435,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			CombatDirector.cycle_time_scale()
 		KEY_F4:
 			CombatDirector.request_single_step()
-		KEY_F5, KEY_R:
+		KEY_F5:
 			reset_arena()
 		KEY_1:
 			spawn_wave(1)
@@ -445,9 +471,11 @@ func _process(delta: float) -> void:
 			_spawn_chapter_wave(_room_wave_index)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if CombatDirector.is_paused_for_step() and CombatDirector.single_step_requested:
 		call_deferred("_clear_step_flag")
+
+	_tick_moon_eclipse(delta)
 
 	if boss_rush_active and boss_rush_transition_frames > 0:
 		boss_rush_transition_frames -= 1
@@ -531,6 +559,16 @@ func _on_slam_impacted(slammed_enemy: Node, impact_pos: Vector2) -> void:
 
 
 func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
+	# Wave 5「引锤」: a hammer-smashed prop was pre-registered in _hammer_pending
+	# before take_hit(), because prop_shattered fires synchronously inside it.
+	var borrow_boss: ChapterBoss = null
+	if prop != null and _hammer_pending.has(prop.get_instance_id()):
+		var pending_boss: Variant = _hammer_pending[prop.get_instance_id()]
+		_hammer_pending.erase(prop.get_instance_id())
+		if pending_boss is ChapterBoss and is_instance_valid(pending_boss):
+			var pb := pending_boss as ChapterBoss
+			if pb.state != EnemyController.State.DEAD and pb.get_parent() == enemy_container:
+				borrow_boss = pb
 	var kind := BreakableProp.PropKind.LANTERN_PILLAR
 	var prop_z := DepthPlane.get_depth_z(prop)
 	if prop is BreakableProp:
@@ -538,7 +576,13 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 
 	match kind:
 		BreakableProp.PropKind.OIL_BRAZIER:
-			_spawn_fire(impact_pos.x, HazardZone.Allegiance.NEUTRAL, prop_z)
+			if borrow_boss != null:
+				_spawn_fire(impact_pos.x, HazardZone.Allegiance.NEUTRAL, prop_z, 220.0, 240, 10)
+				borrow_boss.apply_borrow_poise_damage(18)
+				CombatDirector.borrow_moment_triggered.emit(player, borrow_boss, &"hammer_ignite", impact_pos)
+				CombatDirector.wave_status_changed.emit("引锤 · 爆燃", "重锤借火油削韧，火中再站 4 秒续燃", Color("ffa65c"))
+			else:
+				_spawn_fire(impact_pos.x, HazardZone.Allegiance.NEUTRAL, prop_z)
 			_grant_prop_drop(&"item_oil_gourd", impact_pos)
 			CombatDirector.camera_impulse_requested.emit(0.32, 0.02, 0.0, Vector2.ZERO)
 			if floating_text != null:
@@ -582,6 +626,11 @@ func _on_prop_shattered(prop: Node, impact_pos: Vector2, hit_dir: int) -> void:
 				_seal_bump(&"pillar_break", 1)
 			if floating_text != null:
 				floating_text.spawn_text("破柱震荡! +28破韧", enemy.global_position + Vector2(0.0, -178.0), Vector2(0.0, -54.0), Color(1.0, 0.84, 0.34), 17, 0.80, true)
+	# Wave 5「引锤」lantern branch: keep the +28 burst above, add a guaranteed chip.
+	if borrow_boss != null:
+		borrow_boss.apply_borrow_poise_damage(12)
+		CombatDirector.borrow_moment_triggered.emit(player, borrow_boss, &"hammer_ignite", impact_pos)
+		CombatDirector.wave_status_changed.emit("引锤 · 借势", "重锤借灯柱震荡削韧", Color("ffa65c"))
 
 
 func _grant_prop_drop(item_id: StringName, world_pos: Vector2) -> void:
@@ -657,7 +706,18 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 		return
 	var b := boss as ChapterBoss
 	var zone_z := b.get_hazard_zone_depth_z() if kind in [&"magma", &"judgement"] else b.depth_z
-	if kind == &"hammer_scorch" or kind == &"charge_trail":
+	if kind == &"charge_trail":
+		for p: Vector2 in positions:
+			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, zone_z)
+			if slash_vfx != null:
+				slash_vfx.spawn_slam_pillar(p)
+		return
+	if kind == &"hammer_scorch":
+		# Wave 5「引锤」: hammer_scorch is only emitted on HAMMER active frame 1.
+		# If the hammer rect catches an unbroken brazier/lantern, the synchronous
+		# prop_shattered (borrow fire + chip) replaces the enemy scorch fire.
+		if _try_hammer_ignite(b):
+			return
 		for p: Vector2 in positions:
 			_spawn_fire(clampf(p.x, -_current_half_width + 90.0, _current_half_width - 90.0), HazardZone.Allegiance.ENEMY, zone_z)
 			if slash_vfx != null:
@@ -694,6 +754,124 @@ func _on_boss_hazard_pillar_requested(boss: Node, positions: Array, kind: String
 				var hit_dir := 1 if player.global_position.x >= p.x else -1
 				player.receive_hit(eff, hit_dir)
 				hit_triggered = true
+
+
+## Wave 5「引锤」prop check for a HAMMER active-frame-1 strike. Returns true when
+## at least one brazier/lantern shattered as borrow fire (enemy scorch suppressed).
+func _try_hammer_ignite(boss: ChapterBoss) -> bool:
+	if boss.state == EnemyController.State.DEAD or boss.move != ChapterBoss.Move.HAMMER:
+		return false
+	var hammer_rect := boss.get_upcoming_attack_rect()
+	var facing := boss.runtime.facing
+	var ignited := false
+	for child: Node in prop_container.get_children():
+		if not (child is BreakableProp):
+			continue
+		var prop := child as BreakableProp
+		if prop.broken or not prop.is_destructible():
+			continue
+		if prop.prop_kind not in [BreakableProp.PropKind.OIL_BRAZIER, BreakableProp.PropKind.LANTERN_PILLAR]:
+			continue
+		if not DepthPlane.rects_hit_25d(hammer_rect, boss.depth_z, prop.get_world_rect(), prop.depth_z, DepthPlane.Z_PROP_BAND):
+			continue
+		var settle_key := "%d:%d" % [boss.runtime.active_attack_instance_id, prop.get_instance_id()]
+		if _hammer_settled.has(settle_key):
+			continue
+		_hammer_settled[settle_key] = true
+		_hammer_pending[prop.get_instance_id()] = boss
+		var shattered := prop.take_hit(2, facing)
+		if not shattered:
+			_hammer_pending.erase(prop.get_instance_id())
+		else:
+			ignited = true
+	return ignited
+
+
+## Wave 5「踏羽」spawner (called by Projectile via the feather_step_spawner group).
+## Caps living perches at 6 with FIFO eviction of the oldest.
+func _spawn_feather_step_at(world_pos: Vector2, step_z: float, source_boss: Node) -> void:
+	if feather_step_container == null:
+		return
+	_prune_feather_steps()
+	while _feather_steps.size() >= 6:
+		var oldest: FeatherStep = _feather_steps.pop_front()
+		if is_instance_valid(oldest):
+			(oldest as FeatherStep).consume()
+	var step := FeatherStep.new()
+	step.depth_z = DepthPlane.clamp_z(step_z)
+	step.position = Vector2(world_pos.x, world_pos.y)
+	step.source_boss = source_boss
+	feather_step_container.add_child(step)
+	_feather_steps.append(step)
+
+
+func _prune_feather_steps() -> void:
+	var alive: Array[FeatherStep] = []
+	for step in _feather_steps:
+		if is_instance_valid(step) and not step.consumed and not step.is_queued_for_deletion():
+			alive.append(step)
+	_feather_steps = alive
+
+
+func _clear_borrow_state() -> void:
+	_clear_container(feather_step_container)
+	_feather_steps.clear()
+	_hammer_pending.clear()
+	_hammer_settled.clear()
+	_moon_clash_count = 0
+	_moon_eclipse_pending = false
+	_moon_eclipse_done = false
+	_moon_eclipse_active = false
+	_moon_boss = null
+	if arena_grid != null:
+		arena_grid.moon_eclipse_amount = 0.0
+
+
+## Wave 5「描月」: retry a pending eclipse each physics frame until it can land
+## (boss alive, in-container, not invulnerable), then drive the overlay moon.
+func _tick_moon_eclipse(_delta: float) -> void:
+	if _moon_eclipse_pending:
+		_try_settle_moon_eclipse()
+	var target := 0.0
+	if _moon_eclipse_active:
+		if is_instance_valid(_moon_boss) and _moon_boss.get_parent() == enemy_container \
+			and _moon_boss.state != EnemyController.State.DEAD \
+			and _moon_boss.runtime.poise_broken_frames > 0:
+			target = 1.0
+		else:
+			_moon_eclipse_active = false
+	if arena_grid != null:
+		var current := arena_grid.moon_eclipse_amount
+		var next_amount := move_toward(current, target, 1.0 / 30.0)
+		if not is_equal_approx(next_amount, current):
+			arena_grid.moon_eclipse_amount = next_amount
+			arena_grid.queue_redraw()
+
+
+func _try_settle_moon_eclipse() -> void:
+	if not is_instance_valid(_moon_boss) or _moon_boss.get_parent() != enemy_container \
+		or _moon_boss.kind != ChapterBoss.Kind.SWORDMASTER \
+		or _moon_boss.state == EnemyController.State.DEAD:
+		_moon_eclipse_pending = false
+		_moon_boss = null
+		return
+	if _moon_boss.runtime.invuln_frames > 0:
+		return
+	if _moon_boss.apply_force_poise_break():
+		_moon_eclipse_pending = false
+		_moon_eclipse_done = true
+		_moon_eclipse_active = true
+		CombatDirector.borrow_moment_triggered.emit(player, _moon_boss, &"moon_eclipse", _moon_boss.global_position)
+		CombatDirector.wave_status_changed.emit("描月 · 月蚀", "三度拼刀引月蚀，破防窗已开", Color("ff617a"))
+		if floating_text != null:
+			floating_text.spawn_text("月蚀破防!", _moon_boss.global_position + Vector2(0.0, -150.0), Vector2(0.0, -52.0), Color("ff617a"), 19, 0.9, true)
+
+
+func _on_borrow_moment_triggered(_player: Node, _boss: Node, borrow_kind: StringName, world_pos: Vector2) -> void:
+	if borrow_kind != &"feather_step":
+		return
+	if floating_text != null:
+		floating_text.spawn_text("踏羽!", world_pos + Vector2(0.0, -120.0), Vector2(0.0, -52.0), Color("88eeff"), 17, 0.75, true)
 
 
 func _shatter_boss_minions(boss_col: Color) -> void:
@@ -867,6 +1045,8 @@ func _handle_boss_rush_defeat(enemy: Node, pos: Vector2) -> void:
 
 
 func start_chapter_campaign(room_idx: int = 0) -> void:
+	if trial_active:
+		return
 	_current_wave = 9
 	_gauntlet_active = false
 	_gauntlet_transition_sec = 0.0
@@ -905,7 +1085,9 @@ func stop_trial() -> void:
 
 
 func load_chapter_room(room_idx: int, preserve_hp: bool = true, room_override: CombatRoomData = null) -> void:
+	CombatDirector.end_slowmo()
 	var clamped_idx := clampi(room_idx, 0, maxi(0, chapter_rooms.size() - 1))
+	_clear_moon_state()
 	boss_rush_active = false
 	boss_rush_transition_frames = 0
 	boss_rush_queue.clear()
@@ -928,6 +1110,7 @@ func load_chapter_room(room_idx: int, preserve_hp: bool = true, room_override: C
 	_clear_enemies()
 	_clear_container(projectile_container)
 	_clear_container(hazard_container)
+	_clear_borrow_state()
 	if arrow_rain != null:
 		arrow_rain.arena_half_width = current_room.half_width
 		arrow_rain.reset_room_stats()
@@ -967,6 +1150,7 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 	_current_wave_player_damage = 0
 	_clear_enemies()
 	_clear_container(projectile_container)
+	_clear_borrow_state()
 	var w: Dictionary = current_room.waves[wave_idx]
 	if w.has("boss"):
 		_start_duel(w.boss as ChapterBoss.Kind)
@@ -996,6 +1180,8 @@ func _spawn_chapter_wave(wave_idx: int) -> void:
 
 
 func _ensure_default_arena_layout() -> void:
+	if (trial_active or chapter_active) and session != null and session.is_fighting():
+		return
 	chapter_active = false
 	trial_active = false
 	current_trial_id = &""
@@ -1018,6 +1204,7 @@ func _ensure_default_arena_layout() -> void:
 	_room_transition_sent = false
 	_clear_container(gate_container)
 	_clear_container(hazard_container)
+	_clear_borrow_state()
 	_clear_container(projectile_container)
 	left_gate = null
 	right_gate = null
@@ -1031,6 +1218,8 @@ func _ensure_default_arena_layout() -> void:
 
 
 func start_combat_gauntlet() -> void:
+	if trial_active or chapter_active:
+		return
 	_ensure_default_arena_layout()
 	_current_wave = 5
 	_gauntlet_active = true
@@ -1082,6 +1271,10 @@ func _clear_enemies() -> void:
 
 
 func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
+	if trial_active:
+		return
+	if chapter_active and wave_id != 9:
+		return
 	if wave_id == 9:
 		start_chapter_campaign(0)
 		return
@@ -1089,11 +1282,13 @@ func spawn_wave(wave_id: int, update_bgm: bool = true) -> void:
 		start_boss_rush(wave_id)
 		return
 	_gauntlet_active = false
+	_clear_moon_state()
 	if chapter_active or boss_rush_active or _current_half_width != ARENA_HALF_WIDTH or _current_wave in [7, 8, 9, 10, 11, 12, 13]:
 		_ensure_default_arena_layout()
 	else:
 		_clear_container(projectile_container)
 		_clear_container(hazard_container)
+		_clear_borrow_state()
 		_reset_breakable_props()
 	_current_wave = wave_id
 	_gauntlet_transition_sec = 0.0
@@ -1156,7 +1351,38 @@ func _boss_rush_queue_for_mode(mode: int) -> Array[int]:
 	return queue
 
 
+func _clear_moon_state() -> void:
+	moon_rule = {}
+	_moon_rule_active = {}
+
+
+func active_moon_id() -> StringName:
+	var rule := _applied_moon_rule()
+	return StringName(rule.get("id", &"")) if not rule.is_empty() else &""
+
+
+func active_moon_rule() -> Dictionary:
+	return _applied_moon_rule().duplicate(true)
+
+
+func _applied_moon_rule() -> Dictionary:
+	if _moon_rule_active.is_empty():
+		return {}
+	if StringName(_moon_rule_active.get("id", &"")) == &"":
+		return {}
+	return _moon_rule_active
+
+
+func _moon_heal_between() -> int:
+	var rule := _applied_moon_rule()
+	if rule.is_empty():
+		return BOSS_RUSH_HEAL_BETWEEN
+	return maxi(0, int(rule.get("heal_between_hp", BOSS_RUSH_HEAL_BETWEEN)))
+
+
 func start_boss_rush(mode: int = BOSS_RUSH_MODE) -> void:
+	if (trial_active or chapter_active) and session != null and session.is_fighting():
+		return
 	var resolved_mode := clampi(mode, BOSS_RUSH_MODE, BOSS_RUSH_SOLO_MODE_BASE + BOSS_RUSH_ORDER.size() - 1)
 	_current_wave = resolved_mode
 	_gauntlet_active = false
@@ -1167,8 +1393,10 @@ func start_boss_rush(mode: int = BOSS_RUSH_MODE) -> void:
 	boss_rush_index = 0
 	boss_rush_defeated = 0
 	boss_rush_transition_frames = 0
+	# Moon edicts dress only the three-saint rush (queue > 1), never solo duels.
+	_moon_rule_active = moon_rule.duplicate(true) if boss_rush_queue.size() > 1 else {}
 	player.reset_to_spawn(PLAYER_SPAWN)
-	player.ultimate_gauge = 100.0
+	player.ultimate_gauge = clampf(float(_moon_rule_active.get("ult_gauge_start", 100.0)), 0.0, 100.0)
 	camera_rig.snap_to_target()
 	_begin_boss_rush_duel(0, false)
 
@@ -1179,10 +1407,11 @@ func _begin_boss_rush_duel(index: int, heal_between: bool = false) -> void:
 	boss_rush_index = clampi(index, 0, boss_rush_queue.size() - 1)
 	_clear_enemies()
 	_clear_container(hazard_container)
+	_clear_borrow_state()
 	_clear_container(projectile_container)
 	if heal_between:
 		var before_hp := player.runtime.hp
-		player.runtime.hp = mini(player.runtime.max_hp, before_hp + BOSS_RUSH_HEAL_BETWEEN)
+		player.runtime.hp = mini(player.runtime.max_hp, before_hp + _moon_heal_between())
 		if player.runtime.hp > before_hp:
 			CombatDirector.player_healed.emit(player.runtime.hp - before_hp, player.global_position)
 		player.set_depth_z(0.0)
@@ -1204,6 +1433,7 @@ func retry_boss_rush(boss_index: int, hp: int, ultimate_gauge: float = 100.0) ->
 	floating_text.clear_all()
 	_clear_container(projectile_container)
 	_clear_container(hazard_container)
+	_clear_borrow_state()
 	_ensure_default_arena_layout()
 	_current_wave = mode
 	boss_rush_active = true
@@ -1242,6 +1472,7 @@ func _boss_rush_props(id: ChapterBoss.Kind) -> Array[Dictionary]:
 func _start_duel(id: ChapterBoss.Kind) -> void:
 	CombatDirector.end_slowmo()
 	_clear_container(hazard_container)
+	_clear_borrow_state()
 	var duel_props: Array[Dictionary] = []
 	if boss_rush_active:
 		duel_props = _boss_rush_props(id)
@@ -1261,19 +1492,47 @@ func _start_duel(id: ChapterBoss.Kind) -> void:
 	_spawn_enemy(type, pos, boss)
 	var rush_tier := boss_rush_index if (boss_rush_active and boss_rush_queue.size() > 1) else -1
 	boss.configure_duel(id, rush_tier)
+	# Moon edict applies only inside the three-saint rush (wave 10): scale the
+	# freshly configured pools generically and hand tempo/telegraph/summons
+	# hooks to the boss. Solo duels and chapter bosses keep the baseline.
+	var applied_moon: Dictionary = {}
+	if boss_rush_active and boss_rush_queue.size() > 1:
+		applied_moon = _applied_moon_rule()
+	if not applied_moon.is_empty():
+		boss.configure_moon(applied_moon)
+		var hp_mult := float(applied_moon.get("hp_mult", 1.0))
+		var poise_mult := float(applied_moon.get("poise_mult", 1.0))
+		if not is_equal_approx(hp_mult, 1.0):
+			boss.runtime.max_hp = maxi(1, int(round(float(boss.runtime.max_hp) * hp_mult)))
+			boss.runtime.hp = boss.runtime.max_hp
+		if not is_equal_approx(poise_mult, 1.0):
+			boss.runtime.max_poise = maxi(1, int(round(float(boss.runtime.max_poise) * poise_mult)))
+			boss.runtime.poise = boss.runtime.max_poise
 	boss.crimson_phase_started.connect(_on_crimson_phase)
 	combat_hud.boss = boss
 	camera_rig.duel_target = boss
-	CombatDirector.wave_status_changed.emit(ChapterBoss.NAMES[id], ChapterBoss.HINTS[id], ChapterBoss.COLORS[id])
+	var duel_sub: String = String(ChapterBoss.HINTS[id])
+	if not applied_moon.is_empty():
+		duel_sub = "%s · 月令「%s」" % [duel_sub, String(applied_moon.get("title", "月令"))]
+	CombatDirector.wave_status_changed.emit(ChapterBoss.NAMES[id], duel_sub, ChapterBoss.COLORS[id])
 	if boss_rush_active:
 		if bgm_player != null:
-			bgm_player.play_for_boss_rush(int(id))
+			if not applied_moon.is_empty():
+				# Manual track override is respected inside play_track itself.
+				bgm_player.play_track(StringName(applied_moon.get("bgm_track", &"")))
+			else:
+				bgm_player.play_for_boss_rush(int(id))
 		boss_rush_started.emit(boss_rush_index, boss_rush_queue.size())
 	else:
 		chapter_boss_started.emit(_room_wave_index)
 
 
 func _on_crimson_phase() -> void:
+	# Wave 5「描月」: new phase re-arms counting; a pending eclipse is forfeit.
+	# Visuals keep the current boss ref so the moon fades as the break window closes.
+	_moon_clash_count = 0
+	_moon_eclipse_pending = false
+	_moon_eclipse_done = false
 	for prop: BreakableProp in prop_container.get_children():
 		if prop.prop_kind == BreakableProp.PropKind.LANTERN_PILLAR:
 			prop.take_hit(prop.hp, -1 if prop.position.x > 0 else 1)
@@ -1282,10 +1541,13 @@ func _on_crimson_phase() -> void:
 	CombatDirector.wave_status_changed.emit("绯月 · 断潮", "跃上高台避开横斩，引剑圣入火削韧", Color("ff7080"))
 
 
-func _spawn_fire(x: float, allegiance: int, z: float = 0.0) -> void:
+func _spawn_fire(x: float, allegiance: int, z: float = 0.0, width: float = 156.0, duration_frames: int = 210, burn_poise: int = 6) -> void:
 	if allegiance not in [HazardZone.Allegiance.PLAYER, HazardZone.Allegiance.NEUTRAL, HazardZone.Allegiance.ENEMY]:
 		return
 	var hz := HazardZone.new()
+	hz.zone_width = width
+	hz.duration_frames = duration_frames
+	hz.burn_poise = burn_poise
 	hz.depth_z = DepthPlane.clamp_z(z)
 	hz.position = Vector2(x, FLOOR_Y + hz.depth_z)
 	hz.allegiance = allegiance
@@ -1293,7 +1555,7 @@ func _spawn_fire(x: float, allegiance: int, z: float = 0.0) -> void:
 	hz.enemy_container = enemy_container
 	hz.floating_text = floating_text
 	hazard_container.add_child(hz)
-	CombatDirector.hazard_zone_spawned.emit(hz.global_position, hz.zone_width, 3.5)
+	CombatDirector.hazard_zone_spawned.emit(hz.global_position, hz.zone_width, float(duration_frames) / 60.0)
 
 
 func retry_chapter(room_index: int, boss_wave: int, hp: int) -> void:
@@ -1399,9 +1661,19 @@ func _on_item_used(_actor: Node, _item_id: StringName, _remaining: int) -> void:
 		_room_items_used += 1
 
 
-func _on_blade_clashed(_who: Node, _enemy: Node, _world_pos: Vector2) -> void:
+func _on_blade_clashed(_who: Node, enemy: Node, _world_pos: Vector2) -> void:
 	if chapter_active or trial_active:
 		_seal_bump(&"blade_clash", 1)
+	# Wave 5「描月」: count only deduplicated clashes vs a living Swordmaster boss
+	# (the signal already gated heavy-attack / range / HitRegistry dedupe).
+	if enemy is ChapterBoss:
+		var b := enemy as ChapterBoss
+		if b.kind == ChapterBoss.Kind.SWORDMASTER and b.state != EnemyController.State.DEAD \
+			and b.get_parent() == enemy_container and not _moon_eclipse_done and not _moon_eclipse_pending:
+			_moon_boss = b
+			_moon_clash_count += 1
+			if _moon_clash_count >= 3:
+				_moon_eclipse_pending = true
 
 
 func _on_hit_resolved(attacker: Node, target: Node, _effect: HitEffectData, move_id: StringName) -> void:
@@ -1495,6 +1767,7 @@ func reset_arena(wave_id: int = 0, update_bgm: bool = true) -> void:
 	floating_text.clear_all()
 	_clear_container(projectile_container)
 	_clear_container(hazard_container)
+	_clear_borrow_state()
 	if _current_wave == 9:
 		start_chapter_campaign(0)
 	elif _current_wave == 5:

@@ -9,6 +9,7 @@ var menu := ArenaMenu.new()
 var wave := 1
 var _scroll_origin := Page.TITLE
 var _scroll_index := 0
+var _page_back_stack: Array = []
 var _transition := 0.0
 var _destination := Page.TITLE
 var _stick_held := false
@@ -24,6 +25,7 @@ var _boss_rush_checkpoint := {}
 var _retry_boss_rush := false
 var _ink: InkRecorder
 var _sealed_scroll: InkScrollDoc = null
+var _exporting: bool = false
 var _maps_origin_page: int = Page.TITLE
 var _maps_origin_index: int = 5
 var _trial_active: bool = false
@@ -32,6 +34,12 @@ var _pending_trial_id: StringName = &""
 var _trial_boot_pending: bool = false
 var _trial_snapshot: Dictionary = {}
 var _trial_select_last_index: int = 0
+var _ink_gallery_last_bucket: int = 0
+# Moon-edict selection (Wave 7): _moon_id is the menu selection (&"" = none,
+# MoonLibrary.DAILY_ID = daily auto, otherwise a concrete edict id);
+# _run_moon_id is the resolved edict actually carried by the current rush.
+var _moon_id: StringName = &""
+var _run_moon_id: StringName = &""
 
 
 func _ready() -> void:
@@ -65,6 +73,20 @@ func _exit_tree() -> void:
 	CombatDirector.reset_arena_state()
 
 
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		return
+	if not is_fighting() or get_tree().paused or menu.page == Page.PAUSE:
+		return
+	_clear_player_input_buffer()
+	_open(Page.PAUSE)
+
+
+func _clear_player_input_buffer() -> void:
+	if arena != null and arena.player != null and arena.player.input_buffer != null:
+		arena.player.input_buffer.clear()
+
+
 func is_fighting() -> bool:
 	return menu.page == Page.BATTLE and _transition <= 0.0
 
@@ -72,15 +94,23 @@ func is_fighting() -> bool:
 func _open(page: int, index := 0) -> void:
 	_right_click = false
 	_stick_held = false
+	if page not in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
+		_page_back_stack.clear()
+	if page not in [Page.BATTLE, Page.FINISH]:
+		_clear_player_input_buffer()
 	get_tree().paused = page not in [Page.BATTLE, Page.FINISH] or _transition > 0
 	if page == Page.BATTLE:
 		arena.player.ignore_menu_press = true
 		arena.player.sync_keystone_resources()
 	arena.get_node("HUDLayer").visible = page == Page.BATTLE
+	menu.moon_selection = _moon_id
 	menu.open(page, index, wave)
 	if _trial_active:
-		if page == Page.PAUSE and menu.options.size() > 3:
-			menu.options[3][0] = "重试此帖"
+		if page == Page.PAUSE:
+			for opt in menu.options:
+				if opt is Array and opt.size() >= 2 and opt[1] == "retry":
+					opt[0] = "重试此帖"
+					break
 		elif page == Page.RESULT:
 			menu.options = [["重试此帖", "trial_retry"], ["返回选帖", "trial_select"], ["返回主菜单", "title"]]
 			menu.selected = clampi(index, 0, 2)
@@ -88,7 +118,7 @@ func _open(page: int, index := 0) -> void:
 	else:
 		menu.trial_id_view = &""
 	if arena.bgm_player != null:
-		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP, Page.SETTINGS])
+		arena.bgm_player.set_muffled(page in [Page.PAUSE, Page.SCROLL, Page.WORKSHOP, Page.SETTINGS, Page.INK_GALLERY])
 		# Only route Title BGM when returning to Main Menu (and never hijack a manually selected track,
 		# and never cut/restart BGM on Result/Retry!).
 		if page == Page.TITLE and not arena.bgm_player.manual_override:
@@ -96,6 +126,7 @@ func _open(page: int, index := 0) -> void:
 
 
 func _change(page: int, mode := 0) -> void:
+	CombatDirector.end_slowmo()
 	_retry_checkpoint = page == Page.BATTLE and mode == 0 and wave == 9 and menu.outcome != "胜利" and not _checkpoint.is_empty()
 	_retry_boss_rush = page == Page.BATTLE and mode == 0 and wave >= 10 and wave <= 13 and menu.outcome != "胜利" and not _boss_rush_checkpoint.is_empty()
 	if mode > 0:
@@ -198,7 +229,7 @@ func _swap_scene() -> void:
 
 
 func _process(delta: float) -> void:
-	var dt := delta / maxf(0.01, Engine.time_scale)
+	var dt := delta / maxf(0.05, Engine.time_scale)
 	if _transition > 0.0:
 		var before := _transition
 		_transition = maxf(0, _transition - dt)
@@ -410,26 +441,51 @@ func _scroll_context_for_result() -> Dictionary:
 		"mode_id": wave,
 		"gallery_key": gallery_key,
 		"elapsed": menu.elapsed,
+		# Wave 7: only wave 10 carries an edict; InkComposer reads this solely
+		# for moon rushes, leaving every other scroll byte-identical.
+		"moon_id": String(_run_moon_id) if wave == 10 else "",
 	}
 
 
-func _export_ink_scroll() -> void:
-	if menu.ink_doc == null:
-		menu.ink_note = "暂无可导出的墨卷"
+func _export_ink_scroll(explicit_doc: InkScrollDoc = null) -> void:
+	if _exporting:
+		return
+	var from_gallery := menu.page == Page.INK_GALLERY
+	var doc := explicit_doc
+	if doc == null:
+		doc = menu.gallery_doc if from_gallery else menu.ink_doc
+	if doc == null:
+		if from_gallery:
+			menu.gallery_note = "暂无可导出的墨卷"
+		else:
+			menu.ink_note = "暂无可导出的墨卷"
 		menu.queue_redraw()
 		return
-	var doc := menu.ink_doc
 	var prefix := doc.gallery_key if not doc.gallery_key.is_empty() else "practice"
 	var path := "user://ink_scrolls/exports/%s_%s.png" % [prefix, doc.doc_id]
-	menu.ink_note = "正在晕染墨卷…"
+	if from_gallery:
+		menu.gallery_note = "正在晕染墨卷…"
+	else:
+		menu.ink_note = "正在晕染墨卷…"
 	menu.queue_redraw()
+	_exporting = true
 	var result: Dictionary = await InkExporter.export_png(arena, doc, path)
-	if menu.ink_doc != doc:
+	_exporting = false
+	var current_doc := menu.gallery_doc if from_gallery else menu.ink_doc
+	if current_doc != doc:
 		return
 	if bool(result.get("ok", false)):
-		menu.ink_note = "已导出 PNG · %s" % path.get_file()
+		var done_note := "已导出 PNG · %s" % ProjectSettings.globalize_path(path)
+		if from_gallery:
+			menu.gallery_note = done_note
+		else:
+			menu.ink_note = done_note
 	else:
-		menu.ink_note = "导出未完成 · %s" % String(result.get("error", "unknown"))
+		var fail_note := "导出未完成 · %s" % String(result.get("error", "unknown"))
+		if from_gallery:
+			menu.gallery_note = fail_note
+		else:
+			menu.ink_note = fail_note
 	menu.queue_redraw()
 
 
@@ -472,21 +528,28 @@ func _tick_finish(dt: float) -> void:
 		_change(Page.RESULT)
 
 
+func _push_back_target() -> void:
+	_page_back_stack.append([menu.page, menu.selected])
+	if menu.page not in [Page.SCROLL, Page.WORKSHOP, Page.SETTINGS]:
+		_scroll_origin = menu.page
+		_scroll_index = menu.selected
+
+
 func _scroll() -> void:
 	if menu.page == Page.SCROLL:
 		_back()
 		return
-	_scroll_origin = menu.page
-	_scroll_index = menu.selected
+	_push_back_target()
 	_open(Page.SCROLL)
 
 
 func _workshop() -> void:
+	if _trial_active:
+		return
 	if menu.page == Page.WORKSHOP:
 		_back()
 		return
-	_scroll_origin = menu.page
-	_scroll_index = menu.selected
+	_push_back_target()
 	menu.ws_tab = 0
 	menu.ws_row = 0
 	menu.ws_col = 0
@@ -497,8 +560,7 @@ func _settings() -> void:
 	if menu.page == Page.SETTINGS:
 		_back()
 		return
-	_scroll_origin = menu.page
-	_scroll_index = menu.selected
+	_push_back_target()
 	menu.settings_tab = 0
 	menu.settings_row = 0
 	menu.settings_capturing_action = &""
@@ -532,10 +594,96 @@ func _handle_map_select_key(key: Key) -> void:
 		_confirm_map_selection()
 
 
+func _handle_ink_gallery_key(key: Key) -> void:
+	if key in [KEY_ESCAPE, KEY_BACKSPACE]:
+		_back()
+	elif key in [KEY_UP, KEY_W]:
+		menu.gallery_step_bucket(-1)
+	elif key in [KEY_DOWN, KEY_S]:
+		menu.gallery_step_bucket(1)
+	elif key in [KEY_LEFT, KEY_A]:
+		menu.gallery_step_entry(-1)
+	elif key in [KEY_RIGHT, KEY_D]:
+		menu.gallery_step_entry(1)
+	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_J]:
+		_gallery_share_current()
+	elif key == KEY_K:
+		_gallery_verify_clipboard()
+	elif key == KEY_P:
+		_export_ink_scroll()
+	menu.queue_redraw()
+
+
+func _gallery_share_current() -> void:
+	if menu.gallery_doc == null:
+		if menu.gallery_bucket_key() == InkShareCode.PRACTICE_KEY:
+			menu.gallery_note = "自由演武不入藏 · 无卷可分享"
+		else:
+			menu.gallery_note = "暂无藏卷可分享"
+		menu.queue_redraw()
+		return
+	var rank := menu.gallery_index + 1
+	var enc := InkShareCode.encode(menu.gallery_doc, rank)
+	if not bool(enc.get("ok", false)):
+		menu.gallery_note = "分享码生成失败（%s）· 摘要码不含卷面" % String(enc.get("error", "corrupt"))
+	else:
+		var code := String(enc.get("code", ""))
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(code)
+		menu.gallery_note = "%s · 摘要码不含卷面 · 本机已收藏 第 %d 席" % [InkShareCode.format_code(code), rank]
+	menu.queue_redraw()
+
+
+func _gallery_verify_clipboard() -> void:
+	if DisplayServer.get_name() == "headless":
+		menu.gallery_note = "剪贴板不可用 · 摘要码不含卷面"
+		menu.queue_redraw()
+		return
+	var text := DisplayServer.clipboard_get()
+	if text.strip_edges().is_empty():
+		menu.gallery_note = "剪贴板为空 · 无可验摘要码"
+		menu.queue_redraw()
+		return
+	var decoded := InkShareCode.decode(text)
+	if not bool(decoded.get("ok", false)):
+		menu.gallery_note = "验码失败（%s）· 摘要码不含卷面" % String(decoded.get("error", "corrupt"))
+		menu.queue_redraw()
+		return
+	var bucket_idx := InkShareCode.bucket_index_of(String(decoded.get("bucket_key", "")))
+	if bucket_idx < 0:
+		menu.gallery_note = "验码失败（unknown_bucket）· 摘要码不含卷面"
+		menu.queue_redraw()
+		return
+	menu.gallery_bucket = bucket_idx
+	menu.load_gallery_bucket()
+	var seed := int(decoded.get("seed", 0))
+	var suffix := "-%08x" % seed
+	var found := -1
+	for i in range(menu.gallery_docs.size()):
+		var cand := menu.gallery_docs[i] as InkScrollDoc
+		if cand != null and (cand.seed == seed or cand.doc_id.ends_with(suffix)):
+			found = i
+			break
+	var grade_label := String(InkScrollDoc.GRADE_LABELS[clampi(int(decoded.get("grade", 0)), 0, 3)])
+	var elapsed_sec := int(decoded.get("elapsed_sec", 0))
+	var summary := "摘要码 · %s · 卷分 %d %s · 用时 %02d:%02d" % [menu.gallery_bucket_label(), int(decoded.get("score", 0)), grade_label, elapsed_sec / 60, elapsed_sec % 60]
+	if found >= 0:
+		menu.gallery_index = found
+		menu._apply_gallery_current()
+		menu.gallery_note = "%s · 本机已收藏 第 %d 席" % [summary, found + 1]
+	else:
+		menu.gallery_note = "%s · 本机未收藏此卷" % summary
+	menu.queue_redraw()
+
+
 func _back() -> void:
 	match menu.page:
 		Page.SCROLL, Page.WORKSHOP, Page.SETTINGS:
-			_open(_scroll_origin, _scroll_index)
+			if _page_back_stack.is_empty():
+				_open(_scroll_origin, _scroll_index)
+			else:
+				var back_target = _page_back_stack.pop_back()
+				_open(int(back_target[0]), int(back_target[1]))
 		Page.PAUSE:
 			_open(Page.BATTLE)
 		Page.MODES:
@@ -544,10 +692,13 @@ func _back() -> void:
 			_open(Page.TITLE, 3)
 		Page.TRIAL_SELECT:
 			_open(Page.TITLE, 4)
+		Page.INK_GALLERY:
+			_ink_gallery_last_bucket = menu.gallery_bucket
+			_open(Page.TITLE, 9)
 		Page.RESULT:
 			_change(Page.TITLE)
 		Page.QUIT:
-			_open(Page.TITLE, 9)
+			_open(Page.TITLE, 10)
 		Page.MAP_SELECT:
 			_open(_maps_origin_page, _maps_origin_index)
 
@@ -580,13 +731,24 @@ func _accept() -> void:
 				_open(Page.TRIAL_SELECT, _trial_select_last_index)
 		"trial_retry":
 			_retry_current_trial()
+		"moon_cycle":
+			_moon_id = MoonLibrary.next_selection(_moon_id)
+			menu.moon_selection = _moon_id
+			if menu.selected >= 0 and menu.selected < menu.options.size():
+				menu.options[menu.selected][0] = "月令 · %s" % MoonLibrary.selection_label(_moon_id)
+			menu.queue_redraw()
 		"boss_rush":
+			_run_moon_id = MoonLibrary.moon_id_for(_moon_id)
+			arena.moon_rule = MoonLibrary.resolve_for_selection(_moon_id)
 			_change(Page.BATTLE, 10)
 		"boss_solo_0":
+			_run_moon_id = &""
 			_change(Page.BATTLE, 11)
 		"boss_solo_1":
+			_run_moon_id = &""
 			_change(Page.BATTLE, 12)
 		"boss_solo_2":
+			_run_moon_id = &""
 			_change(Page.BATTLE, 13)
 		"modes":
 			_open(Page.MODES)
@@ -596,6 +758,9 @@ func _accept() -> void:
 			_workshop()
 		"settings":
 			_settings()
+		"ink_gallery":
+			menu.gallery_bucket = _ink_gallery_last_bucket
+			_open(Page.INK_GALLERY)
 		"retry":
 			if _trial_active:
 				_retry_current_trial()
@@ -702,6 +867,17 @@ func _input(event: InputEvent) -> void:
 			elif event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 				_back()
 			return
+		if menu.page == Page.INK_GALLERY:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				if _right_click and not event.pressed:
+					_right_click = false
+					_handle_ink_gallery_key(KEY_BACKSPACE)
+				else:
+					_right_click = event.pressed
+			elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				if menu.gallery_click(event.position) == &"share":
+					_gallery_share_current()
+			return
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			# Wait for release so holding Back never charges a heavy attack on resume.
 			if _right_click and not event.pressed:
@@ -733,7 +909,11 @@ func _input(event: InputEvent) -> void:
 		_handle_map_select_key(key)
 		get_viewport().set_input_as_handled()
 		return
-	if key == KEY_P and menu.page == Page.RESULT:
+	if menu.page == Page.INK_GALLERY:
+		_handle_ink_gallery_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_P and menu.page in [Page.RESULT, Page.INK_GALLERY]:
 		_export_ink_scroll()
 		return
 	var combat_bound := is_fighting() and SettingsManager.find_action_for_key(key) != &""
@@ -782,7 +962,7 @@ func _input(event: InputEvent) -> void:
 				"按 F7 随时开关 · 按 F6 / [ ] 切换 7 首配乐",
 				Color(0.75, 0.84, 0.94) if muted else Color(0.95, 0.84, 0.50)
 			)
-	elif key >= KEY_1 and key <= KEY_9 and not _trial_active and menu.page in [Page.TITLE, Page.MODES, Page.BATTLE, Page.RESULT]:
+	elif key >= KEY_1 and key <= KEY_9 and not _trial_active and menu.page in [Page.TITLE, Page.MODES]:
 		_change(Page.BATTLE, key - KEY_1 + 1)
 	elif key in [KEY_R, KEY_F5] and menu.page in [Page.PAUSE, Page.BATTLE, Page.RESULT]:
 		if _trial_active:
@@ -818,7 +998,7 @@ func _handle_workshop_key(key: Key) -> void:
 		menu.queue_redraw()
 		return
 	# Quick-cycle I (Tactical Item) / O (Unlocked Boss Ultimate) from anywhere in Workshop!
-	if key == KEY_I:
+	if key == SettingsManager.get_bound_key(&"skill_i"):
 		menu.ws_tab = 0
 		menu.ws_row = 0
 		menu.ws_col = 0
@@ -826,7 +1006,7 @@ func _handle_workshop_key(key: Key) -> void:
 		ProgressionManager.cycle_item(1)
 		menu.queue_redraw()
 		return
-	if key == KEY_O:
+	if key == SettingsManager.get_bound_key(&"skill_o"):
 		menu.ws_tab = 0
 		menu.ws_row = 0
 		menu.ws_col = 1
@@ -1047,6 +1227,9 @@ func _handle_settings_key(key: Key) -> void:
 			3:
 				if step != 0 or activate:
 					SettingsManager.set_bgm_muted(not SettingsManager.bgm_muted, arena.bgm_player)
+			4:
+				if step != 0 or activate:
+					menu.toggle_bgm_auto()
 	elif menu.settings_tab == 1:
 		var dir := step if step != 0 else 1
 		match menu.settings_row:

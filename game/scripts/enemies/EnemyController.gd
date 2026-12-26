@@ -223,6 +223,27 @@ func _step_body_25d(delta: float) -> void:
 	z_index = DepthPlane.actor_z_index(depth_z)
 
 
+## Mirror of CombatArena's player bridge-gap rescue: an enemy knocked into the
+## gap that falls past the rescue depth is teleported to the nearest deck lip.
+## Current state is kept so hurt states land naturally (e.g. LAUNCHED -> KNOCKDOWN).
+func _rescue_from_bridge_gap_if_needed() -> void:
+	if state == State.DEAD:
+		return
+	if plane_bounds == null or not plane_bounds.has_bridge_gap:
+		return
+	if DepthPlane.get_plane_y(self) <= DepthPlane.FLOOR_Y + DepthPlane.GAP_RESCUE_DEPTH:
+		return
+	var mid_x := (plane_bounds.gap_start_x + plane_bounds.gap_end_x) * 0.5
+	var safe_x := plane_bounds.gap_start_x - 36.0 if global_position.x <= mid_x else plane_bounds.gap_end_x + 36.0
+	set_depth_z(0.0)
+	global_position = Vector2(safe_x, DepthPlane.FLOOR_Y)
+	velocity = Vector2.ZERO
+	depth_vel = 0.0
+	_grounded_25d = true
+	runtime.is_grounded = true
+	reset_physics_interpolation()
+
+
 func _ready() -> void:
 	texture_filter = TEXTURE_FILTER_NEAREST
 	collision_layer = 1 << 2 # Layer 3: EnemyBody
@@ -516,6 +537,8 @@ func step_combat_tick(delta: float) -> void:
 		animator.set_poise_outline(runtime.poise > 0)
 
 	hurtbox.set_vulnerable(runtime.invuln_frames <= 0 and state != State.DEAD)
+
+	_rescue_from_bridge_gap_if_needed()
 
 	match state:
 		State.IDLE:
@@ -1211,7 +1234,7 @@ func receive_blade_clash(player_facing: int, poise_dmg: int = 45) -> Dictionary:
 
 ## M3 Burning Oil HazardZone DoT: deals steady poise + HP burn and locks poise auto-recovery!
 func apply_burn_tick(dmg: int, poise_dmg: int, source_allegiance: int = HazardZone.Allegiance.NEUTRAL) -> bool:
-	if state == State.DEAD:
+	if state == State.DEAD or runtime.invuln_frames > 0:
 		return false
 	var broke_poise := false
 	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
@@ -1232,6 +1255,44 @@ func apply_burn_tick(dmg: int, poise_dmg: int, source_allegiance: int = HazardZo
 		animator.play(&"Death", true)
 		CombatDirector.enemy_defeated.emit(self, global_position + Vector2(0.0, -48.0))
 	return broke_poise
+
+
+## Wave 5 三圣借势 (F2): poise-only borrow damage (hammer ignite / lantern chip).
+## Mirrors apply_burn_tick's DEAD/invuln guards, never touches HP, and never emits
+## hazard_poise_broken (that channel feeds Fire-Oil seal counters in CombatArena).
+## Returns true only when this call broke poise (mirrors apply_burn_tick).
+func apply_borrow_poise_damage(amount: int) -> bool:
+	if state == State.DEAD or runtime.invuln_frames > 0 or amount <= 0:
+		return false
+	if runtime.max_poise <= 0 or runtime.poise <= 0:
+		return false
+	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
+	runtime.poise = maxi(0, runtime.poise - amount)
+	if runtime.poise == 0:
+		runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
+		CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
+		return true
+	return false
+
+
+## Wave 5 三圣借势 (F2): forced poise break for the Crimson moon eclipse.
+## Same DEAD/invuln guards; clears poise, opens the standard 300f break window,
+## resets exec pips, and emits poise_broken only on a fresh break (a refresh of an
+## already-open window stays silent so InkRecorder poise_breaks is not inflated).
+## Never emits hazard_poise_broken. Returns true when the break landed.
+func apply_force_poise_break() -> bool:
+	if state == State.DEAD or runtime.invuln_frames > 0:
+		return false
+	if runtime.max_poise <= 0:
+		return false
+	var was_broken := runtime.poise == 0 and runtime.poise_broken_frames > 0
+	runtime.poise = 0
+	runtime.poise_broken_frames = POISE_BREAK_VULN_FRAMES
+	runtime.poise_recover_delay_frames = POISE_RECOVER_DELAY_FRAMES
+	break_exec_hits = 0
+	if not was_broken:
+		CombatDirector.poise_broken.emit(self, global_position + Vector2(0.0, -56.0))
+	return true
 
 
 func _minimum_hp() -> int:
@@ -1274,6 +1335,13 @@ func get_break_exec_threshold() -> int:
 
 
 func receive_hit(effect: HitEffectData, attacker_facing: int, move_id: StringName, attacker_pos: Vector2 = Vector2.ZERO, extra_poise_mult: float = 1.0) -> Dictionary:
+	if state == State.DEAD:
+		return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
+	# Invuln authority for direct AoE/projectile callers that bypass hurtbox.monitorable
+	# (wakeup, Ronin evade, Boss phase-2). KNOCKDOWN OTG stays exempt: melee allow_otg
+	# already bypasses monitorable there, and invuln_frames is never set during KNOCKDOWN.
+	if runtime.invuln_frames > 0 and state != State.KNOCKDOWN:
+		return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}
 	if state == State.KNOCKDOWN:
 		if not effect.hits_otg or _otg_used:
 			return {"ignored": true, "launched": false, "poise_broken": false, "armor_held": false, "attacker_hitstop": 0}

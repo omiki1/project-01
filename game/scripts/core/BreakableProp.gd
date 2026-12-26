@@ -159,6 +159,8 @@ func take_hit(weight: int, hit_dir: int) -> bool:
 
 
 func _physics_process(_delta: float) -> void:
+	if CombatDirector.is_paused_for_step() and not CombatDirector.single_step_requested:
+		return
 	if spring_cooldown_frames > 0:
 		spring_cooldown_frames -= 1
 

@@ -64,6 +64,7 @@ func _connect_signals(enabled: bool) -> void:
 		[CombatDirector.back_break_triggered, _on_back_break],
 		[CombatDirector.player_damaged, _on_player_damaged],
 		[CombatDirector.enemy_defeated, _on_enemy_defeated],
+		[CombatDirector.borrow_moment_triggered, _on_borrow_moment],
 	]
 	for pair in pairs:
 		var sig: Signal = pair[0]
@@ -157,6 +158,18 @@ func _on_player_damaged(player: Node, damage: int) -> void:
 	if active and player == _player:
 		_tally.damage_taken += maxi(0, damage)
 		_tally.damage_events += 1
+
+
+func _on_borrow_moment(player: Node, _boss: Node, borrow_kind: StringName, _world_pos: Vector2) -> void:
+	if not active or player != _player:
+		return
+	match borrow_kind:
+		&"hammer_ignite":
+			_tally.hammer_ignites += 1
+		&"feather_step":
+			_tally.feather_steps += 1
+		&"moon_eclipse":
+			_tally.moon_eclipses += 1
 
 
 func _on_enemy_defeated(enemy: Node, _world_pos: Vector2) -> void:

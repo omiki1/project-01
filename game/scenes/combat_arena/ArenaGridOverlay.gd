@@ -52,6 +52,8 @@ var has_bamboo_mid: bool = false
 var has_fg_eaves: bool = false
 var has_torii_landmark: bool = false
 var _biome_crimson_mood: float = 0.0
+## Wave 5「描月」: 0 = no eclipse, 1 = full eclipse-cleared moon disc (CombatArena-driven).
+var moon_eclipse_amount: float = 0.0
 
 var _lake := Sprite2D.new()
 var _platform_layer := PlatformLayer.new()
@@ -215,7 +217,29 @@ func sync_camera() -> void:
 	_fg_layer.queue_redraw()
 
 
+## Wave 5「描月」full-moon disc. Drawn before the custom-backdrop early-out so the
+## eclipse stays visible even when a custom map hides the lake surface.
+func _draw_moon_eclipse() -> void:
+	var amount := clampf(moon_eclipse_amount, 0.0, 1.0)
+	if amount <= 0.001:
+		return
+	var deck_top := FLOOR_Y + DepthPlane.MIN_Z
+	var cx := _view_x * 0.82 + 430.0
+	var cy := deck_top - 430.0
+	var r := 62.0
+	var center := Vector2(cx, cy)
+	draw_texture_rect(GLOW, Rect2(cx - r * 2.2, cy - r * 2.2, r * 4.4, r * 4.4), false, Color(1.0, 0.52, 0.54, 0.30 * amount))
+	draw_circle(center, r, Color(1.0, 0.93, 0.86, 0.94 * amount))
+	var shadow_x := lerpf(r * 0.85, r * 2.5, amount)
+	draw_circle(center + Vector2(shadow_x, -r * 0.12), r * 0.94, Color(0.06, 0.045, 0.11, 0.96 * amount))
+	draw_arc(center, r, 0.0, TAU, 48, Color(1.0, 0.68, 0.62, 0.85 * amount), 3.0)
+	# Faint crater shading left visible on the cleared disc.
+	draw_circle(center + Vector2(-r * 0.30, -r * 0.18), r * 0.16, Color(0.92, 0.80, 0.72, 0.35 * amount))
+	draw_circle(center + Vector2(r * 0.12, r * 0.28), r * 0.11, Color(0.92, 0.80, 0.72, 0.30 * amount))
+
+
 func _draw() -> void:
+	_draw_moon_eclipse()
 	if map_backdrop != null and map_backdrop.visible:
 		return
 	var deck_top := FLOOR_Y + DepthPlane.MIN_Z

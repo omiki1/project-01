@@ -11,6 +11,10 @@ const JADE := Color("54f0a8")
 const CRIMSON := Color("ff5666")
 const AMBER := Color("ffbd4a")
 
+# When DebugHUD is shown its panel covers the top-right (y 14..225); shift the
+# boss/wave header below it so both stay visible. Crest lands at y 18 + 217 = 235.
+const DEBUG_TOP_DY := 217.0
+
 const GAMEPAD_ICONS := [
 	["LS", &"move"], ["A", &"jump"], ["X", &"light"], ["Y", &"heavy"],
 	["B", &"dash"], ["LB", &"item"], ["LT", &"cycle"], ["RB", &"ult"],
@@ -22,19 +26,21 @@ const PAD_SHORTCUT_ICONS := [
 	["View", &"scroll"], ["Start", &"pause"],
 ]
 
+# kb templates use {L}=attack_light, {H}=attack_heavy, {D}=dash, {Jmp}=jump tokens via _guide_kb_text().
+# W/S/↑ direction hints stay literal: they are not rebindable SettingsManager actions.
 const GUIDE = [
-	{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"], "icon": &"light", "kb": "J · J · J · J · J", "pad": "X · X · X · X · X"},
-	{"moves": [&"ground_x4_y"], "icon": &"ult", "kb": "J · J · J · J → K", "pad": "X · X · X · X → Y"},
-	{"moves": [&"ground_launcher_xy", &"__jump_chase"], "icon": &"jump", "kb": "J · K · Spc", "pad": "X · Y · A"},
-	{"moves": [&"ground_upper_up_y"], "icon": &"jump", "kb": "W + K", "pad": "↑ + Y"},
-	{"moves": [&"ground_breaker_xxy", &"ground_breaker_y2"], "icon": &"heavy", "kb": "J · J · K · K", "pad": "X · X · Y · Y"},
-	{"moves": [&"ground_flurry_xxxy", &"ground_flurry_y2"], "icon": &"ult", "kb": "J · J · J · K → K", "pad": "X · X · X · Y → Y"},
-	{"moves": [&"ground_iaido_hold_y", &"iaido_aftershock"], "icon": &"light", "kb": "JJ + [K] → K", "pad": "XX + [Y] → Y"},
-	{"moves": [&"ground_low_sweep"], "icon": &"heavy", "kb": "S + K", "pad": "↓ + Y"},
-	{"moves": [&"dash_pierce_x", &"dash_pierce_x2", &"dash_cyclone_y"], "icon": &"dash", "kb": "L → J · J / K", "pad": "B → X · X / Y"},
-	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy", &"air_cyclone_lift"], "icon": &"jump", "kb": "↑ J · K · J", "pad": "↑ X · Y · X"},
-	{"moves": [&"air_slam_y", &"air_helm_y"], "icon": &"heavy", "kb": "↑ K", "pad": "↑ Y"},
-	{"moves": [&"flash_counter"], "icon": &"dash", "kb": "! L → J", "pad": "! B → X"},
+	{"moves": [&"ground_x1", &"ground_x2", &"ground_x3", &"ground_x4", &"ground_x5"], "icon": &"light", "kb": "{L} · {L} · {L} · {L} · {L}", "pad": "X · X · X · X · X"},
+	{"moves": [&"ground_x4_y"], "icon": &"ult", "kb": "{L} · {L} · {L} · {L} → {H}", "pad": "X · X · X · X → Y"},
+	{"moves": [&"ground_launcher_xy", &"__jump_chase"], "icon": &"jump", "kb": "{L} · {H} · {Jmp}", "pad": "X · Y · A"},
+	{"moves": [&"ground_upper_up_y"], "icon": &"jump", "kb": "W + {H}", "pad": "↑ + Y"},
+	{"moves": [&"ground_breaker_xxy", &"ground_breaker_y2"], "icon": &"heavy", "kb": "{L} · {L} · {H} · {H}", "pad": "X · X · Y · Y"},
+	{"moves": [&"ground_flurry_xxxy", &"ground_flurry_y2"], "icon": &"ult", "kb": "{L} · {L} · {L} · {H} → {H}", "pad": "X · X · X · Y → Y"},
+	{"moves": [&"ground_iaido_hold_y", &"iaido_aftershock"], "icon": &"light", "kb": "{L}{L} + [{H}] → {H}", "pad": "XX + [Y] → Y"},
+	{"moves": [&"ground_low_sweep"], "icon": &"heavy", "kb": "S + {H}", "pad": "↓ + Y"},
+	{"moves": [&"dash_pierce_x", &"dash_pierce_x2", &"dash_cyclone_y"], "icon": &"dash", "kb": "{D} → {L} · {L} / {H}", "pad": "B → X · X / Y"},
+	{"moves": [&"air_x1", &"air_x2", &"air_whirlwind_xy", &"air_cyclone_lift"], "icon": &"jump", "kb": "↑ {L} · {H} · {L}", "pad": "↑ X · Y · X"},
+	{"moves": [&"air_slam_y", &"air_helm_y"], "icon": &"heavy", "kb": "↑ {H}", "pad": "↑ Y"},
+	{"moves": [&"flash_counter"], "icon": &"dash", "kb": "! {D} → {L}", "pad": "! B → X"},
 ]
 
 var player: PlayerController
@@ -107,11 +113,11 @@ func _draw() -> void:
 	_fade(0.0, 118.0, Color("040a1bd2"), Color("040a1b00"))
 	_draw_status()
 	_draw_skill_slots(pad)
-	if not CombatDirector.show_debug_hud:
-		if is_instance_valid(boss) and boss.state != EnemyController.State.DEAD:
-			_draw_duel()
-		else:
-			_draw_wave()
+	var top_dy := DEBUG_TOP_DY if CombatDirector.show_debug_hud else 0.0
+	if is_instance_valid(boss) and boss.state != EnemyController.State.DEAD:
+		_draw_duel(top_dy)
+	else:
+		_draw_wave(top_dy)
 	if SettingsManager.show_fps:
 		_draw_fps_pill()
 	if CombatDirector.combo_count > 0:
@@ -367,7 +373,7 @@ func _draw_skill_slots(pad: bool) -> void:
 		UiAssets.draw_frame_tex(self, &"select_round", k_rect.grow(1.0), AMBER)
 
 
-func _draw_duel() -> void:
+func _draw_duel(y_off: float = 0.0) -> void:
 	var right := size.x - 36.0
 	var width := minf(430.0, size.x - 790.0)
 	var left := right - width
@@ -376,7 +382,7 @@ func _draw_duel() -> void:
 	var poise := clampf(float(boss.runtime.poise) / maxi(1, boss.runtime.max_poise), 0.0, 1.0)
 
 	# Winged BDragon Boss Crest Frame + Boss Signature Sprite Icon
-	var crest_rect := Rect2(right - 74.0, 18.0, 74.0, 30.0)
+	var crest_rect := Rect2(right - 74.0, 18.0 + y_off, 74.0, 30.0)
 	UiAssets.draw_frame_tex(self, &"boss_crest_frame", crest_rect, tint.lightened(0.25))
 	var boss_icon: StringName = &"ult_boss_warden"
 	if boss.kind == ChapterBoss.Kind.KITE:
@@ -389,36 +395,36 @@ func _draw_duel() -> void:
 	# Phase / Enrage / Boss Rush Escalation Stars (real sprite icons!)
 	var phase_total := 2 if boss.kind == ChapterBoss.Kind.SWORDMASTER else 1
 	for pi in range(phase_total):
-		var pc := Vector2(left + 10.0 + float(pi) * 18.0, 36.0)
+		var pc := Vector2(left + 10.0 + float(pi) * 18.0, 36.0 + y_off)
 		var active_p := (boss.phase >= pi + 1)
 		UiAssets.draw_icon(self, &"star", pc, 15.0, tint if active_p else Color(0.28, 0.32, 0.42, 0.70))
 	if boss.is_enraged():
-		UiAssets.draw_icon(self, &"flame", Vector2(left + 12.0 + float(phase_total) * 18.0 + 4.0, 35.0), 19.0, Color.WHITE)
+		UiAssets.draw_icon(self, &"flame", Vector2(left + 12.0 + float(phase_total) * 18.0 + 4.0, 35.0 + y_off), 19.0, Color.WHITE)
 	if boss.rush_tier >= 0:
 		var tier_stars := boss.rush_tier + 1
 		for si in range(tier_stars):
-			UiAssets.draw_icon(self, &"star", Vector2(right - 88.0 - float(si) * 18.0, 35.0), 17.0, AMBER)
+			UiAssets.draw_icon(self, &"star", Vector2(right - 88.0 - float(si) * 18.0, 35.0 + y_off), 17.0, AMBER)
 
 	# Angled Chamfered Pixel Boss HP Bar + Pixel Poise Bar
 	UiAssets.draw_pixel_bar(
 		self, &"boss_bar_frame", &"boss_bar_fill_red",
-		Rect2(left, 48.0, width, 24.0), hp,
+		Rect2(left, 48.0 + y_off, width, 24.0), hp,
 		tint.lightened(0.18), Color.WHITE
 	)
 	UiAssets.draw_pixel_bar(
 		self, &"bar_gold", &"bar_fill_gold",
-		Rect2(left + 8.0, 72.0, width - 16.0, 9.0), poise,
+		Rect2(left + 8.0, 72.0 + y_off, width - 16.0, 9.0), poise,
 		Color(0.95, 0.85, 0.65), Color.WHITE
 	)
 
 	# Boss Live Attack Telegraph Name Banner & Active Minion Counter
-	var state_c := Vector2(right - 16.0, 98.0)
+	var state_c := Vector2(right - 16.0, 98.0 + y_off)
 	if boss.state in [EnemyController.State.ATTACK_TELEGRAPH, EnemyController.State.ATTACK_ACTIVE]:
 		var w_idx := clampi(int(boss.move), 0, ChapterBoss.WARNINGS.size() - 1)
 		var warn_txt := String(ChapterBoss.WARNINGS[w_idx])
 		var tw := _title.get_string_size(warn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		var pill_w := maxf(164.0, tw + 40.0)
-		var pill_r := Rect2(right - pill_w, 85.0, pill_w, 26.0)
+		var pill_r := Rect2(right - pill_w, 85.0 + y_off, pill_w, 26.0)
 		var pulse_a := 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.016)
 		UiAssets.draw_nine_slice(self, &"panel_dark", pill_r, 5.0, Color(0.24, 0.08, 0.14, 0.94))
 		UiAssets.draw_nine_slice(self, &"select_bracket", pill_r.grow(1.0), 5.0, Color(tint.r, tint.g, tint.b, pulse_a))
@@ -435,17 +441,17 @@ func _draw_duel() -> void:
 			if ch is EnemyController and (ch as EnemyController).is_boss_minion and (ch as EnemyController).state != EnemyController.State.DEAD:
 				minion_count += 1
 		if minion_count > 0:
-			var m_pill := Rect2(left, 86.0, 62.0, 24.0)
+			var m_pill := Rect2(left, 86.0 + y_off, 62.0, 24.0)
 			UiAssets.draw_nine_slice(self, &"slot_dark", m_pill, 4.0, Color(0.95, 0.86, 0.86, 0.92))
 			UiAssets.draw_icon(self, &"enemy_mob", Vector2(m_pill.position.x + 15.0, m_pill.get_center().y), 16.0, tint)
 			_glyph(Vector2(m_pill.position.x + 28.0, m_pill.position.y + 17.0), "×%d" % minion_count, 13, Color(1.0, 0.95, 0.86), HORIZONTAL_ALIGNMENT_LEFT, _numbers)
 
 
-func _draw_wave() -> void:
+func _draw_wave(y_off: float = 0.0) -> void:
 	if arena_ref == null or arena_ref.enemy_container == null:
 		return
 	var right := size.x - 36.0
-	var y := 46.0
+	var y := 46.0 + y_off
 	var t_now := Time.get_ticks_msec() * 0.001
 
 	var alive_icons: Array[StringName] = []
@@ -511,15 +517,17 @@ func _draw_wave() -> void:
 		for wi in range(wave_tot):
 			var wx := right - 14.0 - float(wave_tot - 1 - wi) * 16.0
 			var wcol := CYAN if wi == wave_cur else (GOLD if wi < wave_cur else Color(0.32, 0.38, 0.48, 0.75))
-			UiAssets.draw_frame_tex(self, &"slot_light", Rect2(wx - 4.5, 72.0, 9.0, 9.0), wcol)
+			UiAssets.draw_frame_tex(self, &"slot_light", Rect2(wx - 4.5, 72.0 + y_off, 9.0, 9.0), wcol)
 	if has_reward:
 		var pulse := 0.76 + 0.24 * sin(t_now * 8.0)
-		UiAssets.draw_icon(self, &"star", Vector2(right - 14.0 - float(maxi(wave_tot, 1)) * 16.0 - 10.0, 76.0), 16.0, Color(1.0, 0.92, 0.42, pulse))
+		UiAssets.draw_icon(self, &"star", Vector2(right - 14.0 - float(maxi(wave_tot, 1)) * 16.0 - 10.0, 76.0 + y_off), 16.0, Color(1.0, 0.92, 0.42, pulse))
 
 
 func _draw_combo() -> void:
 	var right := size.x - 38.0
 	var y := 304.0 if CombatDirector.show_debug_hud else 196.0
+	if CombatDirector.show_debug_hud and is_instance_valid(boss) and boss.state != EnemyController.State.DEAD:
+		y += DEBUG_TOP_DY
 	var rank := CombatDirector.get_combo_rank()
 	var accent := _rank_color(rank)
 	var stamp_rect := Rect2(right - 156.0, y - 58.0, 76.0, 76.0)
@@ -557,6 +565,8 @@ func _draw_fps_pill() -> void:
 	var label := "%d FPS" % fps
 	var w := maxf(76.0, _title.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
 	var pill_y := 234.0 if CombatDirector.show_debug_hud else 108.0
+	if CombatDirector.show_debug_hud and is_instance_valid(boss) and boss.state != EnemyController.State.DEAD:
+		pill_y += 140.0
 	var pill := Rect2(size.x - 36.0 - w, pill_y, w, 24.0)
 	UiAssets.draw_nine_slice(self, &"slot_dark", pill, 5.0, Color(0.84, 0.90, 0.98, 0.92))
 	var col := JADE if fps >= 55 else (GOLD if fps >= 30 else CRIMSON)
@@ -619,6 +629,10 @@ func _draw_defeat_icon_overlay() -> void:
 	UiAssets.draw_icon(self, &"reset", rc, 24.0, GOLD)
 
 
+func _guide_kb_text(template: String) -> String:
+	return template.replace("{L}", SettingsManager.get_action_key_label(&"attack_light")).replace("{H}", SettingsManager.get_action_key_label(&"attack_heavy")).replace("{D}", SettingsManager.get_action_key_label(&"dash")).replace("{Jmp}", SettingsManager.get_action_key_label(&"jump"))
+
+
 func _draw_guide(pad: bool) -> void:
 	var panel := Rect2(26.0, 118.0, 314.0, 344.0)
 	UiAssets.draw_nine_slice(self, &"panel_dark", panel, 7.0, Color(0.92, 0.94, 1.0, 0.96))
@@ -633,4 +647,8 @@ func _draw_guide(pad: bool) -> void:
 		if active:
 			UiAssets.draw_frame_tex(self, &"bar_fill_white", Rect2(34.0, ry - 11.0, 298.0, 21.0), Color(0.18, 0.56, 0.68, 0.72))
 		UiAssets.draw_icon(self, row.icon, Vector2(52.0, ry - 1.0), 17.0, Color.WHITE if active else Color(0.92, 0.88, 0.80, 0.90))
-		_glyph(Vector2(74.0, ry + 4.0), row.pad if pad else row.kb, 13, CYAN if active else PAPER, HORIZONTAL_ALIGNMENT_LEFT, _title)
+		var row_txt: String = row.pad if pad else _guide_kb_text(String(row.kb))
+		var row_px := 13
+		if _title.get_string_size(row_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, row_px).x > 250.0:
+			row_px = 11
+		_glyph(Vector2(74.0, ry + 4.0), row_txt, row_px, CYAN if active else PAPER, HORIZONTAL_ALIGNMENT_LEFT, _title)

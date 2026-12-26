@@ -218,9 +218,11 @@ func _physics_process(delta: float) -> void:
 		desired.x = target_pos.x + clampf(gap_x * 0.44, -360, 360)
 		desired.y += clampf(gap_y * 0.2, -65, 65)
 
+	var step_paused := CombatDirector.is_paused_for_step() and not CombatDirector.single_step_requested
 	var focus_zoom := 1.0
 	if _focus_time >= 0.0:
-		_focus_time += real_delta
+		if not step_paused:
+			_focus_time += real_delta
 		var approach := smoothstep(0.0, 0.28, _focus_time)
 		var settle := smoothstep(0.32, 0.95, _focus_time)
 		var chest := target_pos + Vector2(0, -56)
@@ -230,7 +232,8 @@ func _physics_process(delta: float) -> void:
 		desired = desired.lerp(midpoint.lerp(chest, settle), approach)
 	elif _reward_time >= 0.0:
 		# Dramatic 1.2s Kill-Cam Close-Up on Bounty Elite defeat (击杀奖励精英怪特写)
-		_reward_time += real_delta
+		if not step_paused:
+			_reward_time += real_delta
 		var rw := smoothstep(0.0, 0.14, _reward_time) * (1.0 - smoothstep(0.72, REWARD_CLOSEUP_DURATION, _reward_time))
 		focus_zoom += 0.38 * rw
 		desired = desired.lerp(_impact, 0.42 * rw)
@@ -238,7 +241,8 @@ func _physics_process(delta: float) -> void:
 			_reward_time = -1.0
 	elif _exec_time >= 0.0:
 		# Dramatic bullet-time close-up for Poise-Break 4-Hit Elite Execution KO!
-		_exec_time += real_delta
+		if not step_paused:
+			_exec_time += real_delta
 		var ew := smoothstep(0.0, 0.07, _exec_time) * (1.0 - smoothstep(0.24, 0.48, _exec_time))
 		focus_zoom += 0.28 * ew
 		desired = desired.lerp(_impact, 0.26 * ew)
@@ -246,7 +250,8 @@ func _physics_process(delta: float) -> void:
 			_exec_time = -1.0
 	elif _dodge_time >= 0.0:
 		# Clean bullet-time focus breath on Perfect Dodge (no distracting text needed!)
-		_dodge_time += real_delta
+		if not step_paused:
+			_dodge_time += real_delta
 		var dw := smoothstep(0.0, 0.08, _dodge_time) * (1.0 - smoothstep(0.36, 0.58, _dodge_time))
 		focus_zoom += 0.11 * dw
 		desired = desired.lerp(_impact, 0.14 * dw)
@@ -254,7 +259,8 @@ func _physics_process(delta: float) -> void:
 			_dodge_time = -1.0
 	elif _strike_time >= 0.0:
 		# Brief accent for a combo finisher while other opponents still need to be visible.
-		_strike_time += real_delta
+		if not step_paused:
+			_strike_time += real_delta
 		var weight := smoothstep(0.0, 0.05, _strike_time) * (1.0 - smoothstep(0.06, 0.3, _strike_time))
 		focus_zoom += 0.08 * weight
 		desired = desired.lerp(_impact, 0.12 * weight)

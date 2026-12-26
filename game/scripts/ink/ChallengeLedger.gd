@@ -6,6 +6,8 @@ extends RefCounted
 ## No combat stats, items or currency live here.
 
 const SAVE_PATH := "user://challenge_ledger.json"
+const SAVE_VERSION := 1
+const SaveFileHelper := preload("res://scripts/core/SaveFile.gd")
 const TRIAL_SEAL_ORDER: Array[StringName] = [&"lin", &"wu", &"shen"]
 const TRIAL_SEAL_LABELS := {&"lin": "临", &"wu": "悟", &"shen": "神"}
 const STAGE_SEAL_ORDER: Array[StringName] = [
@@ -43,7 +45,7 @@ static func enable_file_persistence_for_tests(path: String = SAVE_PATH) -> void:
 
 
 static func _fresh_data() -> Dictionary:
-	return {"version": 1, "stage_seals": {}, "trials": {}}
+	return {"version": SAVE_VERSION, "stage_seals": {}, "trials": {}}
 
 
 static func _files_enabled() -> bool:
@@ -61,15 +63,13 @@ static func _ensure_loaded() -> void:
 		return
 	if not FileAccess.file_exists(_storage_path):
 		return
-	var file := FileAccess.open(_storage_path, FileAccess.READ)
-	if file == null:
+	var raw := SaveFileHelper.load_json_dict(_storage_path)
+	if raw.is_empty():
 		return
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	file.close()
-	if not (parsed is Dictionary):
-		return
-	var raw := parsed as Dictionary
-	if raw.get("version", 1) is not int and raw.get("version", 1) is not float:
+	var raw_version: Variant = raw.get("version", SAVE_VERSION)
+	if not (raw_version is int or raw_version is float) or int(raw_version) != SAVE_VERSION:
+		push_warning("ChallengeLedger: unsupported ledger version %s in %s (expected %d); starting fresh" % [str(raw_version), _storage_path, SAVE_VERSION])
+		SaveFileHelper.isolate_corrupt(_storage_path)
 		return
 	var seals: Variant = raw.get("stage_seals", {})
 	if seals is Dictionary:
@@ -97,17 +97,9 @@ static func _ensure_loaded() -> void:
 static func _save() -> void:
 	if not _files_enabled():
 		return
-	var tmp := _storage_path + ".tmp"
-	var file := FileAccess.open(tmp, FileAccess.WRITE)
-	if file == null:
-		return
-	file.store_string(JSON.stringify(_data, "  "))
-	file.close()
-	var tmp_abs := ProjectSettings.globalize_path(tmp)
-	var final_abs := ProjectSettings.globalize_path(_storage_path)
-	if FileAccess.file_exists(_storage_path):
-		DirAccess.remove_absolute(final_abs)
-	DirAccess.rename_absolute(tmp_abs, final_abs)
+	var err := SaveFileHelper.write_text_atomic(_storage_path, JSON.stringify(_data, "  "))
+	if err != OK:
+		push_warning("ChallengeLedger: failed to save %s (%s)" % [_storage_path, error_string(err)])
 
 
 static func has_stage_seal(seal_id: StringName) -> bool:
