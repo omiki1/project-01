@@ -192,14 +192,14 @@ func _test_data_tables() -> void:
 	_check(rooms[8].platforms.size() == 3 and rooms[8].ceiling_y <= -500.0 and absf(float(rooms[8].platforms[0]["x"]) + float(rooms[8].platforms[1]["x"])) > 16.0, "Stage 9 keeps three tiers with staggered non-mirrored eaves")
 	_check(seals == ChallengeLedger.STAGE_SEAL_ORDER, "All 14 stage seals are registered in ChallengeLedger order (%d)" % seals.size())
 	# Trials registry & authored rosters.
-	_check(TrialLibrary.TRIAL_ORDER.size() == 5 and ChallengeLedger.TRIAL_IDS == TrialLibrary.TRIAL_ORDER, "TrialLibrary registers exactly five trials with matching ledger ids")
+	_check(TrialLibrary.TRIAL_ORDER.size() == 6 and ChallengeLedger.TRIAL_IDS == TrialLibrary.TRIAL_ORDER, "TrialLibrary registers exactly six trials with matching ledger ids")
 	var moon_trial_leak := false
 	for moon_tid: StringName in MoonLibrary.MOON_ORDER:
 		if TrialLibrary.TRIAL_ORDER.has(moon_tid):
 			moon_trial_leak = true
 	if TrialLibrary.TRIAL_ORDER.has(MoonLibrary.DAILY_ID) or TrialLibrary.TRIAL_ORDER.has(MoonLibrary.NONE_ID):
 		moon_trial_leak = true
-	_check(not moon_trial_leak and MoonLibrary.MOON_ORDER.size() == 4, "MoonLibrary edicts never enter TRIAL_ORDER; the four drawable edicts stay modifiers and trials stay five")
+	_check(not moon_trial_leak and MoonLibrary.MOON_ORDER.size() == 4, "MoonLibrary edicts never enter TRIAL_ORDER; the four drawable edicts stay modifiers and trials stay six")
 	var trials_ok := true
 	for tid: StringName in TrialLibrary.TRIAL_ORDER:
 		var def := TrialLibrary.get_trial(tid)
@@ -219,7 +219,7 @@ func _test_data_tables() -> void:
 			for raw: Variant in elist:
 				if int((raw as Dictionary).get("kind", -1)) == int(EnemyController.Archetype.REWARD_SPRITE):
 					trials_ok = false
-	_check(trials_ok, "All five trial rooms build with valid presets, non-empty rosters <=4 and no campaign seal leakage")
+	_check(trials_ok, "All six trial rooms build with valid presets, non-empty rosters <=4 and no campaign seal leakage")
 	var arrow_def := TrialLibrary.get_trial(&"trial_arrow_rain")
 	var arrow_room := TrialLibrary.build_trial_room(&"trial_arrow_rain")
 	var cont_ok := true
@@ -607,7 +607,7 @@ func _test_trials_with_session(main_arena: CombatArena, main_session: ArenaSessi
 		_key(KEY_DOWN)
 	_check(main_menu.selected == 4, "Four Down presses reach 临帖 on the title menu")
 	_key(KEY_ENTER)
-	_check(main_menu.page == Page.TRIAL_SELECT and main_menu.options.size() == 5 and main_menu.options[0][0] == "矢雨帖" and main_menu.options[4][0] == "残心帖", "Enter opens the five-trial copybook page with authored titles")
+	_check(main_menu.page == Page.TRIAL_SELECT and main_menu.options.size() == 6 and main_menu.options[0][0] == "矢雨帖" and main_menu.options[4][0] == "残心帖" and main_menu.options[5][0] == "无常帖", "Enter opens the six-trial copybook page with authored titles")
 	main_menu.queue_redraw()
 	await _frames(2)
 	_key(KEY_ENTER)

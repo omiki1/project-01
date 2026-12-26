@@ -350,7 +350,7 @@ func _test_boss_rush(arena: CombatArena) -> void:
 		_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	await _frames(2)
-	_check(menu.page == Page.BOSS_RUSH and menu.options.size() == 6 and menu.options[0][1] == "boss_rush" and menu.options[1][1] == "boss_solo_0" and menu.options[2][1] == "boss_solo_1" and menu.options[3][1] == "boss_solo_2" and menu.options[4][1] == "moon_cycle" and menu.options[5][1] == "back", "Title opens Boss Rush rematch menu with rush, three solo bosses, moon cycle at 4 and back last")
+	_check(menu.page == Page.BOSS_RUSH and menu.options.size() == 7 and menu.options[0][1] == "boss_rush" and menu.options[1][1] == "boss_solo_0" and menu.options[2][1] == "boss_solo_1" and menu.options[3][1] == "boss_solo_2" and menu.options[4][1] == "moon_cycle" and menu.options[5][1] == "training_select" and menu.options[6][1] == "back", "Title opens Boss Rush rematch menu with rush, three solo bosses, moon cycle at 4, move-training at 5 and back last")
 	_key(KEY_ENTER)
 	await _frames(35)
 	var first := arena.enemy_container.get_child(0) as ChapterBoss
@@ -463,10 +463,10 @@ func _test_moon_edict(arena: CombatArena) -> void:
 	_key(KEY_ENTER)
 	await _frames(2)
 	_check(
-		menu.page == Page.BOSS_RUSH and menu.options.size() == 6
+		menu.page == Page.BOSS_RUSH and menu.options.size() == 7
 		and menu.options[1][1] == "boss_solo_0" and menu.options[2][1] == "boss_solo_1" and menu.options[3][1] == "boss_solo_2"
-		and menu.options[4][1] == "moon_cycle" and menu.options[5][1] == "back" and menu.options[5][0] == "返回",
-		"Boss Rush menu keeps solo rows at 1-3, moon cycle at 4 and back last"
+		and menu.options[4][1] == "moon_cycle" and menu.options[5][1] == "training_select" and menu.options[6][1] == "back" and menu.options[6][0] == "返回",
+		"Boss Rush menu keeps solo rows at 1-3, moon cycle at 4, move-training at 5 and back last"
 	)
 	for _i in range(4):
 		_key(KEY_DOWN)
@@ -699,7 +699,13 @@ func _test_ink_gallery(arena: CombatArena) -> void:
 	_check(menu.gallery_bucket == 0 and menu.gallery_docs.size() == 2, "Up arrow returns to the boss_rush bucket")
 	_key(KEY_UP)
 	_check(
-		menu.gallery_bucket == InkShareCode.BUCKETS.size() - 1 and menu.gallery_bucket_key() == InkShareCode.PRACTICE_KEY
+		menu.gallery_bucket == InkShareCode.BUCKETS.size() - 1 and menu.gallery_bucket_key() == "trial_wuchang"
+		and menu.gallery_docs.is_empty() and menu.gallery_doc == null,
+		"Up arrow wraps to the last bucket (trial_wuchang) with no archived scrolls"
+	)
+	_key(KEY_UP)
+	_check(
+		menu.gallery_bucket == 10 and menu.gallery_bucket_key() == InkShareCode.PRACTICE_KEY
 		and menu.gallery_docs.is_empty() and menu.gallery_doc == null,
 		"Up arrow wraps to the practice pseudo-bucket with no archived scrolls"
 	)
@@ -708,7 +714,9 @@ func _test_ink_gallery(arena: CombatArena) -> void:
 	_key(KEY_ENTER)
 	_check(menu.gallery_note.contains("自由演武不入藏"), "Sharing from the practice pseudo-bucket refuses with the practice note")
 	_key(KEY_DOWN)
-	_check(menu.gallery_bucket == 0 and menu.gallery_docs.size() == 2 and menu.gallery_index == 0, "Down arrow wraps from the practice pseudo-bucket back to boss_rush")
+	_check(menu.gallery_bucket == 11 and menu.gallery_bucket_key() == "trial_wuchang", "Down arrow steps from the practice pseudo-bucket to the wuchang trial bucket")
+	_key(KEY_DOWN)
+	_check(menu.gallery_bucket == 0 and menu.gallery_docs.size() == 2 and menu.gallery_index == 0, "Down arrow wraps from the last bucket back to boss_rush")
 	var gallery_cache: Dictionary = InkGallery._cache
 	var raw_stored: Variant = gallery_cache.get("boss_rush", [])
 	var raw_entries: Array = []
@@ -1055,7 +1063,7 @@ func _test_settings_system(arena: CombatArena) -> void:
 		and is_equal_approx(SettingsManager.sfx_volume, 1.0)
 		and SettingsManager.display_mode == 2
 		and is_equal_approx(SettingsManager.shake_scale, 1.3)
-		and is_equal_approx(SettingsManager.flash_scale, 0.35)
+		and is_equal_approx(SettingsManager.flash_scale, 0.0)
 		and SettingsManager.input_buffer_frames == 14
 		and is_equal_approx(SettingsManager.hitstop_scale, 1.0),
 		"Settings deserialize clamps volumes to 0..1 and snaps presets to their nearest bounds"

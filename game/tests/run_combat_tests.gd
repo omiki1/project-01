@@ -1545,7 +1545,7 @@ func _run_all() -> void:
 		InkShareCode.bucket_index_of("") == 10 and InkShareCode.bucket_index_of("boss_rush") == 0
 		and InkShareCode.bucket_index_of("trial_arrow_rain") == 5
 		and InkShareCode.bucket_key_at(0) == "boss_rush" and InkShareCode.bucket_key_at(5) == "trial_arrow_rain"
-		and InkShareCode.bucket_key_at(10) == "__practice__" and InkShareCode.bucket_key_at(11) == "" and InkShareCode.bucket_key_at(-1) == ""
+		and InkShareCode.bucket_key_at(10) == "__practice__" and InkShareCode.bucket_key_at(11) == "trial_wuchang" and InkShareCode.bucket_key_at(12) == "" and InkShareCode.bucket_key_at(-1) == ""
 		and InkShareCode.grade_for_score(54) == int(InkScrollDoc.Grade.TRACE)
 		and InkShareCode.grade_for_score(55) == int(InkScrollDoc.Grade.SKILLED)
 		and InkShareCode.grade_for_score(69) == int(InkScrollDoc.Grade.SKILLED)
