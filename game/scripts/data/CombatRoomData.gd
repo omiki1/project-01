@@ -584,3 +584,162 @@ static func build_chapter1_rooms() -> Array[CombatRoomData]:
 	}))
 
 	return rooms
+
+
+static func build_chapter2_rooms() -> Array[CombatRoomData]:
+	var fy := ArenaGridOverlay.FLOOR_Y
+	var l1 := ArenaGridOverlay.PLATFORM_Y
+	var l2 := fy - 264.0
+	var G := EnemyController.Archetype.STRIKER_GRUNT
+	var H := EnemyController.Archetype.ARMORED_GUARD
+	var R := EnemyController.Archetype.SHADOW_RONIN
+	var T := EnemyController.Archetype.SKY_TENGU
+	var B := EnemyController.Archetype.BOW_ASHIGARU
+	var BOUNTY := {"bounty": true}
+	var CALLER := {"role": &"arrow_caller"}
+	var rooms: Array[CombatRoomData] = []
+
+	# ==================== 二章骨架：霜烬古驿（第 1 - 5 关） ====================
+
+	# 第 1 关 (idx 0): 霜烬驿门 — Opening vista corridor, 0 waves.
+	rooms.append(_make_room({
+		"id": &"c2_s01_frost_post", "idx": 0,
+		"title": "第 1 关 · 霜烬驿门",
+		"sub": "霜烬古驿入口 · 轻斩破开驿门障子 · 试锋台熟悉寒驿格局",
+		"half_width": 576.0, "ceiling_y": -400.0, "spawn_x": -460.0, "lock_x": 9999.0, "exit_x": 516.0,
+		"platforms": [
+			{"x": 96.0, "y": l1, "width": 200.0, "tier": 1},
+			{"x": 310.0, "y": l1, "width": 160.0, "tier": 1},
+		],
+		"props": [
+			{"kind": BreakableProp.PropKind.SHOJI_SCREEN, "x": 24.0, "y": fy},
+			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 412.0, "y": fy},
+		],
+		"waves": [],
+		"tint": Color(0.84, 0.92, 1.06), "torii": true,
+	}))
+
+	# 第 2 关 (idx 1): 残垣马厩 — 2 waves with Oil Braziers + L1 platforms.
+	rooms.append(_make_room({
+		"id": &"c2_s02_charred_stable", "idx": 1,
+		"title": "第 2 关 · 残垣马厩",
+		"sub": "残垣火油伏兵 · 引重甲入火锁死回韧 · 避火破甲可得「余烬」印",
+		"half_width": 832.0, "ceiling_y": -360.0, "spawn_x": -690.0, "lock_x": -580.0, "exit_x": 772.0,
+		"platforms": [
+			{"x": -410.0, "y": l1, "width": 200.0, "tier": 1},
+			{"x": 410.0, "y": l1, "width": 200.0, "tier": 1},
+		],
+		"props": [
+			{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": -220.0, "y": fy},
+			{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": 220.0, "y": fy},
+			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 540.0, "y": fy},
+		],
+		"waves": [
+			{
+				"banner": "霜烬古驿 · 第 2 关 1/2 波", "sub": "马厩伏兵 · 高台弓手与三轻兵夹击",
+				"color": Color(0.62, 0.88, 1.0),
+				"enemies": [
+					_mob(B, 410.0, l1), _mob(G, -240.0, fy), _mob(G, 140.0, fy), _mob(G, -410.0, l1),
+				],
+			},
+			{
+				"banner": "霜烬古驿 · 第 2 关 2/2 波", "sub": "重甲守厩现身 · 破盆引火破韧且勿自焚",
+				"color": Color(1.0, 0.68, 0.34),
+				"enemies": [
+					_mob(H, 260.0, fy, BOUNTY), _mob(B, -410.0, l1), _mob(G, -180.0, fy), _mob(G, 100.0, fy),
+				],
+			},
+		],
+		"tint": Color(0.86, 0.90, 1.02), "eaves": true,
+		"seal": {"id": &"c2_seal_stable_fire", "title": "余烬", "desc": "以场景火油使重甲破韧至少 1 次，且本关未被火油灼伤", "kind": &"fire_break", "target": 1},
+	}))
+
+	# 第 3 关 (idx 2): 霜桥栈道（茶歇） — Bridge gap (-84..84), Tea Shrine + Shoji Screen, 0 waves.
+	rooms.append(_make_room({
+		"id": &"c2_s03_broken_causeway", "idx": 2,
+		"title": "第 3 关 · 霜桥栈道（茶歇）",
+		"sub": "霜桥断口休整 · 破龛回春 +30 血并补满道具 · 或护龛抵达出口得「守驿」印",
+		"half_width": 576.0, "ceiling_y": -360.0, "spawn_x": -460.0, "lock_x": 9999.0, "exit_x": 516.0,
+		"has_gap": true, "gap_start": -84.0, "gap_end": 84.0,
+		"platforms": [
+			{"x": 310.0, "y": l1, "width": 190.0, "tier": 1},
+		],
+		"props": [
+			{"kind": BreakableProp.PropKind.TEA_SHRINE, "x": -270.0, "y": fy},
+			{"kind": BreakableProp.PropKind.SHOJI_SCREEN, "x": 175.0, "y": fy},
+		],
+		"waves": [],
+		"tint": Color(0.82, 0.92, 1.08), "bamboo": true, "torii": true,
+		"seal": {"id": &"c2_seal_causeway_shrine", "title": "守驿", "desc": "不击碎茶龛并抵达霜桥出口", "kind": &"keep_shrine", "target": 1},
+	}))
+
+	# 第 4 关 (idx 3): 烽火高台 — 3-tier tower (L1 + L2, twin Bamboo Springs), 2 waves with point_only arrow rain.
+	rooms.append(_make_room({
+		"id": &"c2_s04_watchtower_steps", "idx": 3,
+		"title": "第 4 关 · 烽火高台",
+		"sub": "三层烽台与双翠竹跳垫 · 掌矢弓手点名落矢 · 滞空终结可得「踏霜」印",
+		"half_width": 768.0, "ceiling_y": -520.0, "spawn_x": -640.0, "lock_x": -540.0, "exit_x": 708.0,
+		"platforms": [
+			{"x": -400.0, "y": l1, "width": 190.0, "tier": 1},
+			{"x": 400.0, "y": l1, "width": 190.0, "tier": 1},
+			{"x": 0.0, "y": l2, "width": 240.0, "tier": 2},
+		],
+		"props": [
+			{"kind": BreakableProp.PropKind.BAMBOO_SPRING, "x": -80.0, "y": fy},
+			{"kind": BreakableProp.PropKind.BAMBOO_SPRING, "x": 240.0, "y": fy},
+			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": -560.0, "y": fy},
+			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 560.0, "y": fy},
+		],
+		"waves": [
+			{
+				"banner": "霜烬古驿 · 第 4 关 1/2 波", "sub": "烽台空袭 · 双妖鸦与 L2 掌矢弓手点名落矢",
+				"color": Color(0.74, 0.84, 1.0),
+				"enemies": [
+					_mob(T, -190.0, fy - 205.0), _mob(T, 220.0, fy - 205.0), _mob(B, 0.0, l2, CALLER), _mob(G, 180.0, fy),
+				],
+				"arrow_rain": {"mode": &"point_only", "first_delay": 75, "interval": 240, "point_offsets": [0.0]},
+			},
+			{
+				"banner": "霜烬古驿 · 第 4 关 2/2 波", "sub": "影武携妖鸦与掌矢压阵 · 借跳垫滞空终结破局",
+				"color": Color(0.88, 0.66, 1.0),
+				"enemies": [
+					_mob(R, 200.0, fy, BOUNTY), _mob(T, -210.0, fy - 205.0), _mob(B, 400.0, l1, CALLER), _mob(G, -260.0, fy),
+				],
+				"arrow_rain": {"mode": &"point_only", "first_delay": 60, "interval": 225, "point_offsets": [0.0]},
+			},
+		],
+		"tint": Color(0.84, 0.88, 1.06), "eaves": true,
+		"seal": {"id": &"c2_seal_tower_air", "title": "踏霜", "desc": "在滞空状态以空中攻击终结至少 1 名敌人", "kind": &"air_finisher", "target": 1},
+	}))
+
+	# 第 5 关 (idx 4): 霜烬驿守殿（终战骨架） — 2 waves (vanguard elites + skeleton boss Warden).
+	rooms.append(_make_room({
+		"id": &"c2_s05_post_citadel", "idx": 4,
+		"title": "第 5 关 · 霜烬驿守殿（终战骨架）",
+		"sub": "霜烬古驿试锋终战 · 击败前锋亲卫与驿守试锋首领 · 引首领入火破韧可得「焚驿」印",
+		"half_width": 896.0, "ceiling_y": -380.0, "spawn_x": -760.0, "lock_x": -650.0, "exit_x": 836.0,
+		"platforms": [
+			{"x": -470.0, "y": l1, "width": 200.0, "tier": 1},
+			{"x": 470.0, "y": l1, "width": 200.0, "tier": 1},
+		],
+		"props": [
+			{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": -230.0, "y": fy},
+			{"kind": BreakableProp.PropKind.OIL_BRAZIER, "x": 230.0, "y": fy},
+			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": -590.0, "y": fy},
+			{"kind": BreakableProp.PropKind.LANTERN_PILLAR, "x": 590.0, "y": fy},
+		],
+		"waves": [
+			{
+				"banner": "霜烬驿守殿 · 前锋亲卫 1/2", "sub": "影武、重甲与高台弓手守门 · 整备火油迎战驿守试锋",
+				"color": Color(0.76, 0.86, 1.0),
+				"enemies": [
+					_mob(H, -240.0, fy), _mob(R, 280.0, fy, BOUNTY), _mob(B, 470.0, l1), _mob(G, -470.0, l1),
+				],
+			},
+			{"boss": ChapterBoss.Kind.WARDEN},
+		],
+		"tint": Color(0.80, 0.88, 1.04), "eaves": true, "torii": true, "final_boss": true,
+		"seal": {"id": &"c2_seal_citadel_fire", "title": "焚驿", "desc": "以场景火油使驿守试锋首领破韧至少 1 次", "kind": &"fire_break_boss", "target": 1},
+	}))
+
+	return rooms

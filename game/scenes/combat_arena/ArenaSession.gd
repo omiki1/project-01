@@ -315,7 +315,9 @@ func _swap_scene() -> void:
 			_duel_used_this_run = bool(saved.get("duel_used", false))
 			_duel_finisher_done_for_scroll = false
 			_ink.restore(saved.get("ink", {}))
-			arena.retry_chapter(saved.room, saved.boss_wave, saved.hp)
+			var saved_chapter_id := StringName(String(saved.get("chapter_id", String(ChapterLibrary.DEFAULT_CHAPTER_ID))))
+			menu.selected_chapter_id = saved_chapter_id
+			arena.retry_chapter(saved.room, saved.boss_wave, saved.hp, saved_chapter_id)
 			_checkpoint = saved
 		else:
 			_checkpoint = {}
@@ -326,7 +328,7 @@ func _swap_scene() -> void:
 				_ink.begin_new_run()
 			else:
 				_ink.clear()
-			arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE)
+			arena.reset_arena(wave if _destination == Page.BATTLE else 1, _destination == Page.BATTLE, menu.selected_chapter_id)
 		if _destination == Page.BATTLE and is_workshop_active():
 			_on_workshop_battle_start()
 		# The world stays paused until the wipe clears, including the lake's parallax.
@@ -506,6 +508,7 @@ func _save_checkpoint(boss_wave: int) -> void:
 	menu.retry_label = "再战首领" if boss_wave >= 0 else "重试本房"
 	menu.room_banner_time = 0
 	_checkpoint = {
+		"chapter_id": arena.active_chapter_id,
 		"room": arena.chapter_room_index, "boss_wave": boss_wave, "hp": arena.player.runtime.hp,
 		"elapsed": menu.elapsed, "kills": menu.kills, "best_combo": menu.best_combo,
 		"dodges": menu.dodges, "cleared": menu.cleared, "bosses": menu.bosses,
@@ -689,9 +692,14 @@ func _scroll_context_for_result() -> Dictionary:
 	var gallery_key := ""
 	match wave:
 		9:
-			title = "月湖残亭 · 首章墨卷"
-			subtitle = "三幕十五关 · 月湖试炼"
-			gallery_key = "chapter1"
+			var ch_def := ChapterLibrary.get_chapter(arena.active_chapter_id)
+			if arena.active_chapter_id == &"chapter2":
+				title = "%s · 二章墨卷" % String(ch_def.get("short_title", "霜烬古驿"))
+				subtitle = String(ch_def.get("subtitle", "五关可玩骨架 · 霜烬古驿"))
+			else:
+				title = "%s · 首章墨卷" % String(ch_def.get("short_title", "月湖残亭"))
+				subtitle = "三幕十五关 · 月湖试炼"
+			gallery_key = String(ch_def.get("gallery_key", ""))
 		10:
 			title = "三圣连战 · 墨卷"
 			subtitle = "铁岳 / 归羽 / 绯月"
@@ -1236,6 +1244,12 @@ func _accept() -> void:
 			_change(Page.BATTLE, 5)
 		"chapter":
 			_change(Page.BATTLE, 9)
+		"chapter1":
+			menu.selected_chapter_id = &"chapter1"
+			_change(Page.BATTLE, 9)
+		"chapter2":
+			menu.selected_chapter_id = &"chapter2"
+			_change(Page.BATTLE, 9)
 		"boss_select":
 			_open(Page.BOSS_RUSH)
 		"training_select":
@@ -1524,6 +1538,10 @@ func _input(event: InputEvent) -> void:
 		_back()
 	elif menu.page == Page.RESULT and key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D]:
 		menu.navigate(-1 if key in [KEY_LEFT, KEY_A] else 1)
+	elif menu.page == Page.TITLE and menu.selected < menu.options.size() and String(menu.options[menu.selected][1]) == "chapter" and key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D]:
+		menu.selected_chapter_id = ChapterLibrary.cycle_chapter(menu.selected_chapter_id, -1 if key in [KEY_LEFT, KEY_A] else 1)
+		menu.sync_title_chapter_option()
+		menu.queue_redraw()
 	elif key in [KEY_UP, KEY_W, KEY_DOWN, KEY_S]:
 		menu.navigate(-1 if key in [KEY_UP, KEY_W] else 1)
 	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
