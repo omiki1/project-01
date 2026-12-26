@@ -8,6 +8,8 @@ extends EnemyController
 signal crimson_phase_started
 
 enum Kind { WARDEN, KITE, SWORDMASTER }
+enum CrimsonBeat { NONE, GATHER, CLEAVE, EXPAND }
+const CRIMSON_TRANSITION_FRAMES := 42
 enum Move {
 	SWEEP,
 	HAMMER,
@@ -114,6 +116,10 @@ const GLOW_TEX := preload("res://assets/arena/glow.tres")
 var kind: Kind
 var rush_tier: int = -1
 var phase := 1
+var crimson_beat: CrimsonBeat = CrimsonBeat.NONE
+var _crimson_transition_frame: int = 0
+var _crimson_origin: Vector2 = Vector2.ZERO
+var _crimson_origin_z: float = 0.0
 var move := Move.SWEEP
 var _sequence := 0
 var _followups := 0
@@ -171,6 +177,10 @@ func configure_duel(id: Kind, p_rush_tier: int = -1) -> void:
 	var spd_mult: float = RUSH_SPEED_MULTS[clampi(rush_tier, 0, RUSH_SPEED_MULTS.size() - 1)] if rush_tier >= 0 else 1.0
 	runtime.reset(hp, poise, -1 if target_player.position.x < position.x else 1)
 	phase = 1
+	crimson_beat = CrimsonBeat.NONE
+	_crimson_transition_frame = 0
+	_crimson_origin = Vector2.ZERO
+	_crimson_origin_z = 0.0
 	_sequence = 0
 	_followups = 0
 	_followup_move = -1
@@ -247,6 +257,10 @@ func is_enraged() -> bool:
 	return runtime.hp * 2 <= runtime.max_hp
 
 
+func is_in_crimson_transition() -> bool:
+	return crimson_beat != CrimsonBeat.NONE
+
+
 func is_air_chase_target() -> bool:
 	return kind == Kind.KITE and not runtime.is_grounded
 
@@ -279,7 +293,7 @@ func apply_duel_finisher() -> bool:
 
 
 func step_combat_tick(delta: float) -> void:
-	if kind == Kind.SWORDMASTER and phase == 1 and runtime.hp <= _minimum_hp():
+	if state != State.DEAD and kind == Kind.SWORDMASTER and phase == 1 and runtime.hp <= _minimum_hp():
 		phase = 2
 		_sequence = 0
 		_followups = 0
@@ -287,13 +301,23 @@ func step_combat_tick(delta: float) -> void:
 		velocity = Vector2.ZERO
 		depth_vel = 0.0
 		_followup_move = -1
+		runtime.hitstop_frames = 0
 		runtime.poise = runtime.max_poise
 		runtime.poise_broken_frames = 0
-		runtime.invuln_frames = 30
-		hurtbox.set_vulnerable(false)
-		_attack_cooldown_frames = 42
-		animator.trigger_aura(COLORS[kind], 0.8)
+		runtime.invuln_frames = CRIMSON_TRANSITION_FRAMES
+		if hurtbox != null:
+			hurtbox.set_vulnerable(false)
+		_attack_cooldown_frames = 6
+		crimson_beat = CrimsonBeat.GATHER
+		_crimson_transition_frame = 0
+		_crimson_origin = Vector2(global_position.x, get_plane_y())
+		_crimson_origin_z = depth_z
+		if animator != null:
+			animator.trigger_aura(COLORS[kind], 0.9)
 		crimson_phase_started.emit()
+	if crimson_beat != CrimsonBeat.NONE:
+		_step_crimson_transition(delta)
+		return
 	if state != State.DEAD and runtime.hitstop_frames <= 0 and target_player != null and target_player.state != PlayerController.State.DEAD:
 		_duel_ticks += 1
 		if _summon_cooldown_frames > 0:
@@ -308,6 +332,84 @@ func step_combat_tick(delta: float) -> void:
 				trigger_boss_summon(false)
 				_summon_cooldown_frames = BOSS_PERIODIC_SUMMON_FRAMES
 	super.step_combat_tick(delta)
+
+
+func _step_crimson_transition(delta: float) -> void:
+	_crimson_transition_frame += 1
+	runtime.poise = runtime.max_poise
+	runtime.poise_broken_frames = 0
+	runtime.invuln_frames = maxi(0, CRIMSON_TRANSITION_FRAMES - _crimson_transition_frame)
+	velocity = Vector2.ZERO
+	depth_vel = 0.0
+
+	if _crimson_transition_frame <= 16:
+		crimson_beat = CrimsonBeat.GATHER
+		var t := clampf(float(_crimson_transition_frame) / 16.0, 0.0, 1.0)
+		var s := smoothstep(0.0, 1.0, t)
+		depth_z = DepthPlane.clamp_z(lerpf(_crimson_origin_z, 0.0, s))
+		var next_plane_y := lerpf(_crimson_origin.y, FLOOR, s) - sin(t * PI) * 86.0
+		global_position = Vector2(lerpf(_crimson_origin.x, 0.0, s), next_plane_y + depth_z)
+		z_index = DepthPlane.actor_z_index(depth_z)
+		_grounded_25d = t >= 1.0
+		runtime.is_grounded = _grounded_25d
+		if absf(_crimson_origin.x) > 8.0:
+			runtime.facing = -1 if _crimson_origin.x > 0.0 else 1
+		elif target_player != null:
+			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
+		if animator != null:
+			animator.set_facing(runtime.facing)
+			if _crimson_transition_frame == 1:
+				animator.play(&"Jump", true)
+				animator.trigger_aura(COLORS[kind], 0.9)
+			elif _crimson_transition_frame % 3 == 0:
+				animator.trigger_aura(COLORS[kind], 0.9)
+		if _crimson_transition_frame % 3 == 0 and afterimage_pool != null and animator != null:
+			afterimage_pool.spawn_ghost(animator.sprite, COLORS[kind], 0.26)
+	elif _crimson_transition_frame <= 30:
+		crimson_beat = CrimsonBeat.CLEAVE
+		depth_z = 0.0
+		global_position = Vector2(0.0, FLOOR)
+		z_index = DepthPlane.actor_z_index(0.0)
+		_grounded_25d = true
+		runtime.is_grounded = true
+		if target_player != null:
+			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
+		if animator != null:
+			animator.set_facing(runtime.facing)
+		if _crimson_transition_frame == 17:
+			if animator != null:
+				animator.play(&"Attack3", true)
+				animator.trigger_aura(COLORS[kind], 0.95)
+			if slash_vfx != null:
+				slash_vfx.spawn_dust_ring(global_position, 1.45)
+			CombatDirector.telegraph_pinged.emit(self, global_position + Vector2(0.0, -56.0))
+	else:
+		crimson_beat = CrimsonBeat.EXPAND
+		depth_z = 0.0
+		global_position = Vector2(0.0, FLOOR)
+		z_index = DepthPlane.actor_z_index(0.0)
+		_grounded_25d = true
+		runtime.is_grounded = true
+		if target_player != null:
+			runtime.facing = 1 if target_player.global_position.x >= global_position.x else -1
+		if animator != null:
+			animator.set_facing(runtime.facing)
+			if _crimson_transition_frame == 31:
+				animator.play(&"Idle", true)
+		if _crimson_transition_frame >= CRIMSON_TRANSITION_FRAMES:
+			crimson_beat = CrimsonBeat.NONE
+			runtime.invuln_frames = 0
+			velocity = Vector2.ZERO
+			depth_vel = 0.0
+			_enter_state(State.IDLE)
+			if hurtbox != null:
+				hurtbox.set_vulnerable(true)
+
+	if crimson_beat != CrimsonBeat.NONE and hurtbox != null:
+		hurtbox.set_vulnerable(false)
+	if animator != null:
+		animator.tick_visual(delta, false)
+	queue_redraw()
 
 
 func _count_alive_boss_minions() -> int:
@@ -953,6 +1055,23 @@ func _draw() -> void:
 			_draw_sheet_frame(EMBER_TEX, 4, (f_frame / 5 + i) % 4, op, Vector2(1.0, 1.0), oa + PI * 0.5, Color(1.0, 0.88, 0.55, 0.78))
 	elif kind == Kind.SWORDMASTER and phase >= 2:
 		_draw_sheet_frame(RING_TEX, 4, (f_frame / 5) % 4, center, Vector2(3.4, 3.4), 0.0, Color(accent.r, accent.g, accent.b, 0.42))
+
+	if crimson_beat != CrimsonBeat.NONE:
+		var t_all := clampf(float(_crimson_transition_frame) / float(CRIMSON_TRANSITION_FRAMES), 0.0, 1.0)
+		var beat_f := (f_frame / 3) % 4
+		if crimson_beat == CrimsonBeat.GATHER:
+			var g_t := clampf(float(_crimson_transition_frame) / 16.0, 0.0, 1.0)
+			var gather_scale := lerpf(4.6, 2.2, smoothstep(0.0, 1.0, g_t))
+			_draw_sheet_frame(VORTEX_TEX, 4, beat_f, center, Vector2(gather_scale, gather_scale), float(f_frame) * 0.16, Color(accent.r, accent.g, accent.b, 0.34 + 0.42 * g_t))
+			_draw_sheet_frame(RING_TEX, 4, beat_f, center, Vector2(lerpf(1.8, 3.2, g_t), lerpf(1.8, 3.2, g_t)), 0.0, Color(1.0, 0.36, 0.48, 0.32 + 0.48 * g_t))
+		else:
+			var burst_t := clampf(float(_crimson_transition_frame - 16) / float(CRIMSON_TRANSITION_FRAMES - 16), 0.0, 1.0)
+			var ring_s := lerpf(2.4, 9.2, smoothstep(0.0, 1.0, burst_t))
+			var vortex_s := lerpf(3.0, 5.4, burst_t)
+			var alpha := clampf(0.86 * (1.0 - burst_t * 0.72), 0.18, 0.86)
+			_draw_sheet_frame(VORTEX_TEX, 4, beat_f, center, Vector2(vortex_s, vortex_s), float(f_frame) * 0.12, Color(accent.r, accent.g, accent.b, alpha * 0.72))
+			_draw_sheet_frame(RING_TEX, 4, clampi(int(floor(burst_t * 4.0)), 0, 3), center, Vector2(ring_s, ring_s), 0.0, Color(1.0, 0.28, 0.42, alpha))
+			_draw_sheet_frame(RING_TEX, 4, (beat_f + 2) % 4, center, Vector2(ring_s * 0.68, ring_s * 0.68), float(f_frame) * 0.05, Color(1.0, 0.62, 0.68, alpha * 0.70 * (1.0 - t_all * 0.3)))
 
 	if state in [State.ATTACK_TELEGRAPH, State.ATTACK_ACTIVE]:
 		_draw_warning()
